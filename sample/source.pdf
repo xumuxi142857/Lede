@@ -1,0 +1,196 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 8 0 R >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 9 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic >>
+endobj
+8 0 obj
+<< /Length 3628 >>
+stream
+0.18 0.36 0.31 rg 50 756 512 2 re f 0 0 0 rg
+BT /F3 8.5 Tf
+1 0 0 1 50 740 Tm (ACL 2025  |  Sample Paper for Lede) Tj
+ET
+BT /F2 17 Tf
+1 0 0 1 50 708 Tm (Decoupled Cross-Modal Gating for Robust) Tj
+1 0 0 1 50 686 Tm (Multimodal Sentiment Analysis) Tj
+ET
+BT /F1 10.5 Tf
+1 0 0 1 50 656 Tm (Linnea Zhou, Daniela Park, Mateo Alvarez, Kenji Takahashi) Tj
+ET
+BT /F2 10.5 Tf
+1 0 0 1 50 626 Tm (Abstract) Tj
+ET
+BT /F1 9.5 Tf
+1 0 0 1 50 610 Tm (Real-world multimodal sentiment analysis frequently suffers from asynchronous acoustic) Tj
+1 0 0 1 50 596.5 Tm (cues and occluded facial frames. We introduce Decoupled Cross-Modal Gating \\(DCMG\\), a) Tj
+1 0 0 1 50 583.0 Tm (compact fusion architecture that factorizes each utterance into modality-invariant) Tj
+1 0 0 1 50 569.5 Tm (semantics and modality-specific affective nuances before dynamic weighting. Across CMU-) Tj
+1 0 0 1 50 556.0 Tm (MOSI and CMU-MOSEI, DCMG consistently improves robustness under missing-modality) Tj
+1 0 0 1 50 542.5 Tm (perturbations while trimming fusion parameters by 41%.) Tj
+ET
+BT /F2 13 Tf
+1 0 0 1 50 526 Tm (1. Introduction) Tj
+ET
+BT /F1 10 Tf
+1 0 0 1 50 502 Tm (Understanding human sentiment in conversational video requires integrating) Tj
+1 0 0 1 50 488 Tm (complementary signals from spoken language, vocal prosody, and facial expressions [1].) Tj
+1 0 0 1 50 474 Tm (Early approaches concatenated unaligned embeddings directly, leaving downstream) Tj
+1 0 0 1 50 460 Tm (classifiers vulnerable to distribution shift and redundant noise across sensory) Tj
+1 0 0 1 50 446 Tm (channels.) Tj
+ET
+BT /F1 10 Tf
+1 0 0 1 50 434 Tm (Recent representation disentanglement frameworks [2, 3] demonstrate that separating) Tj
+1 0 0 1 50 420 Tm (common semantic intent from channel-dependent affective style yields stronger) Tj
+1 0 0 1 50 406 Tm (generalization. However, existing dense cross-attention stacks treat degraded audio) Tj
+1 0 0 1 50 392 Tm (tracks and blurred frames identically to crisp textual transcripts, inflating compute) Tj
+1 0 0 1 50 378 Tm (while eroding calibration under partial modality dropout.) Tj
+ET
+0.95 0.94 0.92 rg 58 195 496 158 re f 0.78 0.76 0.71 RG 0.8 w 58 195 496 158 re S 0 0 0 rg
+0.90 0.94 0.92 rg 82 290 108 32 re f 0.18 0.36 0.31 RG 82 290 108 32 re S 0 0 0 rg
+0.96 0.93 0.87 rg 82 250 108 32 re f 0.62 0.42 0.18 RG 82 250 108 32 re S 0 0 0 rg
+0.91 0.93 0.95 rg 82 210 108 32 re f 0.27 0.39 0.51 RG 82 210 108 32 re S 0 0 0 rg
+0.18 0.36 0.31 rg 242 276 130 40 re f 1 1 1 rg
+BT /F2 9.5 Tf
+1 0 0 1 263 293 Tm (Modality-Invariant) Tj
+ET
+0 0 0 rg 0.98 0.98 0.96 rg 242 216 130 46 re f 0.4 0.4 0.4 RG 242 216 130 46 re S 0 0 0 rg
+BT /F2 9.5 Tf
+1 0 0 1 266 236 Tm (Modality-Specific) Tj
+ET
+0.93 0.92 0.89 rg 418 242 112 52 re f 0.15 0.15 0.15 RG 418 242 112 52 re S 0 0 0 rg
+BT /F2 9.5 Tf
+1 0 0 1 438 265 Tm (Reliability Gate) Tj
+ET
+BT /F1 9 Tf
+1 0 0 1 114 303 Tm (Linguistic) Tj
+ET
+BT /F1 9 Tf
+1 0 0 1 118 263 Tm (Acoustic) Tj
+ET
+BT /F1 9 Tf
+1 0 0 1 122 223 Tm (Visual) Tj
+ET
+BT /F3 8.8 Tf
+1 0 0 1 58 178 Tm (Figure 1: Overview of Decoupled Cross-Modal Gating \\(DCMG\\). Unimodal encoders map text,) Tj
+1 0 0 1 58 166 Tm (audio, and video into paired invariant and specific embeddings, followed by reliability-) Tj
+1 0 0 1 58 154 Tm (weighted adaptive gating.) Tj
+ET
+BT /F1 9.5 Tf
+1 0 0 1 50 134 Tm (Tip for trying Lede: press B to toggle bionic reading, hold Space to peek at plain) Tj
+1 0 0 1 50 120.5 Tm (text, hover over [1] or [2, 3] to preview references, and click the words modality-) Tj
+1 0 0 1 50 107.0 Tm (invariant or mitigate to inspect pre-cached contextual definitions.) Tj
+ET
+BT /F1 9 Tf
+1 0 0 1 303 36 Tm (1) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Length 3136 >>
+stream
+BT /F2 13 Tf
+1 0 0 1 50 718 Tm (2. Method) Tj
+ET
+BT /F2 11 Tf
+1 0 0 1 50 692 Tm (2.1 Subspace Factorization & Reliability Gating) Tj
+ET
+BT /F1 10 Tf
+1 0 0 1 50 666 Tm (First, an encoder-projection module projects linguistic, acoustic, and visual streams) Tj
+1 0 0 1 50 652 Tm (into a shared modality-invariant subspace alongside private modality-specific spaces.) Tj
+1 0 0 1 50 638 Tm (Orthogonality regularization discourages trivial feature leakage between paired) Tj
+1 0 0 1 50 624 Tm (projections, ensuring that irony encoded in vocal pitch remains distinguishable from) Tj
+1 0 0 1 50 610 Tm (literal lexical polarity [2].) Tj
+ET
+BT /F1 10 Tf
+1 0 0 1 50 594 Tm (To mitigate destructive interference when a speaker turns away from the camera or) Tj
+1 0 0 1 50 580 Tm (talks over background noise, DCMG estimates per-modality reliability weights before) Tj
+1 0 0 1 50 566 Tm (aggregation. The composite training objective balances sentiment regression, subspace) Tj
+1 0 0 1 50 552 Tm (alignment, and decoder reconstruction as follows:) Tj
+ET
+BT /F3 11.5 Tf
+1 0 0 1 118 514 Tm (L_total  =  L_task  +  lambda_1 L_align  +  lambda_2 L_diff  +  lambda_3 L_recon) Tj
+ET
+BT /F1 10.5 Tf
+1 0 0 1 530 514 Tm (\\(1\\)) Tj
+ET
+BT /F2 13 Tf
+1 0 0 1 50 452 Tm (3. Experimental Results) Tj
+ET
+BT /F1 10 Tf
+1 0 0 1 50 428 Tm (We evaluate DCMG on CMU-MOSI [1] and CMU-MOSEI under standardized unaligned splits. As) Tj
+1 0 0 1 50 414 Tm (summarized in Table 1, decoupled gating surpasses self-supervised multitask baselines) Tj
+1 0 0 1 50 400 Tm ([3] and lightweight transformer routers [4] across binary accuracy and mean absolute) Tj
+1 0 0 1 50 386 Tm (error while cutting latency.) Tj
+ET
+0.1 0.1 0.1 RG 1.2 w 55 352 m 557 352 l S 0.7 w 55 330 m 557 330 l S 1.2 w 55 246 m 557 246 l S
+BT /F2 9 Tf
+1 0 0 1 62 337 Tm (Model                         MOSI Acc-7   MOSI Acc-2   MAE     MOSEI Acc-2   MAE) Tj
+ET
+BT /F1 8.8 Tf
+1 0 0 1 62 314 Tm (MulT \\(ACL 2019\\) [4]              40.0      81.1 / 83.0  0.871    81.6 / 82.5  0.580) Tj
+ET
+BT /F1 8.8 Tf
+1 0 0 1 62 294 Tm (MISA \\(ACM MM 2020\\) [2]           42.3      81.8 / 83.4  0.783    83.6 / 85.5  0.555) Tj
+ET
+BT /F1 8.8 Tf
+1 0 0 1 62 274 Tm (Self-MM \\(AAAI 2021\\) [3]          45.8      84.0 / 86.0  0.713    82.8 / 85.2  0.530) Tj
+ET
+BT /F2 8.8 Tf
+1 0 0 1 62 254 Tm (DCMG \\(Sample Demo\\)               47.4      85.3 / 87.2  0.684    84.9 / 86.8  0.514) Tj
+ET
+BT /F3 8.8 Tf
+1 0 0 1 55 229 Tm (Table 1: Benchmark comparison on unaligned CMU-MOSI and CMU-MOSEI splits.) Tj
+ET
+BT /F2 12 Tf
+1 0 0 1 50 194 Tm (References) Tj
+ET
+BT /F1 8.4 Tf
+1 0 0 1 50 170 Tm ([1] Zadeh et al. \\(2016\\). Multimodal Sentiment Intensity Analysis in Videos. IEEE IS, 31\\(6\\), 82-88.) Tj
+1 0 0 1 50 146 Tm ([2] Hazarika et al. \\(2020\\). MISA: Modality-Invariant and -Specific Representations. ACM MM, 1122-1131.) Tj
+1 0 0 1 50 122 Tm ([3] Yu et al. \\(2021\\). Self-Supervised Multi-Task Learning for Multimodal Sentiment. AAAI, 10790-10797.) Tj
+1 0 0 1 50 98 Tm ([4] Tsai et al. \\(2019\\). Multimodal Transformer for Unaligned Language Sequences. ACL, 6558-6569.) Tj
+ET
+BT /F1 9 Tf
+1 0 0 1 303 36 Tm (2) Tj
+ET
+endstream
+endobj
+10 0 obj
+<< /Title (Decoupled Cross-Modal Gating for Robust Multimodal Sentiment Analysis) /Author (Linnea Zhou; Daniela Park; Mateo Alvarez; Kenji Takahashi) >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000273 00000 n 
+0000000419 00000 n 
+0000000491 00000 n 
+0000000562 00000 n 
+0000000635 00000 n 
+0000004315 00000 n 
+0000007503 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R /Info 10 0 R >>
+startxref
+7672
+%%EOF

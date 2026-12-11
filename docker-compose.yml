@@ -1,0 +1,12 @@
+services:
+  lede:
+    build: .
+    container_name: lede
+    ports:
+      - "127.0.0.1:8421:8421"
+    volumes:
+      - ./data:/data
+    environment:
+      - LEDE_DATA_DIR=/data
+      - LEDE_MAX_UPLOAD_MB=100
+    restart: unless-stopped

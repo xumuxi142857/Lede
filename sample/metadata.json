@@ -1,0 +1,62 @@
+{
+  "title": "Decoupled Cross-Modal Gating for Robust Multimodal Sentiment Analysis",
+  "authors": [
+    "Linnea Zhou",
+    "Daniela Park",
+    "Mateo Alvarez",
+    "Kenji Takahashi"
+  ],
+  "venue": "Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics",
+  "venue_short": "ACL",
+  "year": 2025,
+  "doi": "10.18653/v1/2025.acl-demo.001",
+  "arxiv_id": "2502.00412",
+  "abstract": "Real-world multimodal sentiment analysis frequently suffers from asynchronous acoustic cues and occluded facial frames. We introduce Decoupled Cross-Modal Gating (DCMG), a compact fusion architecture that factorizes each utterance into modality-invariant semantics and modality-specific affective nuances before dynamic weighting. Across CMU-MOSI and CMU-MOSEI, DCMG consistently improves robustness under missing-modality perturbations while trimming fusion parameters by 41%.",
+  "one_liner": "先将文本/语音/视觉解耦为共享语义与模态特有情绪，再用置信度门控缓解缺失模态与异步噪声。",
+  "collection": "多模态情感分析",
+  "tags": ["sample", "cross-modal", "fusion"],
+  "pdf_filename": "Zhou2025_DCMG_Sample.pdf",
+  "note_md": "### 核心启发\n- **解耦思路**：把模态共享表征与私有情绪特征显式分开，再加正交/重构约束，能明显抑制噪声模态污染文本主干。\n- **门控开销小**：只在 utterance 级做轻量化门控，融合层参数量减少 41%。\n\n### 待对比\n- 可以对照 MISA [2] 与 Self-MM [3] 在极端视觉缺失（> 50% 遮挡）下的衰减曲线。",
+  "cached_words": [
+    {
+      "word": "modality-invariant",
+      "sentence": "First, an encoder-projection module projects linguistic, acoustic, and visual streams into a shared modality-invariant subspace alongside private modality-specific spaces.",
+      "translations": {
+        "简体中文": {
+          "lemma": "modality-invariant",
+          "phonetic": "",
+          "pos": "adj.",
+          "meaning": "模态不变的（跨模态共享的）",
+          "note": "多模态表征学习常用术语，指剥离具体感官通道差异后保持一致的语义特征（示例预缓存词条）。"
+        },
+        "English": {
+          "lemma": "modality-invariant",
+          "phonetic": "",
+          "pos": "adj.",
+          "meaning": "Remaining consistent across different input modalities such as text, audio, and video.",
+          "note": "Commonly contrasted with modality-specific features in representation disentanglement (pre-cached demo entry)."
+        }
+      }
+    },
+    {
+      "word": "mitigate",
+      "sentence": "To mitigate destructive interference when a speaker turns away from the camera or talks over background noise, DCMG estimates per-modality reliability weights before aggregation.",
+      "translations": {
+        "简体中文": {
+          "lemma": "mitigate",
+          "phonetic": "/ˈmɪt.ɪ.ɡeɪt/",
+          "pos": "v.",
+          "meaning": "缓解，减轻（干扰或负面影响）",
+          "note": "英文顶会论文高频动词，常与 interference / bias / degradation 搭配（示例预缓存词条）。"
+        },
+        "English": {
+          "lemma": "mitigate",
+          "phonetic": "/ˈmɪt.ɪ.ɡeɪt/",
+          "pos": "v.",
+          "meaning": "To make a harmful effect, noise, or performance drop less severe.",
+          "note": "Frequent academic verb collocating with interference, noise, or bias (pre-cached demo entry)."
+        }
+      }
+    }
+  ]
+}

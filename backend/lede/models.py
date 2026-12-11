@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+
+ReadingStatus = Literal["unread", "reading", "done"]
+HighlightColor = Literal["amber", "sage", "slate", "rose"]
+
+
+class PaperUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=500)
+    authors: list[str] | None = None
+    venue: str | None = Field(default=None, max_length=300)
+    venue_short: str | None = Field(default=None, max_length=60)
+    year: int | None = Field(default=None, ge=1800, le=2100)
+    clear_year: bool = False
+    doi: str | None = Field(default=None, max_length=200)
+    arxiv_id: str | None = Field(default=None, max_length=100)
+    abstract: str | None = Field(default=None, max_length=15000)
+    one_liner: str | None = Field(default=None, max_length=600)
+    reading_status: ReadingStatus | None = None
+    starred: bool | None = None
+    note_md: str | None = Field(default=None, max_length=500000)
+    last_block_id: str | None = Field(default=None, max_length=80)
+    scroll_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
+    collection_ids: list[str] | None = None
+    tags: list[str] | None = None
+
+
+class CollectionCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    parent_id: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("Collection name cannot be empty")
+        return s
+
+
+class CollectionUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    parent_id: str | None = None
+    move_to_root: bool = False
+    sort_order: int | None = None
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        if not s:
+            raise ValueError("Collection name cannot be empty")
+        return s
+
+
+# Hard length guardrails enforcing on-demand word/sentence translation only (no full-text endpoint).
+class WordTranslateRequest(BaseModel):
+    paper_id: str | None = None
+    word: str = Field(min_length=1, max_length=120)
+    sentence: str = Field(min_length=1, max_length=1200)
+
+    @field_validator("word", "sentence")
+    @classmethod
+    def clean_non_empty(cls, v: str) -> str:
+        s = " ".join(v.split())
+        if not s:
+            raise ValueError("Field cannot be empty")
+        return s
+
+
+class SelectionTranslateRequest(BaseModel):
+    paper_id: str | None = None
+    text: str = Field(min_length=1, max_length=1800)
+    context: str = Field(default="", max_length=2000)
+
+    @field_validator("text")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        s = " ".join(v.split())
+        if not s:
+            raise ValueError("Selection cannot be empty")
+        return s
+
+
+class HighlightCreateRequest(BaseModel):
+    block_id: str = Field(min_length=1, max_length=80)
+    start_offset: int = Field(ge=0)
+    end_offset: int = Field(gt=0)
+    quote: str = Field(min_length=1, max_length=4000)
+    color: HighlightColor = "amber"
+    comment: str = Field(default="", max_length=4000)
+
+
+class HighlightUpdateRequest(BaseModel):
+    color: HighlightColor | None = None
+    comment: str | None = Field(default=None, max_length=4000)
+
+
+class VocabCreateRequest(BaseModel):
+    paper_id: str = Field(min_length=1, max_length=80)
+    block_id: str = Field(min_length=1, max_length=80)
+    start_offset: int = Field(ge=0)
+    end_offset: int = Field(gt=0)
+    term: str = Field(min_length=1, max_length=160)
+    lemma: str = Field(default="", max_length=160)
+    phonetic: str = Field(default="", max_length=120)
+    pos: str = Field(default="", max_length=60)
+    meaning: str = Field(min_length=1, max_length=600)
+    source_sentence: str = Field(min_length=1, max_length=1600)
+
+
+class PinnedTranslationCreateRequest(BaseModel):
+    block_id: str = Field(min_length=1, max_length=80)
+    start_offset: int = Field(ge=0)
+    end_offset: int = Field(gt=0)
+    source_text: str = Field(min_length=1, max_length=2000)
+    translation: str = Field(min_length=1, max_length=4000)
+    note: str = Field(default="", max_length=1000)
+
+
+class PinnedTranslationUpdateRequest(BaseModel):
+    collapsed: bool | None = None
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class SettingsUpdateRequest(BaseModel):
+    active_provider: str | None = Field(default=None, max_length=60)
+    provider_id: str | None = Field(default=None, max_length=60)
+    llm_base_url: str | None = Field(default=None, max_length=500)
+    llm_api_key: str | None = Field(default=None, max_length=500)
+    clear_api_key: bool = False
+    llm_model: str | None = Field(default=None, max_length=200)
+    llm_target_language: str | None = Field(default=None, max_length=80)
+    custom_model_path: str | None = Field(default=None, max_length=1000)
+    panel_confidence: float | None = Field(default=None, ge=0.15, le=0.55)
+    language: Literal["zh", "en"] | None = None
+    theme: Literal["editorial", "sepia", "graphite"] | None = None
+
+
+class TestLLMRequest(BaseModel):
+    provider_id: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None

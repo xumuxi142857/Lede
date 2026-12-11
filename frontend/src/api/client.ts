@@ -1,0 +1,249 @@
+import type {
+  Collection,
+  Highlight,
+  HighlightColor,
+  LibraryCounts,
+  ModelStatus,
+  Paper,
+  PaperContent,
+  PinnedTranslation,
+  PublicSettings,
+  ReadingStatus,
+  SearchHit,
+  SelectionTranslationResult,
+  TagItem,
+  VocabEntry,
+  WordTranslationResult,
+} from './types';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(url, init);
+  if (!resp.ok) {
+    let code = `HTTP_${resp.status}`;
+    let message = resp.statusText || `Request failed (${resp.status})`;
+    try {
+      const data = await resp.json();
+      const detail = data?.detail;
+      if (typeof detail === 'string') {
+        message = detail;
+      } else if (detail && typeof detail === 'object') {
+        if (detail.code) code = String(detail.code);
+        if (detail.message) message = String(detail.message);
+      }
+    } catch {
+      // keep default status text
+    }
+    throw new ApiError(resp.status, code, message);
+  }
+  return resp.json() as Promise<T>;
+}
+
+function jsonInit(method: string, body?: unknown): RequestInit {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
+}
+
+export const api = {
+  listPapers(params: {
+    collection_id?: string | null;
+    tag?: string | null;
+    status?: ReadingStatus | null;
+    starred?: boolean;
+    sort?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params.collection_id) qs.set('collection_id', params.collection_id);
+    if (params.tag) qs.set('tag', params.tag);
+    if (params.status) qs.set('status', params.status);
+    if (params.starred) qs.set('starred', 'true');
+    if (params.sort) qs.set('sort', params.sort);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ items: Paper[]; counts: LibraryCounts }>(`/api/papers${suffix}`);
+  },
+
+  getPaper(id: string) {
+    return request<Paper>(`/api/papers/${encodeURIComponent(id)}`);
+  },
+
+  getPaperContent(id: string) {
+    return request<PaperContent>(`/api/papers/${encodeURIComponent(id)}/content`);
+  },
+
+  getExtractedText(id: string) {
+    return request<{ id: string; title: string; text: string }>(
+      `/api/papers/${encodeURIComponent(id)}/extracted-text`,
+    );
+  },
+
+  uploadPdfs(files: File[], collectionId?: string | null) {
+    const form = new FormData();
+    for (const f of files) form.append('files', f);
+    if (collectionId) form.append('collection_id', collectionId);
+    return request<{ items: Paper[] }>('/api/papers/upload', { method: 'POST', body: form });
+  },
+
+  loadSample() {
+    return request<{ paper: Paper; created: boolean }>('/api/papers/load-sample', { method: 'POST' });
+  },
+
+  updatePaper(id: string, body: Record<string, unknown>) {
+    return request<Paper>(`/api/papers/${encodeURIComponent(id)}`, jsonInit('PATCH', body));
+  },
+
+  retryPaper(id: string) {
+    return request<Paper>(`/api/papers/${encodeURIComponent(id)}/retry`, { method: 'POST' });
+  },
+
+  refreshMetadata(id: string) {
+    return request<Paper>(`/api/papers/${encodeURIComponent(id)}/refresh-metadata`, { method: 'POST' });
+  },
+
+  deletePaper(id: string) {
+    return request<{ ok: boolean }>(`/api/papers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  listCollections() {
+    return request<{ items: Collection[] }>('/api/collections');
+  },
+
+  createCollection(name: string, parent_id: string | null = null) {
+    return request<Collection>('/api/collections', jsonInit('POST', { name, parent_id }));
+  },
+
+  updateCollection(id: string, body: { name?: string; parent_id?: string | null; move_to_root?: boolean }) {
+    return request<Collection>(`/api/collections/${encodeURIComponent(id)}`, jsonInit('PATCH', body));
+  },
+
+  deleteCollection(id: string) {
+    return request<{ ok: boolean }>(`/api/collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  listTags() {
+    return request<{ items: TagItem[] }>('/api/tags');
+  },
+
+  search(q: string) {
+    return request<{ items: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`);
+  },
+
+  getAnnotations(paperId: string) {
+    return request<{ highlights: Highlight[]; pinned_translations: PinnedTranslation[]; vocab: VocabEntry[] }>(
+      `/api/papers/${encodeURIComponent(paperId)}/annotations`,
+    );
+  },
+
+  createHighlight(
+    paperId: string,
+    body: {
+      block_id: string;
+      start_offset: number;
+      end_offset: number;
+      quote: string;
+      color: HighlightColor;
+      comment?: string;
+    },
+  ) {
+    return request<Highlight>(`/api/papers/${encodeURIComponent(paperId)}/highlights`, jsonInit('POST', body));
+  },
+
+  updateHighlight(id: string, body: { color?: HighlightColor; comment?: string }) {
+    return request<Highlight>(`/api/highlights/${encodeURIComponent(id)}`, jsonInit('PATCH', body));
+  },
+
+  deleteHighlight(id: string) {
+    return request<{ ok: boolean }>(`/api/highlights/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  createPinnedTranslation(
+    paperId: string,
+    body: {
+      block_id: string;
+      start_offset: number;
+      end_offset: number;
+      source_text: string;
+      translation: string;
+      note?: string;
+    },
+  ) {
+    return request<PinnedTranslation>(
+      `/api/papers/${encodeURIComponent(paperId)}/pinned-translations`,
+      jsonInit('POST', body),
+    );
+  },
+
+  updatePinnedTranslation(id: string, body: { collapsed?: boolean; note?: string }) {
+    return request<PinnedTranslation>(`/api/pinned-translations/${encodeURIComponent(id)}`, jsonInit('PATCH', body));
+  },
+
+  deletePinnedTranslation(id: string) {
+    return request<{ ok: boolean }>(`/api/pinned-translations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  translateWord(body: { paper_id?: string; word: string; sentence: string }) {
+    return request<WordTranslationResult>('/api/translate/word', jsonInit('POST', body));
+  },
+
+  translateSelection(body: { paper_id?: string; text: string; context?: string }) {
+    return request<SelectionTranslationResult>('/api/translate/selection', jsonInit('POST', body));
+  },
+
+  listVocab(params: { collection_id?: string; paper_id?: string; q?: string }) {
+    const qs = new URLSearchParams();
+    if (params.collection_id) qs.set('collection_id', params.collection_id);
+    if (params.paper_id) qs.set('paper_id', params.paper_id);
+    if (params.q) qs.set('q', params.q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ items: VocabEntry[]; total: number }>(`/api/vocab${suffix}`);
+  },
+
+  createVocab(body: Omit<VocabEntry, 'id' | 'created_at' | 'paper_title' | 'paper_venue_short' | 'paper_year'>) {
+    return request<VocabEntry>('/api/vocab', jsonInit('POST', body));
+  },
+
+  deleteVocab(id: string) {
+    return request<{ ok: boolean }>(`/api/vocab/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  getSettings() {
+    return request<PublicSettings>('/api/settings');
+  },
+
+  updateSettings(body: Record<string, unknown>) {
+    return request<PublicSettings>('/api/settings', jsonInit('PUT', body));
+  },
+
+  testLLM(body: { provider_id?: string; base_url?: string; api_key?: string; model?: string }) {
+    return request<{ ok: boolean; latency_ms: number }>('/api/settings/test-llm', jsonInit('POST', body));
+  },
+
+  getModelStatus() {
+    return request<ModelStatus>('/api/model/status');
+  },
+
+  startModelDownload() {
+    return request<ModelStatus>('/api/model/download', { method: 'POST' });
+  },
+
+  restoreBackup(file: File) {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{ ok: boolean; papers: number; vocab_entries: number }>('/api/backup/restore', {
+      method: 'POST',
+      body: form,
+    });
+  },
+};

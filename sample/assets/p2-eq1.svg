@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="96" viewBox="0 0 860 96">
+  <rect width="860" height="96" fill="#FFFFFF" />
+  <text x="415" y="56" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="23" fill="#111111">
+    <tspan font-style="italic">L</tspan><tspan font-size="14" dy="5">total</tspan>
+    <tspan dy="-5">  =  </tspan>
+    <tspan font-style="italic">L</tspan><tspan font-size="14" dy="5">task</tspan>
+    <tspan dy="-5">  +  λ</tspan><tspan font-size="14" dy="5">1</tspan><tspan dy="-5"> </tspan><tspan font-style="italic">L</tspan><tspan font-size="14" dy="5">align</tspan>
+    <tspan dy="-5">  +  λ</tspan><tspan font-size="14" dy="5">2</tspan><tspan dy="-5"> </tspan><tspan font-style="italic">L</tspan><tspan font-size="14" dy="5">diff</tspan>
+    <tspan dy="-5">  +  λ</tspan><tspan font-size="14" dy="5">3</tspan><tspan dy="-5"> </tspan><tspan font-style="italic">L</tspan><tspan font-size="14" dy="5">recon</tspan>
+  </text>
+  <text x="820" y="56" text-anchor="end" font-family="Georgia, 'Times New Roman', serif" font-size="19" fill="#222222">(1)</text>
+</svg>

@@ -1,0 +1,238 @@
+export type ThemeId = 'editorial' | 'sepia' | 'graphite';
+export type LangId = 'zh' | 'en';
+export type ReadingStatus = 'unread' | 'reading' | 'done';
+export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
+export type BionicPreset = 'off' | 'light' | 'medium' | 'heavy';
+export type ReadingFontId = 'paper' | 'latex' | 'palatino' | 'cambria' | 'sans' | 'humanist';
+
+export interface BionicPrefs {
+  preset: BionicPreset;
+  lastActivePreset: Exclude<BionicPreset, 'off'>;
+  ratio: number;
+  tailOpacity: number;
+  skipStopwords: boolean;
+  skipAcronyms: boolean;
+  fontFamily: ReadingFontId;
+  fontSize: number;
+  lineHeight: number;
+  measure: number;
+}
+
+export interface Paper {
+  id: string;
+  title: string;
+  authors: string[];
+  first_author: string;
+  second_author: string;
+  venue: string;
+  venue_short: string;
+  year: number | null;
+  doi: string;
+  arxiv_id: string;
+  abstract: string;
+  meta_sources: Record<string, string>;
+  one_liner: string;
+  reading_status: ReadingStatus;
+  starred: boolean;
+  parse_status: 'queued' | 'downloading_model' | 'parsing' | 'extracting_meta' | 'ready' | 'failed';
+  parse_progress: number;
+  parse_error_code: string;
+  parse_error: string;
+  page_count: number;
+  pdf_filename: string;
+  last_block_id: string;
+  scroll_ratio: number;
+  note_md: string;
+  is_sample: boolean;
+  collection_ids: string[];
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LibraryCounts {
+  total: number;
+  starred: number;
+  unread: number;
+  reading: number;
+  done: number;
+  active_jobs: number;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  sort_order: number;
+  direct_count: number;
+  paper_count: number;
+  created_at: string;
+}
+
+export interface TagItem {
+  id: string;
+  name: string;
+  paper_count: number;
+}
+
+export interface PaperBlock {
+  id: string;
+  type: 'title' | 'abstract' | 'heading' | 'paragraph' | 'asset' | 'footnote' | 'reference';
+  level?: number;
+  text: string;
+  caption?: string;
+  asset_label?: string;
+  asset_kind?: 'ink' | 'figure';
+  asset_url?: string;
+  width?: number;
+  height?: number;
+  page_idx: number;
+  bbox: [number, number, number, number];
+  section: 'body' | 'references';
+}
+
+export interface TocItem {
+  block_id: string;
+  level: number;
+  text: string;
+  page_idx: number;
+}
+
+export interface ReferenceItem {
+  key: string;
+  text: string;
+  block_id: string;
+}
+
+export interface PaperContent {
+  schema_version: number;
+  coord_space: string;
+  page_count: number;
+  blocks: PaperBlock[];
+  toc: TocItem[];
+  references: ReferenceItem[];
+}
+
+export interface Highlight {
+  id: string;
+  paper_id: string;
+  block_id: string;
+  start_offset: number;
+  end_offset: number;
+  quote: string;
+  color: HighlightColor;
+  comment: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VocabEntry {
+  id: string;
+  paper_id: string;
+  block_id: string;
+  start_offset: number;
+  end_offset: number;
+  term: string;
+  lemma: string;
+  phonetic: string;
+  pos: string;
+  meaning: string;
+  source_sentence: string;
+  paper_title?: string;
+  paper_venue_short?: string;
+  paper_year?: number | null;
+  created_at: string;
+}
+
+export interface PinnedTranslation {
+  id: string;
+  paper_id: string;
+  block_id: string;
+  start_offset: number;
+  end_offset: number;
+  source_text: string;
+  translation: string;
+  note: string;
+  collapsed: boolean;
+  created_at: string;
+}
+
+export interface WordTranslationResult {
+  word: string;
+  lemma: string;
+  phonetic: string;
+  pos: string;
+  meaning: string;
+  note: string;
+  target_lang: string;
+  cached: boolean;
+  model: string;
+}
+
+export interface SelectionTranslationResult {
+  text: string;
+  translation: string;
+  note: string;
+  target_lang: string;
+  cached: boolean;
+  model: string;
+}
+
+export interface SearchHit {
+  paper: Paper;
+  snippet: string;
+  match_field: string;
+}
+
+export interface ModelStatus {
+  name: string;
+  state: 'missing' | 'downloading' | 'ready' | 'error';
+  downloaded_bytes: number;
+  total_bytes: number;
+  progress: number;
+  path: string;
+  source: string;
+  sha256: string;
+  error: string;
+}
+
+export interface ProviderPublic {
+  id: string;
+  name: string;
+  tag_zh: string;
+  tag_en: string;
+  base_url: string;
+  default_base_url: string;
+  model: string;
+  default_model: string;
+  models: string[];
+  requires_key: boolean;
+  key_placeholder: string;
+  docs_url: string;
+  has_api_key: boolean;
+  api_key_preview: string;
+  configured: boolean;
+}
+
+export interface PublicSettings {
+  active_provider: string;
+  active_provider_name: string;
+  providers: ProviderPublic[];
+  llm: {
+    base_url: string;
+    model: string;
+    target_language: string;
+    has_api_key: boolean;
+    api_key_preview: string;
+  };
+  parser: {
+    custom_model_path: string;
+    panel_confidence: number;
+  };
+  preferences: {
+    language: LangId;
+    theme: ThemeId;
+  };
+  data_dir: string;
+  model_status: ModelStatus;
+}

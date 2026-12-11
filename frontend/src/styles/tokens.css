@@ -1,0 +1,135 @@
+:root {
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+  --font-reading-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", "Songti SC", serif;
+  --font-reading-latex: "Linux Libertine O", "STIX Two Text", "Times New Roman", Times, "Songti SC", "SimSun", serif;
+  --font-reading-palatino: "Bookerly", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif SC", serif;
+  --font-reading-cambria: "Charter", "Bitstream Charter", Cambria, Constantia, Georgia, "Noto Serif SC", serif;
+  --font-reading-sans: "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-reading-humanist: Calibri, Candara, "Source Sans 3", "Gill Sans", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  /* Editorial Light (default): crisp ivory journal page over muted warm stone shell */
+  color-scheme: light;
+  --shell: #f1efe9;
+  --shell-hover: #e7e4dc;
+  --shell-active: #dfdbd0;
+  --surface: #faf9f5;
+  --surface-subtle: #f3f1eb;
+  --elevated: #ffffff;
+  --ink: #1c1b19;
+  --ink-secondary: #43403a;
+  --ink-muted: #6d6a63;
+  --ink-faint: #948f86;
+  --border: #e3dfd5;
+  --border-strong: #cfc9bc;
+  --accent: #2f5d50;
+  --accent-hover: #254b40;
+  --accent-soft: color-mix(in srgb, #2f5d50 11%, transparent);
+  --accent-ring: color-mix(in srgb, #2f5d50 38%, transparent);
+  --accent-contrast: #faf9f5;
+  --danger: #a83c32;
+  --danger-soft: color-mix(in srgb, #a83c32 10%, transparent);
+  --warn: #8c6222;
+  --warn-soft: color-mix(in srgb, #8c6222 12%, transparent);
+
+  /* Highlight swatches calibrated to preserve bionic bold weight contrast */
+  --hl-amber: rgba(232, 189, 86, 0.31);
+  --hl-amber-bar: #c7911d;
+  --hl-sage: rgba(114, 168, 134, 0.27);
+  --hl-sage-bar: #3d7d59;
+  --hl-slate: rgba(111, 149, 191, 0.27);
+  --hl-slate-bar: #416e9c;
+  --hl-rose: rgba(206, 130, 141, 0.27);
+  --hl-rose-bar: #a85462;
+
+  --vocab-underline: color-mix(in srgb, var(--accent) 56%, transparent);
+  --shadow-sm: 0 1px 2px rgba(28, 27, 25, 0.05);
+  --shadow-popover: 0 10px 30px -6px rgba(28, 27, 25, 0.14), 0 2px 6px rgba(28, 27, 25, 0.06);
+  --shadow-dialog: 0 24px 60px -12px rgba(20, 19, 17, 0.26), 0 4px 14px rgba(20, 19, 17, 0.08);
+  --backdrop: rgba(24, 23, 20, 0.36);
+
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(109, 106, 99, 0.28);
+  --scrollbar-thumb-hover: rgba(109, 106, 99, 0.46);
+
+  /* Live typography defaults (overridden on reader canvas) */
+  --reader-font: var(--font-reading-serif);
+  --reader-size: 18px;
+  --reader-leading: 1.82;
+  --reader-measure: 68ch;
+  --bionic-weight: 680;
+  --bionic-tail-opacity: 0.78;
+
+  accent-color: var(--accent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root[data-theme="sepia"] {
+  color-scheme: light;
+  --shell: #e9e2d3;
+  --shell-hover: #dfd7c5;
+  --shell-active: #d5cbb6;
+  --surface: #f4eee1;
+  --surface-subtle: #ece4d4;
+  --elevated: #faf6ec;
+  --ink: #241f19;
+  --ink-secondary: #483f35;
+  --ink-muted: #746a5d;
+  --ink-faint: #988d7e;
+  --border: #dcd3c1;
+  --border-strong: #c7bba5;
+  --accent: #2f5d50;
+  --accent-hover: #24493e;
+  --accent-soft: color-mix(in srgb, #2f5d50 12%, transparent);
+  --accent-ring: color-mix(in srgb, #2f5d50 38%, transparent);
+  --accent-contrast: #faf6ec;
+  --hl-amber: rgba(218, 170, 62, 0.30);
+  --hl-sage: rgba(98, 152, 118, 0.26);
+  --hl-slate: rgba(96, 136, 176, 0.25);
+  --hl-rose: rgba(194, 116, 128, 0.25);
+  --scrollbar-thumb: rgba(116, 106, 93, 0.30);
+  --scrollbar-thumb-hover: rgba(116, 106, 93, 0.48);
+  accent-color: var(--accent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root[data-theme="graphite"] {
+  color-scheme: dark;
+  --shell: #1d1c1a;
+  --shell-hover: #272522;
+  --shell-active: #312e2a;
+  --surface: #262421;
+  --surface-subtle: #2e2b27;
+  --elevated: #322f2b;
+  --ink: #e7e2d8;
+  --ink-secondary: #c5bfb3;
+  --ink-muted: #9e978b;
+  --ink-faint: #756f65;
+  --border: #3a3731;
+  --border-strong: #4e4942;
+  --accent: #82b6a5;
+  --accent-hover: #96c5b6;
+  --accent-soft: color-mix(in srgb, #82b6a5 15%, transparent);
+  --accent-ring: color-mix(in srgb, #82b6a5 42%, transparent);
+  --accent-contrast: #1b1a18;
+  --danger: #e2786e;
+  --danger-soft: color-mix(in srgb, #e2786e 15%, transparent);
+  --warn: #d9aa5b;
+  --warn-soft: color-mix(in srgb, #d9aa5b 15%, transparent);
+  --hl-amber: rgba(224, 178, 72, 0.24);
+  --hl-amber-bar: #ddb04b;
+  --hl-sage: rgba(122, 184, 146, 0.23);
+  --hl-sage-bar: #7ab892;
+  --hl-slate: rgba(126, 168, 214, 0.24);
+  --hl-slate-bar: #7ea8d6;
+  --hl-rose: rgba(214, 136, 149, 0.24);
+  --hl-rose-bar: #d68895;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-popover: 0 14px 36px -6px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--border);
+  --shadow-dialog: 0 28px 68px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border);
+  --backdrop: rgba(10, 9, 8, 0.58);
+  --scrollbar-thumb: rgba(180, 173, 161, 0.22);
+  --scrollbar-thumb-hover: rgba(180, 173, 161, 0.38);
+  accent-color: var(--accent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}

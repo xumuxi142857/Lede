@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="340" viewBox="0 0 960 340">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#5B5850" />
+    </marker>
+    <style>
+      .bg { fill: #FFFFFF; }
+      .panel { fill: #F6F4EE; stroke: #D8D2C5; stroke-width: 1.25; }
+      .box-t { fill: #E6EFEA; stroke: #2F5D50; stroke-width: 1.4; }
+      .box-a { fill: #F4ECDF; stroke: #9E6B2E; stroke-width: 1.4; }
+      .box-v { fill: #E7EDF3; stroke: #446482; stroke-width: 1.4; }
+      .box-inv { fill: #2F5D50; stroke: #24483E; stroke-width: 1.4; }
+      .box-spec { fill: #FAF9F5; stroke: #6D6A63; stroke-width: 1.3; stroke-dasharray: 4 3; }
+      .box-gate { fill: #EFECE3; stroke: #1C1B19; stroke-width: 1.5; }
+      .lbl { font-family: Inter, "Segoe UI", sans-serif; font-size: 13px; font-weight: 600; fill: #1C1B19; text-anchor: middle; }
+      .lbl-inv { font-family: Inter, "Segoe UI", sans-serif; font-size: 12.5px; font-weight: 600; fill: #FAF9F5; text-anchor: middle; }
+      .sub { font-family: Inter, "Segoe UI", sans-serif; font-size: 11px; fill: #636059; text-anchor: middle; }
+      .cap { font-family: Inter, "Segoe UI", sans-serif; font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; fill: #6D6A63; text-anchor: middle; }
+      .wire { fill: none; stroke: #5B5850; stroke-width: 1.35; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect class="bg" width="960" height="340" rx="10" />
+  <rect class="panel" x="284" y="34" width="232" height="272" rx="12" />
+  <text class="cap" x="400" y="57">SUBSPACE FACTORIZATION</text>
+
+  <!-- Encoders -->
+  <rect class="box-t" x="48" y="68" width="166" height="54" rx="9" />
+  <text class="lbl" x="131" y="92">Linguistic Stream</text>
+  <text class="sub" x="131" y="110">DeBERTa-v3 Utterance</text>
+
+  <rect class="box-a" x="48" y="146" width="166" height="54" rx="9" />
+  <text class="lbl" x="131" y="170">Acoustic Stream</text>
+  <text class="sub" x="131" y="188">Prosody &amp; Energy</text>
+
+  <rect class="box-v" x="48" y="224" width="166" height="54" rx="9" />
+  <text class="lbl" x="131" y="248">Visual Stream</text>
+  <text class="sub" x="131" y="266">Facial Action Units</text>
+
+  <!-- Projections -->
+  <rect class="box-inv" x="312" y="82" width="176" height="56" rx="9" />
+  <text class="lbl-inv" x="400" y="106">Modality-Invariant</text>
+  <text class="sub" x="400" y="124" style="fill:#D6E6E0">Shared Semantic Space (hᶜ)</text>
+
+  <rect class="box-spec" x="312" y="164" width="176" height="118" rx="9" />
+  <text class="lbl" x="400" y="192">Modality-Specific</text>
+  <text class="sub" x="400" y="212">Private Style Spaces (hᵖ)</text>
+  <rect x="332" y="228" width="40" height="24" rx="5" fill="#E6EFEA" stroke="#2F5D50" />
+  <text class="sub" x="352" y="244" style="fill:#1C1B19;font-weight:600">L</text>
+  <rect x="380" y="228" width="40" height="24" rx="5" fill="#F4ECDF" stroke="#9E6B2E" />
+  <text class="sub" x="400" y="244" style="fill:#1C1B19;font-weight:600">A</text>
+  <rect x="428" y="228" width="40" height="24" rx="5" fill="#E7EDF3" stroke="#446482" />
+  <text class="sub" x="448" y="244" style="fill:#1C1B19;font-weight:600">V</text>
+
+  <text class="sub" x="400" y="155" style="font-style:italic">⊥ Orthogonality Loss</text>
+
+  <!-- Gating -->
+  <rect class="box-gate" x="586" y="122" width="168" height="96" rx="10" />
+  <text class="lbl" x="670" y="156">Reliability Gate</text>
+  <text class="sub" x="670" y="176">αₘ = σ(Wₘ [hᶜₘ ; hᵖₘ])</text>
+  <text class="sub" x="670" y="196">Attenuates noisy channels</text>
+
+  <!-- Head -->
+  <rect class="box-t" x="816" y="138" width="102" height="64" rx="9" />
+  <text class="lbl" x="867" y="167">Sentiment</text>
+  <text class="sub" x="867" y="185">ŷ ∈ [−3, +3]</text>
+
+  <!-- Wires -->
+  <path class="wire" d="M 214 95 L 308 102" />
+  <path class="wire" d="M 214 173 L 308 116" />
+  <path class="wire" d="M 214 251 L 308 128" />
+  <path class="wire" d="M 214 103 L 308 195" />
+  <path class="wire" d="M 214 178 L 308 220" />
+  <path class="wire" d="M 214 254 L 308 248" />
+  <path class="wire" d="M 488 112 L 582 152" />
+  <path class="wire" d="M 488 222 L 582 188" />
+  <path class="wire" d="M 754 170 L 812 170" />
+</svg>

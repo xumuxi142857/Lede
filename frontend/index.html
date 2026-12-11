@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="editorial">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Lede — Local Bionic Paper Reader</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232F5D50'/%3E%3Ctext x='9' y='23' font-family='Georgia,serif' font-size='20' font-weight='700' fill='%23FAF9F5'%3EL%3C/text%3E%3C/svg%3E" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('lede.theme');
+          if (saved === 'editorial' || saved === 'sepia' || saved === 'graphite') {
+            document.documentElement.setAttribute('data-theme', saved);
+          }
+          var lang = localStorage.getItem('lede.lang');
+          if (lang === 'en') document.documentElement.setAttribute('lang', 'en');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

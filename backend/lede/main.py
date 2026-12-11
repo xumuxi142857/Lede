@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__
+from .config import FRONTEND_DIST_DIR, AppConfig, load_config, safe_resolve
+from .db import Database
+from .routers import annotations, backup, collections, model, papers, search, settings, translate, vocab
+from .services.job_queue import ParseJobQueue
+from .services.layout_detector import LayoutDetector
+from .services.llm_client import LLMClient
+from .services.model_manager import ModelManager
+from .settings_store import SettingsStore
+from .state import AppServices
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+
+
+def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_DIST_DIR) -> FastAPI:
+    cfg = config or load_config()
+    cfg.ensure_dirs()
+
+    db = Database(cfg.db_path)
+    settings_store = SettingsStore(cfg.settings_path)
+    model_manager = ModelManager(
+        models_dir=cfg.models_dir,
+        env_model_path=cfg.layout_model_env_path,
+        get_custom_path=lambda: settings_store.load().parser.custom_model_path,
+    )
+    detector = LayoutDetector()
+    llm_client = LLMClient()
+    job_queue = ParseJobQueue(
+        config=cfg,
+        db=db,
+        settings_store=settings_store,
+        model_manager=model_manager,
+        detector=detector,
+        llm_client=llm_client,
+    )
+    services = AppServices(
+        config=cfg,
+        db=db,
+        settings_store=settings_store,
+        model_manager=model_manager,
+        detector=detector,
+        llm_client=llm_client,
+        job_queue=job_queue,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        cfg.ensure_dirs()
+        db.init_schema()
+        db.recover_stranded_jobs()
+        job_queue.start()
+        try:
+            yield
+        finally:
+            await job_queue.stop()
+
+    app = FastAPI(title="Lede", version=__version__, lifespan=lifespan)
+    app.state.services = services
+
+    # Strict loopback CORS for Vite local development server only.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
+            f"http://127.0.0.1:{cfg.port}",
+            f"http://localhost:{cfg.port}",
+        ],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/api/health", tags=["health"])
+    def health() -> dict:
+        return {"ok": True, "version": __version__}
+
+    for r in (
+        papers.router,
+        collections.router,
+        translate.router,
+        vocab.router,
+        annotations.router,
+        search.router,
+        settings.router,
+        model.router,
+        backup.router,
+    ):
+        app.include_router(r, prefix="/api")
+
+    assets_dir = frontend_dist / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
+
+    if (frontend_dist / "index.html").is_file():
+        index_html = frontend_dist / "index.html"
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str):
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="Not found.")
+            if full_path:
+                try:
+                    candidate = safe_resolve(frontend_dist, full_path)
+                    if candidate.is_file():
+                        return FileResponse(str(candidate))
+                except ValueError:
+                    pass
+            return FileResponse(str(index_html))
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "coord_space": "normalized_1000",
+  "page_count": 2,
+  "blocks": [
+    {
+      "id": "p1-b1",
+      "type": "heading",
+      "level": 1,
+      "text": "1. Introduction",
+      "page_idx": 0,
+      "bbox": [82, 318, 340, 344],
+      "section": "body"
+    },
+    {
+      "id": "p1-b2",
+      "type": "paragraph",
+      "text": "Understanding human sentiment in conversational video requires integrating complementary signals from spoken language, vocal prosody, and facial expressions [1]. Early approaches concatenated unaligned embeddings directly, leaving downstream classifiers vulnerable to distribution shift and redundant noise across sensory channels.",
+      "page_idx": 0,
+      "bbox": [82, 355, 918, 430],
+      "section": "body"
+    },
+    {
+      "id": "p1-b3",
+      "type": "paragraph",
+      "text": "Recent representation disentanglement frameworks [2, 3] demonstrate that separating common semantic intent from channel-dependent affective style yields stronger generalization. However, existing dense cross-attention stacks treat degraded audio tracks and blurred frames identically to crisp textual transcripts, inflating compute while eroding calibration under partial modality dropout.",
+      "page_idx": 0,
+      "bbox": [82, 442, 918, 520],
+      "section": "body"
+    },
+    {
+      "id": "p1-b4",
+      "type": "asset",
+      "asset_label": "image",
+      "asset_kind": "figure",
+      "asset_url": "/api/papers/__PAPER_ID__/assets/p1-fig1.svg",
+      "width": 960,
+      "height": 340,
+      "caption": "Figure 1: Overview of Decoupled Cross-Modal Gating (DCMG). Unimodal encoders map text, audio, and video into paired invariant and specific embeddings, followed by reliability-weighted adaptive gating.",
+      "text": "",
+      "page_idx": 0,
+      "bbox": [95, 548, 905, 792],
+      "section": "body"
+    },
+    {
+      "id": "p1-b5",
+      "type": "paragraph",
+      "text": "Tip for trying Lede: press B to toggle bionic reading, hold Space to peek at plain text, hover over [1] or [2, 3] to preview references, and click the words modality-invariant (next section) or mitigate to inspect pre-cached contextual definitions without configuring an API key.",
+      "page_idx": 0,
+      "bbox": [82, 818, 918, 886],
+      "section": "body"
+    },
+    {
+      "id": "p2-b1",
+      "type": "heading",
+      "level": 1,
+      "text": "2. Method",
+      "page_idx": 1,
+      "bbox": [82, 82, 260, 108],
+      "section": "body"
+    },
+    {
+      "id": "p2-b2",
+      "type": "heading",
+      "level": 2,
+      "text": "2.1 Subspace Factorization & Reliability Gating",
+      "page_idx": 1,
+      "bbox": [82, 118, 560, 140],
+      "section": "body"
+    },
+    {
+      "id": "p2-b3",
+      "type": "paragraph",
+      "text": "First, an encoder-projection module projects linguistic, acoustic, and visual streams into a shared modality-invariant subspace alongside private modality-specific spaces. Orthogonality regularization discourages trivial feature leakage between paired projections, ensuring that irony encoded in vocal pitch remains distinguishable from literal lexical polarity [2].",
+      "page_idx": 1,
+      "bbox": [82, 152, 918, 228],
+      "section": "body"
+    },
+    {
+      "id": "p2-b4",
+      "type": "paragraph",
+      "text": "To mitigate destructive interference when a speaker turns away from the camera or talks over background noise, DCMG estimates per-modality reliability weights before aggregation. The composite training objective balances sentiment regression, subspace alignment, and decoder reconstruction as follows:",
+      "page_idx": 1,
+      "bbox": [82, 240, 918, 314],
+      "section": "body"
+    },
+    {
+      "id": "p2-b5",
+      "type": "asset",
+      "asset_label": "display_formula",
+      "asset_kind": "ink",
+      "asset_url": "/api/papers/__PAPER_ID__/assets/p2-eq1.svg",
+      "width": 860,
+      "height": 96,
+      "caption": "",
+      "text": "",
+      "page_idx": 1,
+      "bbox": [120, 326, 880, 392],
+      "section": "body"
+    },
+    {
+      "id": "p2-b6",
+      "type": "heading",
+      "level": 1,
+      "text": "3. Experimental Results",
+      "page_idx": 1,
+      "bbox": [82, 418, 410, 444],
+      "section": "body"
+    },
+    {
+      "id": "p2-b7",
+      "type": "paragraph",
+      "text": "We evaluate DCMG on CMU-MOSI [1] and CMU-MOSEI under standardized unaligned splits. As summarized in Table 1, decoupled gating surpasses self-supervised multitask baselines [3] and lightweight transformer routers [4] across binary accuracy and mean absolute error while cutting latency.",
+      "page_idx": 1,
+      "bbox": [82, 456, 918, 520],
+      "section": "body"
+    },
+    {
+      "id": "p2-b8",
+      "type": "asset",
+      "asset_label": "table",
+      "asset_kind": "ink",
+      "asset_url": "/api/papers/__PAPER_ID__/assets/p2-tbl1.svg",
+      "width": 920,
+      "height": 248,
+      "caption": "Table 1: Benchmark comparison on unaligned CMU-MOSI and CMU-MOSEI splits. Higher is better for Acc-7, Acc-2, and F1; lower is better for MAE.",
+      "text": "",
+      "page_idx": 1,
+      "bbox": [90, 534, 910, 718],
+      "section": "body"
+    },
+    {
+      "id": "p2-b9",
+      "type": "heading",
+      "level": 1,
+      "text": "References",
+      "page_idx": 1,
+      "bbox": [82, 742, 260, 766],
+      "section": "references"
+    },
+    {
+      "id": "p2-b10",
+      "type": "reference",
+      "text": "[1] Zadeh, A., Zellers, R., Pincus, E., & Morency, L.-P. (2016). Multimodal Sentiment Intensity Analysis in Videos: Facial Gestures and Verbal Messages. IEEE Intelligent Systems, 31(6), 82–88.",
+      "page_idx": 1,
+      "bbox": [82, 774, 918, 808],
+      "section": "references"
+    },
+    {
+      "id": "p2-b11",
+      "type": "reference",
+      "text": "[2] Hazarika, D., Zimmermann, R., & Poria, S. (2020). MISA: Modality-Invariant and -Specific Representations for Multimodal Sentiment Analysis. Proceedings of ACM MM, 1122–1131.",
+      "page_idx": 1,
+      "bbox": [82, 814, 918, 846],
+      "section": "references"
+    },
+    {
+      "id": "p2-b12",
+      "type": "reference",
+      "text": "[3] Yu, W., Xu, H., Yuan, Z., & Wu, J. (2021). Learning Modality-Specific Representations with Self-Supervised Multi-Task Learning for Multimodal Sentiment Analysis. Proceedings of AAAI, 35(12), 10790–10797.",
+      "page_idx": 1,
+      "bbox": [82, 852, 918, 886],
+      "section": "references"
+    },
+    {
+      "id": "p2-b13",
+      "type": "reference",
+      "text": "[4] Tsai, Y.-H. H., Bai, S., Liang, P. P., Kolter, J. Z., Morency, L.-P., & Salakhutdinov, R. (2019). Multimodal Transformer for Unaligned Multimodal Language Sequences. Proceedings of ACL, 6558–6569.",
+      "page_idx": 1,
+      "bbox": [82, 892, 918, 926],
+      "section": "references"
+    }
+  ],
+  "toc": [
+    { "block_id": "p1-b1", "level": 1, "text": "1. Introduction", "page_idx": 0 },
+    { "block_id": "p2-b1", "level": 1, "text": "2. Method", "page_idx": 1 },
+    { "block_id": "p2-b2", "level": 2, "text": "2.1 Subspace Factorization & Reliability Gating", "page_idx": 1 },
+    { "block_id": "p2-b6", "level": 1, "text": "3. Experimental Results", "page_idx": 1 },
+    { "block_id": "p2-b9", "level": 1, "text": "References", "page_idx": 1 }
+  ],
+  "references": [
+    { "key": "1", "text": "Zadeh, A., Zellers, R., Pincus, E., & Morency, L.-P. (2016). Multimodal Sentiment Intensity Analysis in Videos: Facial Gestures and Verbal Messages. IEEE Intelligent Systems, 31(6), 82–88.", "block_id": "p2-b10" },
+    { "key": "2", "text": "Hazarika, D., Zimmermann, R., & Poria, S. (2020). MISA: Modality-Invariant and -Specific Representations for Multimodal Sentiment Analysis. Proceedings of ACM MM, 1122–1131.", "block_id": "p2-b11" },
+    { "key": "3", "text": "Yu, W., Xu, H., Yuan, Z., & Wu, J. (2021). Learning Modality-Specific Representations with Self-Supervised Multi-Task Learning for Multimodal Sentiment Analysis. Proceedings of AAAI, 35(12), 10790–10797.", "block_id": "p2-b12" },
+    { "key": "4", "text": "Tsai, Y.-H. H., Bai, S., Liang, P. P., Kolter, J. Z., Morency, L.-P., & Salakhutdinov, R. (2019). Multimodal Transformer for Unaligned Multimodal Language Sequences. Proceedings of ACL, 6558–6569.", "block_id": "p2-b13" }
+  ],
+  "front_matter_text": "Decoupled Cross-Modal Gating for Robust Multimodal Sentiment Analysis\nLinnea Zhou, Daniela Park, Mateo Alvarez, Kenji Takahashi\nACL 2025",
+  "plain_text": "1. Introduction\n\nUnderstanding human sentiment in conversational video requires integrating complementary signals from spoken language, vocal prosody, and facial expressions [1]. Early approaches concatenated unaligned embeddings directly, leaving downstream classifiers vulnerable to distribution shift and redundant noise across sensory channels.\n\nRecent representation disentanglement frameworks [2, 3] demonstrate that separating common semantic intent from channel-dependent affective style yields stronger generalization. However, existing dense cross-attention stacks treat degraded audio tracks and blurred frames identically to crisp textual transcripts, inflating compute while eroding calibration under partial modality dropout.\n\nFigure 1: Overview of Decoupled Cross-Modal Gating (DCMG). Unimodal encoders map text, audio, and video into paired invariant and specific embeddings, followed by reliability-weighted adaptive gating.\n\n2. Method\n\n2.1 Subspace Factorization & Reliability Gating\n\nFirst, an encoder-projection module projects linguistic, acoustic, and visual streams into a shared modality-invariant subspace alongside private modality-specific spaces. Orthogonality regularization discourages trivial feature leakage between paired projections, ensuring that irony encoded in vocal pitch remains distinguishable from literal lexical polarity [2].\n\nTo mitigate destructive interference when a speaker turns away from the camera or talks over background noise, DCMG estimates per-modality reliability weights before aggregation. The composite training objective balances sentiment regression, subspace alignment, and decoder reconstruction as follows:\n\n3. Experimental Results\n\nWe evaluate DCMG on CMU-MOSI [1] and CMU-MOSEI under standardized unaligned splits. As summarized in Table 1, decoupled gating surpasses self-supervised multitask baselines [3] and lightweight transformer routers [4] across binary accuracy and mean absolute error while cutting latency.\n\nTable 1: Benchmark comparison on unaligned CMU-MOSI and CMU-MOSEI splits. Higher is better for Acc-7, Acc-2, and F1; lower is better for MAE."
+}

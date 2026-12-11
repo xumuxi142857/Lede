@@ -1,0 +1,314 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink);
+    background: var(--shell);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+}
+
+/* Whisper-soft procedural paper grain on dark graphite shell only */
+.lede-shell {
+  position: relative;
+  isolation: isolate;
+  background: var(--shell);
+}
+
+:root[data-theme="graphite"] .lede-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.08;
+  mix-blend-mode: soft-light;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='280'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2 -1.15'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+/* Scrollbar styling with legacy WebKit fallback gated via @supports */
+.lede-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .lede-scroll {
+    scrollbar-width: auto;
+  }
+  .lede-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .lede-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .lede-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  .lede-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+}
+
+/* Native popover polyfill safety rules */
+@supports not selector(:popover-open) {
+  [popover]:not(.\:popover-open) {
+    display: none;
+  }
+}
+
+.lede-popover {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--elevated);
+  color: var(--ink);
+  box-shadow: var(--shadow-popover);
+  overflow: visible;
+}
+
+.lede-popover:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+@supports (position-area: block-end) {
+  .lede-popover-anchored {
+    inset: auto;
+    margin-block-start: 6px;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+/* Native modal dialog */
+.lede-dialog {
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--elevated);
+  color: var(--ink);
+  box-shadow: var(--shadow-dialog);
+  max-width: min(92vw, 640px);
+  width: 100%;
+  max-height: 88vh;
+  overflow: hidden;
+}
+
+.lede-dialog[data-size="wide"] {
+  max-width: min(94vw, 820px);
+}
+
+.lede-dialog::backdrop {
+  background: var(--backdrop);
+  backdrop-filter: blur(3px);
+}
+
+/* Reading prose surface */
+.lede-prose {
+  font-family: var(--reader-font);
+  font-size: var(--reader-size);
+  line-height: var(--reader-leading);
+  color: var(--ink);
+  font-kerning: normal;
+  hyphens: none;
+}
+
+.lede-prose .b-lead {
+  font-weight: var(--bionic-weight);
+  color: var(--ink);
+}
+
+.lede-prose .b-tail {
+  font-weight: 400;
+  opacity: var(--bionic-tail-opacity);
+}
+
+.lede-prose[data-bionic="off"] .b-lead,
+.lede-prose[data-peeking="true"] .b-lead {
+  font-weight: inherit;
+}
+
+.lede-prose[data-bionic="off"] .b-tail,
+.lede-prose[data-peeking="true"] .b-tail {
+  opacity: 1;
+}
+
+.lede-word {
+  cursor: text;
+  border-radius: 2px;
+  transition: text-decoration-color 120ms ease, background-color 120ms ease;
+}
+
+/* Whisper-quiet hairline hint only when resting/hovering without dragging or selecting a sentence */
+.lede-prose:not([data-selecting="true"]) .lede-word:hover {
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: color-mix(in srgb, var(--ink-muted) 32%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.lede-prose[data-selecting="true"] .lede-word,
+.lede-prose[data-selecting="true"] .lede-word:hover {
+  background: transparent;
+  cursor: text;
+}
+
+.lede-word[data-active-word="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.lede-prose ::selection {
+  background: color-mix(in srgb, var(--accent) 23%, transparent);
+  color: inherit;
+}
+
+.lede-vocab-mark {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--vocab-underline);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+
+.lede-hl-amber { background-color: var(--hl-amber); border-radius: 2px; }
+.lede-hl-sage { background-color: var(--hl-sage); border-radius: 2px; }
+.lede-hl-slate { background-color: var(--hl-slate); border-radius: 2px; }
+.lede-hl-rose { background-color: var(--hl-rose); border-radius: 2px; }
+
+.lede-cite {
+  font-family: var(--font-ui);
+  font-size: 0.78em;
+  font-weight: 500;
+  color: var(--accent);
+  padding: 0 1.5px;
+  border-radius: 3px;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: background-color 110ms ease;
+}
+
+.lede-cite:hover {
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
+
+/* Monochrome PDF crops (equations, tables, algorithms) blend seamlessly into the page paper */
+.asset-ink {
+  mix-blend-mode: multiply;
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+:root[data-theme="graphite"] .asset-ink {
+  filter: invert(0.865) hue-rotate(180deg) contrast(1.04);
+  mix-blend-mode: lighten;
+}
+
+.asset-inline-math {
+  display: inline-block;
+  vertical-align: -0.22em;
+  height: 1.28em;
+  width: auto;
+  max-width: 100%;
+  margin: 0 1px;
+  mix-blend-mode: multiply;
+}
+
+:root[data-theme="graphite"] .asset-inline-math {
+  filter: invert(0.865) hue-rotate(180deg);
+  mix-blend-mode: lighten;
+}
+
+.asset-figure-frame {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+:root[data-theme="graphite"] .asset-figure-frame {
+  background: #f3f1eb;
+  border-color: var(--border);
+}
+
+/* Subtle pulse when jumping to a block from TOC, citation, highlight, or vocab list */
+@keyframes lede-block-flash {
+  0% { background-color: color-mix(in srgb, var(--accent) 18%, transparent); }
+  100% { background-color: transparent; }
+}
+
+.lede-flash {
+  animation: lede-block-flash 1.45s ease-out;
+  border-radius: 8px;
+}
+
+/* Reset inline UI cards inside prose strictly to the clean interface typeface */
+.lede-ui-reset {
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

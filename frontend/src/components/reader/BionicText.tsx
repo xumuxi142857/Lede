@@ -1,0 +1,240 @@
+import { memo, useMemo, type MouseEvent } from 'react';
+import { splitWordFixation, type FixationOptions } from '../../bionic/fixation';
+import { parseInlineNodes } from '../../bionic/inlineParser';
+import { mergeRangeDecorations, type HighlightRange, type VocabRange } from '../../bionic/segmentMerger';
+import { findSentenceAtOffset, tokenizeTextRun } from '../../bionic/tokenizer';
+
+export interface ClickedWordInfo {
+  blockId: string;
+  word: string;
+  startOffset: number;
+  endOffset: number;
+  sentence: string;
+  vocabId?: string;
+  rect: DOMRect;
+}
+
+export interface ClickedHighlightInfo {
+  highlightId: string;
+  rect: DOMRect;
+}
+
+export interface ClickedSentenceInfo {
+  blockId: string;
+  startOffset: number;
+  endOffset: number;
+  text: string;
+  rect: DOMRect;
+}
+
+export interface ClickedCitationInfo {
+  keys: string[];
+  sourceBlockId: string;
+  rect: DOMRect;
+}
+
+interface BionicTextProps {
+  paperId: string;
+  blockId: string;
+  text: string;
+  bionicEnabled: boolean;
+  fixation: FixationOptions;
+  knownRefs: ReadonlySet<string>;
+  highlights: readonly HighlightRange[];
+  vocabs: readonly VocabRange[];
+  activeWordRange?: { start: number; end: number } | null;
+  onWordClick: (info: ClickedWordInfo) => void;
+  onHighlightClick?: (info: ClickedHighlightInfo) => void;
+  onSentenceShiftClick: (info: ClickedSentenceInfo) => void;
+  onCitationInteract: (info: ClickedCitationInfo, trigger: 'hover' | 'click') => void;
+  wasDragged: () => boolean;
+}
+
+export const BionicText = memo(function BionicText({
+  paperId,
+  blockId,
+  text,
+  bionicEnabled,
+  fixation,
+  knownRefs,
+  highlights,
+  vocabs,
+  activeWordRange,
+  onWordClick,
+  onHighlightClick,
+  onSentenceShiftClick,
+  onCitationInteract,
+  wasDragged,
+}: BionicTextProps) {
+  const inlineNodes = useMemo(() => parseInlineNodes(text, knownRefs), [text, knownRefs]);
+
+  const handleWordMouseClick = (
+    e: MouseEvent<HTMLSpanElement>,
+    word: string,
+    start: number,
+    end: number,
+    vocabId?: string,
+    highlightId?: string,
+  ) => {
+    if (wasDragged()) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim().length >= 1) return;
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const sentenceSpan = findSentenceAtOffset(text, start);
+    if (e.shiftKey) {
+      onSentenceShiftClick({
+        blockId,
+        startOffset: sentenceSpan.start,
+        endOffset: sentenceSpan.end,
+        text: sentenceSpan.cleanText,
+        rect,
+      });
+      return;
+    }
+    if (highlightId && !vocabId && onHighlightClick) {
+      onHighlightClick({ highlightId, rect });
+      return;
+    }
+    onWordClick({
+      blockId,
+      word,
+      startOffset: start,
+      endOffset: end,
+      sentence: sentenceSpan.cleanText,
+      vocabId,
+      rect,
+    });
+  };
+
+  return (
+    <span data-block-text="true" data-block-id={blockId}>
+      {inlineNodes.map((node) => {
+        if (node.kind === 'inline_img') {
+          return (
+            <img
+              key={node.start}
+              src={`/api/papers/${encodeURIComponent(paperId)}/assets/${encodeURIComponent(node.filename)}`}
+              width={node.width}
+              height={node.height}
+              alt="formula"
+              loading="lazy"
+              className="asset-inline-math"
+              data-os={node.start}
+              data-oe={node.end}
+            />
+          );
+        }
+
+        if (node.kind === 'citation') {
+          return (
+            <span
+              key={node.start}
+              role="button"
+              tabIndex={0}
+              data-os={node.start}
+              data-oe={node.end}
+              className="lede-cite"
+              onMouseEnter={(e) =>
+                onCitationInteract(
+                  { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
+                  'hover',
+                )
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onCitationInteract(
+                  { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
+                  'click',
+                );
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onCitationInteract(
+                    { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
+                    'click',
+                  );
+                }
+              }}
+            >
+              {node.raw}
+            </span>
+          );
+        }
+
+        const tokens = tokenizeTextRun(node.value, node.start);
+        return tokens.map((tok) => {
+          if (tok.kind === 'word') {
+            const isActive =
+              activeWordRange != null &&
+              activeWordRange.start === tok.start &&
+              activeWordRange.end === tok.end;
+            const tokVocab = vocabs.find((v) => v.end > tok.start && v.start < tok.end);
+            const tokHighlight = highlights.find((h) => h.end > tok.start && h.start < tok.end);
+            const pieces = bionicEnabled
+              ? splitWordFixation(tok.text, tok.start, fixation)
+              : [{ text: tok.text, lead: false, start: tok.start, end: tok.end }];
+
+            return (
+              <span
+                key={tok.start}
+                className="lede-word"
+                data-active-word={isActive ? 'true' : undefined}
+                title={tokVocab?.meaning}
+                onClick={(e) => handleWordMouseClick(e, tok.text, tok.start, tok.end, tokVocab?.id, tokHighlight?.id)}
+              >
+                {pieces.map((piece) => {
+                  const slices = mergeRangeDecorations(piece.text, piece.start, highlights, vocabs);
+                  return slices.map((sl) => {
+                    const cls = [
+                      piece.lead ? 'b-lead' : 'b-tail',
+                      sl.highlightColor ? `lede-hl-${sl.highlightColor}` : '',
+                      sl.vocabId ? 'lede-vocab-mark' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
+                    return (
+                      <span
+                        key={sl.start}
+                        className={cls}
+                        data-os={sl.start}
+                        data-oe={sl.end}
+                        data-hl-id={sl.highlightId}
+                        data-vocab-id={sl.vocabId}
+                      >
+                        {sl.text}
+                      </span>
+                    );
+                  });
+                })}
+              </span>
+            );
+          }
+
+          const slices = mergeRangeDecorations(tok.text, tok.start, highlights, vocabs);
+          return slices.map((sl) => {
+            const cls = [
+              bionicEnabled && tok.kind !== 'space' ? 'b-tail' : '',
+              sl.highlightColor ? `lede-hl-${sl.highlightColor}` : '',
+              sl.vocabId ? 'lede-vocab-mark' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return (
+              <span
+                key={sl.start}
+                className={cls || undefined}
+                data-os={sl.start}
+                data-oe={sl.end}
+                data-hl-id={sl.highlightId}
+              >
+                {sl.text}
+              </span>
+            );
+          });
+        });
+      })}
+    </span>
+  );
+});

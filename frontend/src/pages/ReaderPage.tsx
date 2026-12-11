@@ -1,0 +1,1767 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  ChevronDown,
+  ChevronRight,
+  CornerUpLeft,
+  Languages,
+  Loader2,
+  MessageSquarePlus,
+  Pin,
+  Settings,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { ApiError, api } from '../api/client';
+import type {
+  BionicPrefs,
+  BionicPreset,
+  Collection,
+  Highlight,
+  HighlightColor,
+  Paper,
+  PaperContent,
+  PinnedTranslation,
+  ReadingStatus,
+  ReferenceItem,
+  SelectionTranslationResult,
+  ThemeId,
+  VocabEntry,
+  WordTranslationResult,
+} from '../api/types';
+import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
+import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
+import {
+  BionicText,
+  type ClickedCitationInfo,
+  type ClickedHighlightInfo,
+  type ClickedSentenceInfo,
+  type ClickedWordInfo,
+} from '../components/reader/BionicText';
+import { NotesSidebar } from '../components/reader/NotesSidebar';
+import { PdfComparePane } from '../components/reader/PdfComparePane';
+import { ReaderTopBar } from '../components/reader/ReaderTopBar';
+import { ModalDialog } from '../components/ui/ModalDialog';
+import { ResizableHandle } from '../components/ui/ResizableHandle';
+import { useI18n } from '../i18n';
+import { speakEnglish } from '../utils/safeMarkdown';
+import { captureSelectionAnchor, clampFloatingPosition, type SelectionAnchor } from '../utils/selectionAnchor';
+
+interface ReaderPageProps {
+  paperId: string;
+  initialBlockId?: string | null;
+  theme: ThemeId;
+  onThemeChange: (next: ThemeId) => void;
+  onBack: () => void;
+  onOpenVocab: () => void;
+  onOpenSettings: () => void;
+}
+
+const PRESET_ORDER: readonly BionicPreset[] = ['off', 'light', 'medium', 'heavy'];
+const NEXT_STATUS: Record<ReadingStatus, ReadingStatus> = {
+  unread: 'reading',
+  reading: 'done',
+  done: 'unread',
+};
+
+const SWATCH_DOT: Record<HighlightColor, string> = {
+  amber: 'var(--hl-amber-bar)',
+  sage: 'var(--hl-sage-bar)',
+  slate: 'var(--hl-slate-bar)',
+  rose: 'var(--hl-rose-bar)',
+};
+
+function loadBionicPrefs(): BionicPrefs {
+  try {
+    const raw = localStorage.getItem('lede.bionicPrefs');
+    if (raw) return { ...DEFAULT_BIONIC_PREFS, ...JSON.parse(raw) };
+  } catch {
+    // ignore malformed local preference
+  }
+  return DEFAULT_BIONIC_PREFS;
+}
+
+export function ReaderPage({
+  paperId,
+  initialBlockId,
+  theme,
+  onThemeChange,
+  onBack,
+  onOpenVocab,
+  onOpenSettings,
+}: ReaderPageProps) {
+  const { t } = useI18n();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const blockTextMap = useRef<Map<string, string>>(new Map());
+  const restoredScrollRef = useRef(false);
+  const noteTimerRef = useRef<number | null>(null);
+  const progressTimerRef = useRef<number | null>(null);
+  const pdfSyncTimerRef = useRef<number | null>(null);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const didDragRef = useRef(false);
+
+  const [paper, setPaper] = useState<Paper | null>(null);
+  const [content, setContent] = useState<PaperContent | null>(null);
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [pinned, setPinned] = useState<PinnedTranslation[]>([]);
+  const [vocab, setVocab] = useState<VocabEntry[]>([]);
+  const [noteMd, setNoteMd] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const [prefs, setPrefs] = useState<BionicPrefs>(() => {
+    const loaded = loadBionicPrefs();
+    return { ...loaded, fontFamily: resolveReadingFont(loaded.fontFamily).id };
+  });
+  const [peeking, setPeeking] = useState(false);
+  const [isSelecting, setIsSelecting] = useState(false);
+  const [tocOpen, setTocOpen] = useState(() => localStorage.getItem('lede.tocOpen') !== 'false');
+  const [tocWidth, setTocWidth] = useState(() => {
+    const n = Number(localStorage.getItem('lede.tocW'));
+    return n >= 180 && n <= 320 ? n : 228;
+  });
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const [pdfWidth, setPdfWidth] = useState(() => {
+    const n = Number(localStorage.getItem('lede.pdfW'));
+    return n >= 320 && n <= 680 ? n : 460;
+  });
+  const [notesOpen, setNotesOpen] = useState(() => localStorage.getItem('lede.notesOpen') === 'true');
+  const [notesWidth, setNotesWidth] = useState(() => {
+    const n = Number(localStorage.getItem('lede.notesW'));
+    return n >= 260 && n <= 480 ? n : 330;
+  });
+  const [notesTab, setNotesTab] = useState<'note' | 'highlights'>('note');
+
+  const [activeBlockId, setActiveBlockId] = useState('');
+  const [activePageIdx, setActivePageIdx] = useState(0);
+  const [syncedPdf, setSyncedPdf] = useState<{
+    pageIdx: number;
+    bbox: [number, number, number, number] | null;
+    seq: number;
+  }>({
+    pageIdx: 0,
+    bbox: null,
+    seq: 0,
+  });
+  const pushPdfSync = useCallback((pageIdx: number, bbox: [number, number, number, number] | null) => {
+    setSyncedPdf((prev) => ({ pageIdx, bbox, seq: prev.seq + 1 }));
+  }, []);
+  const [flashedBlockId, setFlashedBlockId] = useState('');
+  const [refsExpanded, setRefsExpanded] = useState(false);
+  const [returnBlockId, setReturnBlockId] = useState<string | null>(null);
+  const [toast, setToast] = useState('');
+
+  // Floating reader overlays
+  const [wordState, setWordState] = useState<{
+    info: ClickedWordInfo;
+    loading: boolean;
+    result: WordTranslationResult | null;
+    error: string;
+    errorCode: string;
+  } | null>(null);
+  const [selAnchor, setSelAnchor] = useState<SelectionAnchor | null>(null);
+  const [commentComposer, setCommentComposer] = useState<{
+    anchor: SelectionAnchor;
+    color: HighlightColor;
+    text: string;
+  } | null>(null);
+  const [sentenceState, setSentenceState] = useState<{
+    blockId: string;
+    startOffset: number;
+    endOffset: number;
+    sourceText: string;
+    rect: DOMRect;
+    loading: boolean;
+    result: SelectionTranslationResult | null;
+    error: string;
+    errorCode: string;
+    isPinned: boolean;
+  } | null>(null);
+  const [citationState, setCitationState] = useState<{
+    info: ClickedCitationInfo;
+    entries: ReferenceItem[];
+    locked: boolean;
+  } | null>(null);
+  const [activeHl, setActiveHl] = useState<{
+    id: string;
+    rect: DOMRect;
+    editing: boolean;
+    draft: string;
+  } | null>(null);
+
+  const [lightbox, setLightbox] = useState<{ url: string; caption: string } | null>(null);
+  const [metaDrawerOpen, setMetaDrawerOpen] = useState(false);
+  const [extractedModal, setExtractedModal] = useState<{ open: boolean; text: string }>({ open: false, text: '' });
+
+  const updatePrefs = (next: BionicPrefs) => {
+    setPrefs(next);
+    localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
+  };
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2400);
+  };
+
+  const dismissFloating = useCallback(() => {
+    setWordState(null);
+    setSelAnchor(null);
+    setCommentComposer(null);
+    setSentenceState(null);
+    setCitationState(null);
+    setActiveHl(null);
+  }, []);
+
+  const wasDragged = useCallback(() => didDragRef.current, []);
+
+  // Keep per-word hover suppressed whenever the user holds a non-collapsed text selection.
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      const hasSel = Boolean(sel && !sel.isCollapsed && sel.toString().length > 0);
+      setIsSelecting((prev) => (pointerDownPosRef.current && didDragRef.current ? true : hasSel ? true : prev && hasSel));
+    };
+    const onWindowPointerUp = () => {
+      pointerDownPosRef.current = null;
+      window.setTimeout(() => {
+        const sel = window.getSelection();
+        const hasSel = Boolean(sel && !sel.isCollapsed && sel.toString().length > 0);
+        setIsSelecting(hasSel);
+        didDragRef.current = false;
+      }, 30);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+    };
+  }, []);
+
+  const loadPaper = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [p, cols] = await Promise.all([api.getPaper(paperId), api.listCollections()]);
+      setPaper(p);
+      setNoteMd(p.note_md);
+      setCollections(cols.items);
+      if (p.parse_status !== 'ready') {
+        setContent(null);
+        setLoading(false);
+        return;
+      }
+      const [c, ann] = await Promise.all([api.getPaperContent(paperId), api.getAnnotations(paperId)]);
+      setContent(c);
+      setHighlights(ann.highlights);
+      setPinned(ann.pinned_translations);
+      setVocab(ann.vocab);
+      const txtMap = new Map<string, string>();
+      for (const blk of c.blocks) {
+        if (blk.type === 'asset' && blk.caption) txtMap.set(blk.id, blk.caption);
+        else if (blk.text) txtMap.set(blk.id, blk.text);
+      }
+      blockTextMap.current = txtMap;
+      if (c.blocks.length > 0) {
+        setActiveBlockId(c.blocks[0].id);
+        setActivePageIdx(c.blocks[0].page_idx);
+        pushPdfSync(c.blocks[0].page_idx, c.blocks[0].bbox);
+      }
+      setLoading(false);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load paper');
+      setLoading(false);
+    }
+  }, [paperId]);
+
+  useEffect(() => {
+    restoredScrollRef.current = false;
+    dismissFloating();
+    loadPaper();
+  }, [loadPaper, dismissFloating]);
+
+  // If opened while still parsing, poll until ready.
+  useEffect(() => {
+    if (!paper || paper.parse_status === 'ready' || paper.parse_status === 'failed') return;
+    const timer = window.setInterval(() => {
+      loadPaper().catch(() => {});
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [paper, loadPaper]);
+
+  const jumpToBlock = useCallback(
+    (blockId: string, recordReturnFrom?: string, instant = false) => {
+      if (recordReturnFrom) setReturnBlockId(recordReturnFrom);
+      const target = content?.blocks.find((b) => b.id === blockId);
+      if (target?.section === 'references') setRefsExpanded(true);
+      const performScroll = (attemptsLeft: number) => {
+        const container = scrollRef.current;
+        const el = blockRefs.current.get(blockId);
+        if (container && el) {
+          const cRect = container.getBoundingClientRect();
+          const eRect = el.getBoundingClientRect();
+          const nextTop = Math.max(0, container.scrollTop + (eRect.top - cRect.top) - cRect.height * 0.28);
+          container.scrollTo({ top: nextTop, behavior: instant ? 'auto' : 'smooth' });
+          setFlashedBlockId('');
+          window.requestAnimationFrame(() => setFlashedBlockId(blockId));
+          window.setTimeout(() => setFlashedBlockId((cur) => (cur === blockId ? '' : cur)), 1500);
+          if (target) {
+            setActiveBlockId(target.id);
+            setActivePageIdx(target.page_idx);
+            pushPdfSync(target.page_idx, target.bbox);
+          }
+        } else if (attemptsLeft > 0) {
+          window.requestAnimationFrame(() => performScroll(attemptsLeft - 1));
+        }
+      };
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => performScroll(10)));
+    },
+    [content],
+  );
+
+  useEffect(() => {
+    if (initialBlockId) restoredScrollRef.current = false;
+  }, [initialBlockId]);
+
+  // Restore scroll location (explicit query block takes priority over saved reading position).
+  useEffect(() => {
+    if (loading || !content || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    const targetId = initialBlockId || paper?.last_block_id || '';
+    if (targetId) {
+      jumpToBlock(targetId, undefined, true);
+    }
+  }, [loading, content, initialBlockId, paper?.last_block_id, jumpToBlock]);
+
+  // Keyboard shortcuts: B toggles bionic mode; hold Space peeks original text; Esc dismisses overlays.
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        dismissFloating();
+        setLightbox(null);
+        return;
+      }
+      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const keyLow = e.key.toLowerCase();
+      if (keyLow === 'b' && !e.repeat) {
+        e.preventDefault();
+        setPrefs((prev) => {
+          const next: BionicPrefs =
+            prev.preset === 'off' ? { ...prev, preset: prev.lastActivePreset } : { ...prev, preset: 'off' };
+          localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
+          return next;
+        });
+      } else if ((e.key === '[' || e.key === ']') && !e.repeat) {
+        e.preventDefault();
+        setPrefs((prev) => {
+          const idx = PRESET_ORDER.indexOf(prev.preset);
+          const nextPreset = PRESET_ORDER[Math.max(0, Math.min(PRESET_ORDER.length - 1, idx + (e.key === ']' ? 1 : -1)))];
+          const next: BionicPrefs =
+            nextPreset === 'off'
+              ? { ...prev, preset: 'off' }
+              : {
+                  ...prev,
+                  preset: nextPreset,
+                  lastActivePreset: nextPreset,
+                  ratio: PRESET_RATIOS[nextPreset].ratio,
+                  tailOpacity: PRESET_RATIOS[nextPreset].tailOpacity,
+                };
+          localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
+          return next;
+        });
+      } else if (keyLow === 'p' && !e.repeat) {
+        e.preventDefault();
+        setPdfOpen((prev) => !prev);
+      } else if (keyLow === 'n' && !e.repeat) {
+        e.preventDefault();
+        setNotesOpen((prev) => {
+          localStorage.setItem('lede.notesOpen', String(!prev));
+          return !prev;
+        });
+      } else if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setPeeking(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setPeeking(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [dismissFloating]);
+
+  // Scroll listener: tracks active heading/page, syncs PDF only after 220ms settle (NeoRead pattern), saves progress.
+  const handleCanvasScroll = () => {
+    const container = scrollRef.current;
+    if (!container || !content || content.blocks.length === 0) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const probeY = containerTop + 140;
+
+    let bestBlock = content.blocks[0];
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const blk of content.blocks) {
+      const el = blockRefs.current.get(blk.id);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      const dist = Math.abs(r.top - probeY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestBlock = blk;
+      }
+    }
+    setActiveBlockId(bestBlock.id);
+    setActivePageIdx(bestBlock.page_idx);
+
+    if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
+    pdfSyncTimerRef.current = window.setTimeout(() => {
+      pushPdfSync(bestBlock.page_idx, bestBlock.bbox);
+    }, 150);
+
+    const maxScroll = Math.max(1, container.scrollHeight - container.clientHeight);
+    const ratio = Math.max(0, Math.min(1, container.scrollTop / maxScroll));
+    if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+    progressTimerRef.current = window.setTimeout(() => {
+      api.updatePaper(paperId, { last_block_id: bestBlock.id, scroll_ratio: Number(ratio.toFixed(3)) }).catch(() => {});
+    }, 900);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
+      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
+    };
+  }, []);
+
+  const handleNoteChange = (next: string) => {
+    setNoteMd(next);
+    setNoteSaving(true);
+    if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
+    noteTimerRef.current = window.setTimeout(async () => {
+      try {
+        await api.updatePaper(paperId, { note_md: next });
+      } finally {
+        setNoteSaving(false);
+      }
+    }, 550);
+  };
+
+  const refMap = useMemo(() => {
+    const m = new Map<string, ReferenceItem>();
+    for (const r of content?.references ?? []) m.set(r.key, r);
+    return m;
+  }, [content]);
+
+  const knownRefs = useMemo(() => new Set(refMap.keys()), [refMap]);
+
+  const highlightsByBlock = useMemo(() => {
+    const m = new Map<string, Highlight[]>();
+    for (const h of highlights) {
+      const list = m.get(h.block_id) ?? [];
+      list.push(h);
+      m.set(h.block_id, list);
+    }
+    return m;
+  }, [highlights]);
+
+  const vocabByBlock = useMemo(() => {
+    const m = new Map<string, VocabEntry[]>();
+    for (const v of vocab) {
+      const list = m.get(v.block_id) ?? [];
+      list.push(v);
+      m.set(v.block_id, list);
+    }
+    return m;
+  }, [vocab]);
+
+  const pinnedByBlock = useMemo(() => {
+    const m = new Map<string, PinnedTranslation[]>();
+    for (const p of pinned) {
+      const list = m.get(p.block_id) ?? [];
+      list.push(p);
+      m.set(p.block_id, list);
+    }
+    return m;
+  }, [pinned]);
+
+  const fixationOpts = useMemo(
+    () => ({
+      ratio: prefs.ratio,
+      skipStopwords: prefs.skipStopwords,
+      skipAcronyms: prefs.skipAcronyms,
+    }),
+    [prefs.ratio, prefs.skipStopwords, prefs.skipAcronyms],
+  );
+
+  const handleWordClick = useCallback(
+    async (info: ClickedWordInfo) => {
+      setSelAnchor(null);
+      setCommentComposer(null);
+      setSentenceState(null);
+      setCitationState(null);
+      setActiveHl(null);
+
+      // Instant zero-latency open for words already recorded in the paper's vocabulary.
+      const existingSaved = info.vocabId ? vocab.find((v) => v.id === info.vocabId) : undefined;
+      if (existingSaved) {
+        setWordState({
+          info,
+          loading: false,
+          error: '',
+          errorCode: '',
+          result: {
+            word: existingSaved.term,
+            lemma: existingSaved.lemma,
+            phonetic: existingSaved.phonetic,
+            pos: existingSaved.pos,
+            meaning: existingSaved.meaning,
+            note: '',
+            target_lang: '',
+            cached: true,
+            model: 'vocab',
+          },
+        });
+        return;
+      }
+
+      setWordState({ info, loading: true, result: null, error: '', errorCode: '' });
+      try {
+        const res = await api.translateWord({ paper_id: paperId, word: info.word, sentence: info.sentence });
+        setWordState((cur) => (cur && cur.info === info ? { ...cur, loading: false, result: res } : cur));
+      } catch (err) {
+        const code = err instanceof ApiError ? err.code : 'ERROR';
+        const message = err instanceof Error ? err.message : 'Translation failed';
+        setWordState((cur) =>
+          cur && cur.info === info ? { ...cur, loading: false, error: message, errorCode: code } : cur,
+        );
+      }
+    },
+    [paperId, vocab],
+  );
+
+  const handleHighlightClick = useCallback(
+    (info: ClickedHighlightInfo) => {
+      const target = highlights.find((h) => h.id === info.highlightId);
+      if (!target) return;
+      setWordState(null);
+      setSelAnchor(null);
+      setCommentComposer(null);
+      setSentenceState(null);
+      setCitationState(null);
+      setActiveHl({ id: target.id, rect: info.rect, editing: false, draft: target.comment });
+    },
+    [highlights],
+  );
+
+  const cyclePaperStatus = async () => {
+    if (!paper) return;
+    const upd = await api.updatePaper(paper.id, { reading_status: NEXT_STATUS[paper.reading_status] });
+    setPaper(upd);
+  };
+
+  const runSelectionTranslate = useCallback(
+    async (blockId: string, startOffset: number, endOffset: number, text: string, context: string, rect: DOMRect) => {
+      setSelAnchor(null);
+      setCommentComposer(null);
+      setWordState(null);
+      setCitationState(null);
+      window.getSelection()?.removeAllRanges();
+      setSentenceState({
+        blockId,
+        startOffset,
+        endOffset,
+        sourceText: text,
+        rect,
+        loading: true,
+        result: null,
+        error: '',
+        errorCode: '',
+        isPinned: false,
+      });
+      try {
+        const res = await api.translateSelection({ paper_id: paperId, text, context });
+        setSentenceState((cur) => (cur && cur.sourceText === text ? { ...cur, loading: false, result: res } : cur));
+      } catch (err) {
+        const code = err instanceof ApiError ? err.code : 'ERROR';
+        const message = err instanceof Error ? err.message : 'Translation failed';
+        setSentenceState((cur) =>
+          cur && cur.sourceText === text ? { ...cur, loading: false, error: message, errorCode: code } : cur,
+        );
+      }
+    },
+    [paperId],
+  );
+
+  const handleSentenceShiftClick = useCallback(
+    (info: ClickedSentenceInfo) => {
+      runSelectionTranslate(info.blockId, info.startOffset, info.endOffset, info.text, info.text, info.rect);
+    },
+    [runSelectionTranslate],
+  );
+
+  const handleCitationInteract = useCallback(
+    (info: ClickedCitationInfo, trigger: 'hover' | 'click') => {
+      const entries = info.keys.map((k) => refMap.get(k)).filter((x): x is ReferenceItem => Boolean(x));
+      if (entries.length === 0) return;
+      setCitationState((cur) => {
+        if (trigger === 'hover' && cur?.locked) return cur;
+        return { info, entries, locked: trigger === 'click' };
+      });
+    },
+    [refMap],
+  );
+
+  const handleProseMouseUp = () => {
+    window.requestAnimationFrame(() => {
+      const { anchor, crossBlock } = captureSelectionAnchor((id) => blockTextMap.current.get(id));
+      if (crossBlock) {
+        showToast(t.reader.crossBlockHint);
+        setSelAnchor(null);
+        return;
+      }
+      if (anchor) {
+        setWordState(null);
+        setCitationState(null);
+        setSelAnchor(anchor);
+      }
+    });
+  };
+
+  const handleQuickHighlight = async (anchor: SelectionAnchor, color: HighlightColor, comment = '') => {
+    const created = await api.createHighlight(paperId, {
+      block_id: anchor.blockId,
+      start_offset: anchor.startOffset,
+      end_offset: anchor.endOffset,
+      quote: anchor.quote,
+      color,
+      comment,
+    });
+    setHighlights((prev) => [...prev, created]);
+    setSelAnchor(null);
+    setCommentComposer(null);
+    window.getSelection()?.removeAllRanges();
+    if (comment.trim()) {
+      setNotesOpen(true);
+      setNotesTab('highlights');
+    }
+  };
+
+  const handleToggleVocabFromWord = async () => {
+    if (!wordState || !wordState.result) return;
+    const { info, result } = wordState;
+    const existing = vocab.find(
+      (v) => v.block_id === info.blockId && v.start_offset === info.startOffset && v.end_offset === info.endOffset,
+    );
+    if (existing) {
+      await api.deleteVocab(existing.id);
+      setVocab((prev) => prev.filter((v) => v.id !== existing.id));
+    } else {
+      const created = await api.createVocab({
+        paper_id: paperId,
+        block_id: info.blockId,
+        start_offset: info.startOffset,
+        end_offset: info.endOffset,
+        term: result.word || info.word,
+        lemma: result.lemma || '',
+        phonetic: result.phonetic || '',
+        pos: result.pos || '',
+        meaning: result.meaning,
+        source_sentence: info.sentence,
+      });
+      setVocab((prev) => [...prev, created]);
+    }
+  };
+
+  const handlePinSentence = async () => {
+    if (!sentenceState || !sentenceState.result || sentenceState.isPinned) return;
+    const created = await api.createPinnedTranslation(paperId, {
+      block_id: sentenceState.blockId,
+      start_offset: sentenceState.startOffset,
+      end_offset: sentenceState.endOffset,
+      source_text: sentenceState.sourceText,
+      translation: sentenceState.result.translation,
+      note: sentenceState.result.note,
+    });
+    setPinned((prev) => [...prev, created]);
+    setSentenceState((cur) => (cur ? { ...cur, isPinned: true } : null));
+  };
+
+  const openExtractedText = async () => {
+    const res = await api.getExtractedText(paperId);
+    setExtractedModal({ open: true, text: res.text });
+  };
+
+  const activeTocId = useMemo(() => {
+    if (!content || content.toc.length === 0) return '';
+    let current = content.toc[0].block_id;
+    const tocSet = new Set(content.toc.map((x) => x.block_id));
+    for (const blk of content.blocks) {
+      if (tocSet.has(blk.id)) current = blk.id;
+      if (blk.id === activeBlockId) break;
+    }
+    return current;
+  }, [content, activeBlockId]);
+
+  const bodyBlocks = useMemo(
+    () => (content?.blocks ?? []).filter((b) => b.section !== 'references'),
+    [content],
+  );
+  const refBlocks = useMemo(
+    () => (content?.blocks ?? []).filter((b) => b.section === 'references' && b.type === 'reference'),
+    [content],
+  );
+
+  const proseStyle = {
+    '--reader-font': resolveReadingFont(prefs.fontFamily).cssVar,
+    '--reader-size': `${prefs.fontSize}px`,
+    '--reader-leading': String(prefs.lineHeight),
+    '--reader-measure': `${prefs.measure}ch`,
+    '--bionic-tail-opacity': String(prefs.tailOpacity),
+  } as CSSProperties;
+
+  let lastRenderedPage = -1;
+
+  const savedWordMatch = wordState
+    ? vocab.find(
+        (v) =>
+          v.block_id === wordState.info.blockId &&
+          v.start_offset === wordState.info.startOffset &&
+          v.end_offset === wordState.info.endOffset,
+      )
+    : undefined;
+
+  return (
+    <div className="lede-shell flex h-full w-full flex-col overflow-hidden">
+      <ReaderTopBar
+        paperId={paperId}
+        title={paper?.title ?? '…'}
+        currentPage={activePageIdx}
+        pageCount={content?.page_count ?? paper?.page_count ?? 0}
+        tocOpen={tocOpen}
+        onToggleToc={() =>
+          setTocOpen((prev) => {
+            localStorage.setItem('lede.tocOpen', String(!prev));
+            return !prev;
+          })
+        }
+        pdfOpen={pdfOpen}
+        onTogglePdf={() => setPdfOpen((p) => !p)}
+        notesOpen={notesOpen}
+        onToggleNotes={() =>
+          setNotesOpen((prev) => {
+            localStorage.setItem('lede.notesOpen', String(!prev));
+            return !prev;
+          })
+        }
+        highlightCount={highlights.length}
+        prefs={prefs}
+        onPrefsChange={updatePrefs}
+        theme={theme}
+        onThemeChange={onThemeChange}
+        onBack={onBack}
+        onOpenVocab={onOpenVocab}
+        onEditMeta={() => setMetaDrawerOpen(true)}
+        onViewExtractedText={() => openExtractedText().catch(() => {})}
+      />
+
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Left collapsible TOC */}
+        {tocOpen && (
+          <>
+            <aside style={{ width: tocWidth }} className="lede-scroll h-full shrink-0 overflow-y-auto bg-[var(--shell)] px-3 py-5">
+              <div className="mb-2.5 px-2 text-[11px] font-semibold tracking-[0.06em] uppercase text-[var(--ink-faint)]">
+                {t.reader.toc}
+              </div>
+              {content && content.toc.length > 0 ? (
+                <nav className="space-y-0.5">
+                  {content.toc.map((item) => {
+                    const active = item.block_id === activeTocId;
+                    return (
+                      <button
+                        key={item.block_id}
+                        type="button"
+                        onClick={() => jumpToBlock(item.block_id)}
+                        style={{ paddingLeft: `${8 + (item.level - 1) * 13}px` }}
+                        className={`flex w-full items-baseline justify-between gap-2 rounded-lg py-1.5 pr-2 text-left text-[12.5px] leading-snug transition-colors ${
+                          active
+                            ? 'bg-[var(--shell-active)] font-medium text-[var(--accent)]'
+                            : 'text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        <span className="truncate">{item.text}</span>
+                        <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--ink-faint)]">
+                          {item.page_idx + 1}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              ) : (
+                <p className="px-2 text-[12px] text-[var(--ink-faint)]">{t.reader.noToc}</p>
+              )}
+            </aside>
+            <ResizableHandle
+              side="left"
+              width={tocWidth}
+              min={180}
+              max={320}
+              onChange={setTocWidth}
+              onCommit={(w) => localStorage.setItem('lede.tocW', String(w))}
+            />
+          </>
+        )}
+
+        {/* Center interactive bionic reading surface */}
+        <main
+          ref={scrollRef}
+          onScroll={handleCanvasScroll}
+          onPointerDown={(e) => {
+            if (e.button === 0) {
+              pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+              didDragRef.current = false;
+            }
+          }}
+          onPointerMove={(e) => {
+            const start = pointerDownPosRef.current;
+            if (!start || didDragRef.current) return;
+            if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) {
+              didDragRef.current = true;
+              setIsSelecting(true);
+            }
+          }}
+          onMouseDown={(e) => {
+            if (!(e.target as HTMLElement).closest('[data-floating-overlay="true"]')) {
+              setSelAnchor(null);
+              setWordState(null);
+              setSentenceState(null);
+              setCitationState(null);
+              setActiveHl(null);
+            }
+          }}
+          onMouseUp={handleProseMouseUp}
+          className="lede-scroll relative min-w-0 flex-1 overflow-y-auto bg-[var(--surface)]"
+        >
+          {loading ? (
+            <div className="flex h-64 items-center justify-center text-[var(--ink-faint)]">
+              <Loader2 className="h-5 w-5 animate-spin" />
+            </div>
+          ) : loadError ? (
+            <div className="mx-auto max-w-lg py-20 text-center text-[13.5px] text-[var(--danger)]">{loadError}</div>
+          ) : paper && paper.parse_status !== 'ready' ? (
+            <div className="mx-auto flex max-w-md flex-col items-center py-24 text-center">
+              <Loader2 className="mb-3 h-5 w-5 animate-spin text-[var(--accent)]" />
+              <p className="text-[14px] text-[var(--ink-secondary)]">{t.reader.parsingBanner}</p>
+            </div>
+          ) : (
+            paper &&
+            content && (
+              <article
+                className="lede-prose mx-auto px-8 py-12 sm:px-14"
+                style={{ ...proseStyle, maxWidth: `calc(var(--reader-measure) + 7rem)` }}
+                data-bionic={prefs.preset === 'off' ? 'off' : 'on'}
+                data-peeking={peeking ? 'true' : 'false'}
+                data-selecting={isSelecting ? 'true' : 'false'}
+              >
+                {/* Editorial masthead */}
+                <header className="lede-ui-reset mb-10 border-b border-[var(--border)] pb-8">
+                  <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
+                    {paper.venue_short && (
+                      <span
+                        title={paper.venue}
+                        className="rounded-md bg-[var(--accent-soft)] px-2.5 py-0.5 font-medium text-[var(--accent)]"
+                      >
+                        {paper.venue_short}
+                        {paper.year ? ` ${paper.year}` : ''}
+                      </span>
+                    )}
+                    {!paper.venue_short && paper.year && (
+                      <span className="rounded-md bg-[var(--shell)] px-2 py-0.5 tabular-nums text-[var(--ink-secondary)]">
+                        {paper.year}
+                      </span>
+                    )}
+                    {paper.arxiv_id && (
+                      <span className="text-[var(--ink-faint)]" style={{ fontFamily: 'var(--font-mono)' }}>
+                        arXiv:{paper.arxiv_id}
+                      </span>
+                    )}
+                    {paper.doi && <span className="truncate text-[var(--ink-faint)]">DOI {paper.doi}</span>}
+                    <button
+                      type="button"
+                      onClick={cyclePaperStatus}
+                      className="ml-auto rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                    >
+                      {paper.reading_status === 'done'
+                        ? t.library.statusDone
+                        : paper.reading_status === 'reading'
+                          ? t.library.statusReading
+                          : t.library.statusUnread}
+                    </button>
+                  </div>
+                  <h1
+                    className="text-[28px] leading-[1.26] font-semibold tracking-[-0.022em] text-[var(--ink)] sm:text-[32px]"
+                    style={{ fontFamily: 'var(--font-reading-serif)' }}
+                  >
+                    {paper.title}
+                  </h1>
+                  {paper.authors.length > 0 && (
+                    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13.5px] text-[var(--ink-secondary)]">
+                      {paper.authors.map((author, idx) => (
+                        <span key={`${author}-${idx}`} className="inline-flex items-center gap-1">
+                          <span className={idx <= 1 ? 'font-medium text-[var(--ink)]' : ''}>{author}</span>
+                          {idx === 0 && (
+                            <span className="rounded bg-[var(--shell)] px-1 py-0 text-[10px] text-[var(--ink-faint)]">
+                              {t.reader.firstAuthorTag}
+                            </span>
+                          )}
+                          {idx === 1 && (
+                            <span className="rounded bg-[var(--shell)] px-1 py-0 text-[10px] text-[var(--ink-faint)]">
+                              {t.reader.secondAuthorTag}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {paper.one_liner && (
+                    <p className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                      {paper.one_liner}
+                    </p>
+                  )}
+                  {paper.abstract && !bodyBlocks.some((b) => b.type === 'abstract') && (
+                    <div className="mt-6 rounded-xl border-l-2 border-[var(--accent)] bg-[var(--surface-subtle)] px-5 py-4">
+                      <div className="mb-1.5 text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--accent)]">
+                        {t.reader.abstract}
+                      </div>
+                      <p
+                        className="text-[15px] leading-[1.75] text-[var(--ink-secondary)]"
+                        style={{ fontFamily: 'var(--reader-font)' }}
+                      >
+                        {paper.abstract}
+                      </p>
+                    </div>
+                  )}
+                </header>
+
+                {/* Sequential body blocks */}
+                <div className="space-y-5">
+                  {bodyBlocks.map((blk) => {
+                    if (blk.type === 'title' && blk.page_idx === 0 && blk.text.trim().toLowerCase() === paper.title.trim().toLowerCase()) {
+                      return null;
+                    }
+                    const showPageBadge = blk.page_idx !== lastRenderedPage;
+                    lastRenderedPage = blk.page_idx;
+
+                    const blkHighlights = (highlightsByBlock.get(blk.id) ?? []).map((h) => ({
+                      id: h.id,
+                      start: h.start_offset,
+                      end: h.end_offset,
+                      color: h.color,
+                    }));
+                    const blkVocab = (vocabByBlock.get(blk.id) ?? []).map((v) => ({
+                      id: v.id,
+                      start: v.start_offset,
+                      end: v.end_offset,
+                      meaning: v.meaning,
+                    }));
+                    const blkPinned = pinnedByBlock.get(blk.id) ?? [];
+                    const activeWordRange =
+                      wordState?.info.blockId === blk.id
+                        ? { start: wordState.info.startOffset, end: wordState.info.endOffset }
+                        : null;
+                    const flashed = flashedBlockId === blk.id;
+
+                    const setEl = (el: HTMLElement | null) => {
+                      if (el) blockRefs.current.set(blk.id, el);
+                      else blockRefs.current.delete(blk.id);
+                    };
+
+                    const pageGutter = showPageBadge ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pushPdfSync(blk.page_idx, blk.bbox);
+                          setPdfOpen(true);
+                        }}
+                        title={t.reader.comparePdf}
+                        className="lede-ui-reset absolute top-1 -left-11 hidden rounded px-1 py-0.5 text-[10.5px] tabular-nums text-[var(--ink-faint)] opacity-70 transition-opacity hover:bg-[var(--shell)] hover:text-[var(--accent)] hover:opacity-100 xl:inline-block"
+                      >
+                        p.{blk.page_idx + 1}
+                      </button>
+                    ) : null;
+
+                    if (blk.type === 'asset' && blk.asset_url) {
+                      const isInk = blk.asset_kind === 'ink';
+                      return (
+                        <figure
+                          key={blk.id}
+                          ref={setEl}
+                          className={`relative my-7 scroll-mt-20 ${flashed ? 'lede-flash' : ''}`}
+                        >
+                          {pageGutter}
+                          <div className={isInk ? 'overflow-x-auto py-2' : 'asset-figure-frame overflow-x-auto'}>
+                            <img
+                              src={blk.asset_url}
+                              width={blk.width}
+                              height={blk.height}
+                              alt={blk.caption || blk.asset_label || 'paper figure'}
+                              loading="lazy"
+                              onClick={() =>
+                                setLightbox({ url: blk.asset_url!, caption: blk.caption || '' })
+                              }
+                              className={
+                                isInk
+                                  ? 'asset-ink mx-auto cursor-zoom-in'
+                                  : 'mx-auto block max-w-full cursor-zoom-in rounded-md'
+                              }
+                            />
+                          </div>
+                          {blk.caption && (
+                            <figcaption className="mt-2.5 text-center text-[0.83em] leading-[1.6] text-[var(--ink-muted)]">
+                              <BionicText
+                                paperId={paperId}
+                                blockId={blk.id}
+                                text={blk.caption}
+                                bionicEnabled={prefs.preset !== 'off'}
+                                fixation={fixationOpts}
+                                knownRefs={knownRefs}
+                                highlights={blkHighlights}
+                                vocabs={blkVocab}
+                                activeWordRange={activeWordRange}
+                                onWordClick={handleWordClick}
+                                onHighlightClick={handleHighlightClick}
+                                onSentenceShiftClick={handleSentenceShiftClick}
+                                onCitationInteract={handleCitationInteract}
+                                wasDragged={wasDragged}
+                              />
+                            </figcaption>
+                          )}
+                        </figure>
+                      );
+                    }
+
+                    if (blk.type === 'heading' || blk.type === 'title') {
+                      const lvl = blk.level ?? 1;
+                      const headingCls =
+                        lvl === 1
+                          ? 'mt-10 mb-2 text-[1.3em] leading-[1.35] font-semibold tracking-[-0.015em]'
+                          : lvl === 2
+                            ? 'mt-7 mb-1.5 text-[1.12em] leading-[1.4] font-semibold tracking-[-0.01em]'
+                            : 'mt-5 mb-1 text-[1.02em] leading-[1.45] font-semibold';
+                      return (
+                        <h2
+                          key={blk.id}
+                          ref={setEl}
+                          className={`relative scroll-mt-20 text-[var(--ink)] ${headingCls} ${flashed ? 'lede-flash' : ''}`}
+                        >
+                          {pageGutter}
+                          {blk.text}
+                        </h2>
+                      );
+                    }
+
+                    const wrapCls =
+                      blk.type === 'abstract'
+                        ? 'rounded-xl border-l-2 border-[var(--accent)] bg-[var(--surface-subtle)] px-5 py-4 text-[0.94em]'
+                        : blk.type === 'footnote'
+                          ? 'border-t border-[var(--border)] pt-2 text-[0.82em] leading-[1.6] text-[var(--ink-muted)]'
+                          : '';
+
+                    return (
+                      <div
+                        key={blk.id}
+                        ref={setEl}
+                        className={`relative scroll-mt-20 ${wrapCls} ${flashed ? 'lede-flash' : ''}`}
+                      >
+                        {pageGutter}
+                        <p className="m-0">
+                          <BionicText
+                            paperId={paperId}
+                            blockId={blk.id}
+                            text={blk.text}
+                            bionicEnabled={prefs.preset !== 'off'}
+                            fixation={fixationOpts}
+                            knownRefs={knownRefs}
+                            highlights={blkHighlights}
+                            vocabs={blkVocab}
+                            activeWordRange={activeWordRange}
+                            onWordClick={handleWordClick}
+                            onHighlightClick={handleHighlightClick}
+                            onSentenceShiftClick={handleSentenceShiftClick}
+                            onCitationInteract={handleCitationInteract}
+                            wasDragged={wasDragged}
+                          />
+                        </p>
+
+                        {/* Pinned per-sentence contextual translations folded subtly below block */}
+                        {blkPinned.length > 0 && (
+                          <div className="lede-ui-reset mt-2.5 space-y-1.5">
+                            {blkPinned.map((pin) => (
+                              <div
+                                key={pin.id}
+                                className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-muted)]">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const upd = await api.updatePinnedTranslation(pin.id, {
+                                        collapsed: !pin.collapsed,
+                                      });
+                                      setPinned((prev) => prev.map((x) => (x.id === upd.id ? upd : x)));
+                                    }}
+                                    className="inline-flex min-w-0 items-center gap-1.5 text-left font-medium text-[var(--accent)]"
+                                  >
+                                    {pin.collapsed ? (
+                                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                                    ) : (
+                                      <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                                    )}
+                                    <span>{t.reader.pinnedLabel}</span>
+                                    {pin.collapsed && (
+                                      <span className="truncate font-normal text-[var(--ink-faint)]">
+                                        · {pin.translation}
+                                      </span>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title={t.reader.unpin}
+                                    onClick={async () => {
+                                      await api.deletePinnedTranslation(pin.id);
+                                      setPinned((prev) => prev.filter((x) => x.id !== pin.id));
+                                    }}
+                                    className="rounded p-0.5 text-[var(--ink-faint)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                                {!pin.collapsed && (
+                                  <div className="mt-1.5 space-y-1 pl-5">
+                                    <p className="m-0 text-[13.5px] leading-relaxed text-[var(--ink)]">
+                                      {pin.translation}
+                                    </p>
+                                    {pin.note && (
+                                      <p className="m-0 text-[12px] text-[var(--ink-muted)]">{pin.note}</p>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Collapsible References section */}
+                {refBlocks.length > 0 && (
+                  <section className="lede-ui-reset mt-14 border-t border-[var(--border)] pt-6">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h2
+                        className="text-[18px] font-semibold text-[var(--ink)]"
+                        style={{ fontFamily: 'var(--font-reading-serif)' }}
+                      >
+                        {t.reader.references}{' '}
+                        <span className="text-[13px] font-normal text-[var(--ink-faint)]">({refBlocks.length})</span>
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setRefsExpanded((e) => !e)}
+                        className="rounded-lg border border-[var(--border)] px-3 py-1 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
+                      >
+                        {refsExpanded ? t.reader.collapseRefs : t.reader.expandRefs}
+                      </button>
+                    </div>
+                    {refsExpanded && (
+                      <ol className="space-y-2.5 pl-0 list-none text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                        {refBlocks.map((rb) => (
+                          <li
+                            key={rb.id}
+                            ref={(el) => {
+                              if (el) blockRefs.current.set(rb.id, el);
+                              else blockRefs.current.delete(rb.id);
+                            }}
+                            className={`scroll-mt-20 px-2 py-1 ${flashedBlockId === rb.id ? 'lede-flash' : ''}`}
+                          >
+                            {rb.text}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+                )}
+
+                <div className="h-24" />
+              </article>
+            )
+          )}
+
+          {peeking && (
+            <div className="pointer-events-none fixed bottom-5 left-1/2 z-30 -translate-x-1/2 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)] px-4 py-1.5 text-[12px] text-[var(--ink-secondary)] shadow-[var(--shadow-popover)]">
+              {t.reader.peekingBanner}
+            </div>
+          )}
+
+          {returnBlockId && !peeking && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = returnBlockId;
+                setReturnBlockId(null);
+                jumpToBlock(target);
+              }}
+              className="fixed bottom-5 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-popover)] hover:bg-[var(--accent-hover)]"
+            >
+              <CornerUpLeft className="h-3.5 w-3.5" />
+              {t.reader.returnBack}
+            </button>
+          )}
+
+          {toast && (
+            <div className="pointer-events-none fixed top-16 left-1/2 z-40 -translate-x-1/2 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)] px-4 py-1.5 text-[12.5px] text-[var(--ink)] shadow-[var(--shadow-popover)]">
+              {toast}
+            </div>
+          )}
+        </main>
+
+        {/* Optional lazy-loaded Original PDF side comparison pane */}
+        {pdfOpen && (
+          <>
+            <ResizableHandle
+              side="right"
+              width={pdfWidth}
+              min={320}
+              max={680}
+              onChange={setPdfWidth}
+              onCommit={(w) => localStorage.setItem('lede.pdfW', String(w))}
+            />
+            <PdfComparePane
+              paperId={paperId}
+              width={pdfWidth}
+              syncedPageIdx={syncedPdf.pageIdx}
+              syncedBbox={syncedPdf.bbox}
+              syncSeq={syncedPdf.seq}
+              onClose={() => setPdfOpen(false)}
+            />
+          </>
+        )}
+
+        {/* Right collapsible notes & highlights sidebar */}
+        {notesOpen && (
+          <>
+            <ResizableHandle
+              side="right"
+              width={notesWidth}
+              min={260}
+              max={480}
+              onChange={setNotesWidth}
+              onCommit={(w) => localStorage.setItem('lede.notesW', String(w))}
+            />
+            <NotesSidebar
+              width={notesWidth}
+              noteMd={noteMd}
+              noteSaving={noteSaving}
+              onNoteChange={handleNoteChange}
+              highlights={highlights}
+              onJumpToBlock={(bid) => jumpToBlock(bid)}
+              onUpdateHighlight={async (id, body) => {
+                const upd = await api.updateHighlight(id, body);
+                setHighlights((prev) => prev.map((h) => (h.id === upd.id ? upd : h)));
+              }}
+              onDeleteHighlight={async (id) => {
+                await api.deleteHighlight(id);
+                setHighlights((prev) => prev.filter((h) => h.id !== id));
+              }}
+              onClose={() => {
+                setNotesOpen(false);
+                localStorage.setItem('lede.notesOpen', 'false');
+              }}
+              activeTab={notesTab}
+              onTabChange={setNotesTab}
+            />
+          </>
+        )}
+      </div>
+
+      {/* Floating Word Lookup Popover */}
+      {wordState && (
+        <div
+          data-floating-overlay="true"
+          style={clampFloatingPosition(wordState.info.rect, 320, 178, false)}
+          className="fixed z-40 w-[320px] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3.5 text-[13px] shadow-[var(--shadow-popover)]"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-1.5">
+              <span
+                className="text-[16.5px] font-semibold text-[var(--ink)]"
+                style={{ fontFamily: 'var(--font-reading-serif)' }}
+              >
+                {wordState.result?.word || wordState.info.word}
+              </span>
+              {wordState.result?.phonetic && (
+                <span className="text-[11.5px] text-[var(--ink-faint)]" style={{ fontFamily: 'var(--font-mono)' }}>
+                  {wordState.result.phonetic}
+                </span>
+              )}
+              {wordState.result?.pos && (
+                <span className="text-[11.5px] italic text-[var(--accent)]">{wordState.result.pos}</span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => speakEnglish(wordState.info.word)}
+                title={t.reader.pronounce}
+                className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--accent)]"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setWordState(null)}
+                aria-label="Close"
+                className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {wordState.loading ? (
+            <div className="mt-3 flex items-center gap-2 text-[12.5px] text-[var(--ink-muted)]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+              {t.reader.translating}
+            </div>
+          ) : wordState.error ? (
+            <div className="mt-2.5 space-y-2">
+              <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+                {wordState.errorCode === 'LLM_NOT_CONFIGURED' ? t.reader.llmMissingHint : wordState.error}
+              </p>
+              {wordState.errorCode === 'LLM_NOT_CONFIGURED' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWordState(null);
+                    onOpenSettings();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)]"
+                >
+                  <Settings className="h-3 w-3" />
+                  {t.reader.openSettings}
+                </button>
+              )}
+            </div>
+          ) : (
+            wordState.result && (
+              <>
+                <p className="mt-2 text-[14px] leading-snug font-medium text-[var(--ink)]">
+                  {wordState.result.meaning}
+                </p>
+                {wordState.result.note && (
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--ink-muted)]">
+                    {wordState.result.note}
+                  </p>
+                )}
+                <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2.5">
+                  <span className="text-[11px] text-[var(--ink-faint)]">
+                    {wordState.result.cached ? t.reader.cached : wordState.result.model}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleVocabFromWord}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                      savedWordMatch
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]'
+                    }`}
+                  >
+                    {savedWordMatch ? (
+                      <>
+                        <BookmarkCheck className="h-3.5 w-3.5" />
+                        {t.reader.removeVocab}
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="h-3.5 w-3.5" />
+                        {t.reader.saveVocab}
+                      </>
+                    )}
+                  </button>
+                </div>
+              </>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Quick popover when clicking an existing highlight (recolor / comment / delete inline) */}
+      {activeHl && (() => {
+        const currentHl = highlights.find((h) => h.id === activeHl.id);
+        if (!currentHl) return null;
+        return (
+          <div
+            data-floating-overlay="true"
+            style={clampFloatingPosition(activeHl.rect, activeHl.editing ? 300 : 210, activeHl.editing ? 150 : currentHl.comment ? 84 : 42, true)}
+            className="fixed z-40 rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] p-2 shadow-[var(--shadow-popover)]"
+          >
+            {activeHl.editing ? (
+              <div className="w-[280px] space-y-2 p-1">
+                <textarea
+                  autoFocus
+                  rows={2}
+                  value={activeHl.draft}
+                  onChange={(e) => setActiveHl({ ...activeHl, draft: e.target.value })}
+                  placeholder={t.reader.commentPlaceholder}
+                  className="w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-[12.5px] focus:border-[var(--accent)] focus:outline-none"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveHl({ ...activeHl, editing: false })}
+                    className="rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
+                  >
+                    {t.reader.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const upd = await api.updateHighlight(currentHl.id, { comment: activeHl.draft });
+                      setHighlights((prev) => prev.map((h) => (h.id === upd.id ? upd : h)));
+                      setActiveHl(null);
+                    }}
+                    className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--accent-contrast)]"
+                  >
+                    {t.reader.saveComment}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                {currentHl.comment && (
+                  <p className="mb-1.5 max-w-[260px] px-1 text-[12px] leading-snug text-[var(--ink-secondary)]">
+                    {currentHl.comment}
+                  </p>
+                )}
+                <div className="flex items-center gap-1.5 px-1">
+                  {(['amber', 'sage', 'slate', 'rose'] as HighlightColor[]).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`${t.reader.highlight} ${c}`}
+                      onClick={async () => {
+                        const upd = await api.updateHighlight(currentHl.id, { color: c });
+                        setHighlights((prev) => prev.map((h) => (h.id === upd.id ? upd : h)));
+                      }}
+                      className={`h-4 w-4 rounded-full transition-transform hover:scale-115 ${
+                        currentHl.color === c ? 'ring-2 ring-[var(--ink)] ring-offset-1' : 'opacity-75'
+                      }`}
+                      style={{ backgroundColor: SWATCH_DOT[c] }}
+                    />
+                  ))}
+                  <span className="mx-0.5 h-4 w-px bg-[var(--border)]" />
+                  <button
+                    type="button"
+                    title={t.reader.annotate}
+                    onClick={() => setActiveHl({ ...activeHl, editing: true, draft: currentHl.comment })}
+                    className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+                  >
+                    <MessageSquarePlus className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title={t.nav.delete}
+                    onClick={async () => {
+                      await api.deleteHighlight(currentHl.id);
+                      setHighlights((prev) => prev.filter((h) => h.id !== currentHl.id));
+                      setActiveHl(null);
+                    }}
+                    className="rounded-md p-1 text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Mini Selection Toolbar */}
+      {selAnchor && !commentComposer && (
+        <div
+          data-floating-overlay="true"
+          style={clampFloatingPosition(selAnchor.rect, 268, 42, true)}
+          className="fixed z-40 flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)] px-2 py-1 shadow-[var(--shadow-popover)]"
+        >
+          <button
+            type="button"
+            onClick={() =>
+              runSelectionTranslate(
+                selAnchor.blockId,
+                selAnchor.startOffset,
+                selAnchor.endOffset,
+                selAnchor.quote,
+                selAnchor.sentence,
+                selAnchor.rect,
+              )
+            }
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+          >
+            <Languages className="h-3.5 w-3.5" />
+            {t.reader.translate}
+          </button>
+          <span className="h-4 w-px bg-[var(--border)]" />
+          <div className="flex items-center gap-1.5 px-1.5">
+            {(['amber', 'sage', 'slate', 'rose'] as HighlightColor[]).map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`${t.reader.highlight} ${c}`}
+                onClick={() => handleQuickHighlight(selAnchor, c)}
+                className="h-4 w-4 rounded-full transition-transform hover:scale-115"
+                style={{ backgroundColor: SWATCH_DOT[c] }}
+              />
+            ))}
+          </div>
+          <span className="h-4 w-px bg-[var(--border)]" />
+          <button
+            type="button"
+            onClick={() => {
+              setCommentComposer({ anchor: selAnchor, color: 'amber', text: '' });
+              setSelAnchor(null);
+            }}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" />
+            {t.reader.annotate}
+          </button>
+        </div>
+      )}
+
+      {/* Inline Comment Composer */}
+      {commentComposer && (
+        <div
+          data-floating-overlay="true"
+          style={clampFloatingPosition(commentComposer.anchor.rect, 310, 156, false)}
+          className="fixed z-40 w-[310px] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3 shadow-[var(--shadow-popover)]"
+        >
+          <textarea
+            autoFocus
+            rows={3}
+            value={commentComposer.text}
+            onChange={(e) => setCommentComposer({ ...commentComposer, text: e.target.value })}
+            placeholder={t.reader.commentPlaceholder}
+            className="w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-[12.5px] focus:border-[var(--accent)] focus:outline-none"
+          />
+          <div className="mt-2 flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              {(['amber', 'sage', 'slate', 'rose'] as HighlightColor[]).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCommentComposer({ ...commentComposer, color: c })}
+                  className={`h-3.5 w-3.5 rounded-full ${
+                    commentComposer.color === c ? 'ring-2 ring-[var(--ink)] ring-offset-1' : 'opacity-65'
+                  }`}
+                  style={{ backgroundColor: SWATCH_DOT[c] }}
+                />
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCommentComposer(null)}
+                className="rounded-md px-2.5 py-1 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
+              >
+                {t.reader.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleQuickHighlight(commentComposer.anchor, commentComposer.color, commentComposer.text)
+                }
+                className="rounded-md bg-[var(--accent)] px-3 py-1 text-[12px] font-medium text-[var(--accent-contrast)]"
+              >
+                {t.reader.saveComment}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Sentence / Selection Translation Popover */}
+      {sentenceState && (
+        <div
+          data-floating-overlay="true"
+          style={clampFloatingPosition(sentenceState.rect, 400, 196, false)}
+          className="fixed z-40 w-[min(92vw,400px)] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-4 text-[13px] shadow-[var(--shadow-popover)]"
+        >
+          <div className="flex items-center justify-between text-[11.5px] font-medium text-[var(--accent)]">
+            <span className="inline-flex items-center gap-1.5">
+              <Languages className="h-3.5 w-3.5" />
+              {t.reader.pinnedLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSentenceState(null)}
+              aria-label="Close"
+              className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {sentenceState.loading ? (
+            <div className="mt-3 flex items-center gap-2 text-[12.5px] text-[var(--ink-muted)]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+              {t.reader.translating}
+            </div>
+          ) : sentenceState.error ? (
+            <div className="mt-2.5 space-y-2">
+              <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+                {sentenceState.errorCode === 'LLM_NOT_CONFIGURED' ? t.reader.llmMissingHint : sentenceState.error}
+              </p>
+              {sentenceState.errorCode === 'LLM_NOT_CONFIGURED' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSentenceState(null);
+                    onOpenSettings();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)]"
+                >
+                  <Settings className="h-3 w-3" />
+                  {t.reader.openSettings}
+                </button>
+              )}
+            </div>
+          ) : (
+            sentenceState.result && (
+              <>
+                <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--ink)]">
+                  {sentenceState.result.translation}
+                </p>
+                {sentenceState.result.note && (
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--ink-muted)]">
+                    {sentenceState.result.note}
+                  </p>
+                )}
+                <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2.5">
+                  <span className="text-[11px] text-[var(--ink-faint)]">
+                    {sentenceState.result.cached ? t.reader.cached : sentenceState.result.model}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={sentenceState.isPinned}
+                    onClick={handlePinSentence}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--shell-hover)]"
+                  >
+                    <Pin className="h-3 w-3 text-[var(--accent)]" />
+                    {sentenceState.isPinned ? t.reader.pinned : t.reader.pinBelow}
+                  </button>
+                </div>
+              </>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Inline Citation Hover / Click Preview */}
+      {citationState && (
+        <div
+          data-floating-overlay="true"
+          onMouseLeave={() => !citationState.locked && setCitationState(null)}
+          style={clampFloatingPosition(citationState.info.rect, 380, 148, true)}
+          className="fixed z-40 w-[min(92vw,380px)] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3.5 text-[12.5px] shadow-[var(--shadow-popover)]"
+        >
+          <div className="max-h-48 space-y-2.5 overflow-y-auto">
+            {citationState.entries.map((entry) => (
+              <div key={entry.key} className="space-y-1">
+                <p className="m-0 leading-relaxed text-[var(--ink-secondary)]">
+                  <span className="mr-1.5 font-semibold text-[var(--accent)]">[{entry.key}]</span>
+                  {entry.text}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const src = citationState.info.sourceBlockId;
+                    setCitationState(null);
+                    jumpToBlock(entry.block_id, src);
+                  }}
+                  className="text-[11.5px] font-medium text-[var(--accent)] hover:underline"
+                >
+                  {t.reader.jumpToRef} →
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Figure zoom lightbox */}
+      {lightbox && (
+        <div
+          onClick={() => setLightbox(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--backdrop)] p-6 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[88vh] max-w-[92vw] overflow-auto rounded-2xl border border-[var(--border)] bg-white p-5 shadow-[var(--shadow-dialog)]"
+          >
+            <button
+              type="button"
+              onClick={() => setLightbox(null)}
+              aria-label="Close zoom"
+              className="absolute top-3 right-3 rounded-lg bg-black/5 p-1.5 text-[#1c1b19] hover:bg-black/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img src={lightbox.url} alt={lightbox.caption} className="mx-auto block max-h-[74vh] max-w-full" />
+            {lightbox.caption && (
+              <p className="mx-auto mt-3 max-w-3xl text-center text-[13px] leading-relaxed text-[#43403a]">
+                {lightbox.caption}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      <PaperMetaDrawer
+        paper={metaDrawerOpen ? paper : null}
+        collections={collections}
+        onClose={() => setMetaDrawerOpen(false)}
+        onUpdated={(upd) => setPaper(upd)}
+        onDeleted={onBack}
+      />
+
+      <ModalDialog
+        open={extractedModal.open}
+        onClose={() => setExtractedModal({ open: false, text: '' })}
+        title={t.reader.extractedTextTitle}
+        size="wide"
+      >
+        <pre
+          className="max-h-[64vh] overflow-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]"
+          style={{ fontFamily: 'var(--font-mono)' }}
+        >
+          {extractedModal.text}
+        </pre>
+      </ModalDialog>
+    </div>
+  );
+}
