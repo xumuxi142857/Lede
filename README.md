@@ -18,6 +18,17 @@ Lede 拒绝用「一键全文机翻」取代阅读：导入论文 PDF 后在**�
 
 ## 快速启动 / Quick Start
 
+### Windows 直接下载使用（推荐，免配环境）
+前往本仓库 [Releases](https://github.com/xumuxi142857/Lede/releases) 页面下载（已内置校验好的 `PP-DocLayoutV3-FP16` 离线模型）：
+
+- **安装版** `Lede-Setup-<版本>-win64.exe`：安装时可自选文献数据目录（默认 `%LOCALAPPDATA%\Lede\data`），升级与卸载均不会删除已有数据。
+- **绿色版** `Lede-Portable-<版本>-win64.zip`：解压后双击 `Lede.exe` 即可运行，数据默认存放在同级 `data\` 目录。
+
+双击 `Lede.exe` 后会在默认浏览器打开界面，右下角系统托盘可随时打开主页、打开数据目录、重启或退出；在 **设置 → 备份与恢复** 中也可更换数据保存位置。
+
+> 推送形如 `v0.1.0` 的 Git tag 后，`.github/workflows/release.yml` 会自动在 GitHub Actions 上构建、冒烟校验并发布上述安装包；本地打包可安装 `packaging/windows/requirements-build.txt` 后运行 `.\packaging\windows\build.ps1`。
+
+### 从源码运行
 环境要求：**Python 3.12+** 与 **Node.js 20+**（仅首次构建前端需要）。
 
 ### Windows

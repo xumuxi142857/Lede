@@ -9,12 +9,12 @@ export interface ReadingFontPreset {
 }
 
 export const READING_FONT_PRESETS: readonly ReadingFontPreset[] = [
-  { id: 'paper', name: 'Georgia', subZh: '期刊衬线', subEn: 'Editorial serif', cssVar: 'var(--font-reading-serif)' },
-  { id: 'latex', name: 'Times / STIX', subZh: 'LaTeX 顶会', subEn: 'Classic journal', cssVar: 'var(--font-reading-latex)' },
-  { id: 'palatino', name: 'Palatino', subZh: '古典书卷', subEn: 'Book / thesis', cssVar: 'var(--font-reading-palatino)' },
-  { id: 'cambria', name: 'Cambria', subZh: '锐利屏显', subEn: 'Crisp screen', cssVar: 'var(--font-reading-cambria)' },
-  { id: 'sans', name: 'Inter / UI', subZh: '现代无衬线', subEn: 'Modern sans', cssVar: 'var(--font-reading-sans)' },
-  { id: 'humanist', name: 'Calibri', subZh: '柔和扫读', subEn: 'Humanist sans', cssVar: 'var(--font-reading-humanist)' },
+  { id: 'paper', name: 'Georgia', subZh: '常见衬线', subEn: 'Editorial serif', cssVar: 'var(--font-reading-serif)' },
+  { id: 'latex', name: 'Times / STIX', subZh: '传统论文', subEn: 'Classic journal', cssVar: 'var(--font-reading-latex)' },
+  { id: 'palatino', name: 'Palatino', subZh: '书籍衬线', subEn: 'Book / thesis', cssVar: 'var(--font-reading-palatino)' },
+  { id: 'cambria', name: 'Cambria', subZh: '屏幕衬线', subEn: 'Screen serif', cssVar: 'var(--font-reading-cambria)' },
+  { id: 'sans', name: 'Inter / UI', subZh: '无衬线', subEn: 'Clean sans', cssVar: 'var(--font-reading-sans)' },
+  { id: 'humanist', name: 'Calibri', subZh: '轻盈无衬线', subEn: 'Humanist sans', cssVar: 'var(--font-reading-humanist)' },
 ];
 
 export function resolveReadingFont(id: string | undefined): ReadingFontPreset {
@@ -22,29 +22,35 @@ export function resolveReadingFont(id: string | undefined): ReadingFontPreset {
   return READING_FONT_PRESETS.find((f) => f.id === id) ?? READING_FONT_PRESETS[0];
 }
 
+export const BIONIC_PREFS_VERSION = 2;
+
 export const PRESET_RATIOS: Record<Exclude<BionicPreset, 'off'>, { ratio: number; tailOpacity: number }> = {
-  light: { ratio: 0.34, tailOpacity: 0.86 },
-  medium: { ratio: 0.44, tailOpacity: 0.78 },
-  heavy: { ratio: 0.56, tailOpacity: 0.68 },
+  light: { ratio: 0.30, tailOpacity: 0.96 },
+  medium: { ratio: 0.38, tailOpacity: 0.92 },
+  heavy: { ratio: 0.48, tailOpacity: 0.84 },
 };
 
 export const DEFAULT_BIONIC_PREFS: BionicPrefs = {
+  version: BIONIC_PREFS_VERSION,
   preset: 'medium',
   lastActivePreset: 'medium',
-  ratio: 0.44,
-  tailOpacity: 0.78,
-  skipStopwords: false,
+  ratio: 0.38,
+  tailOpacity: 0.92,
+  skipStopwords: true,
   skipAcronyms: true,
   fontFamily: 'paper',
-  fontSize: 18,
-  lineHeight: 1.82,
-  measure: 68,
+  columns: 'single',
+  fontSize: 17,
+  lineHeight: 1.76,
+  measure: 66,
 };
 
 const STOPWORDS = new Set([
-  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has',
-  'have', 'he', 'in', 'is', 'it', 'its', 'of', 'on', 'or', 'our', 'she',
-  'that', 'the', 'their', 'they', 'this', 'to', 'was', 'we', 'were', 'will', 'with',
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'being', 'by', 'can', 'do',
+  'for', 'from', 'had', 'has', 'have', 'he', 'in', 'into', 'is', 'it', 'its',
+  'may', 'of', 'on', 'or', 'our', 'she', 'so', 'such', 'than', 'that', 'the',
+  'their', 'them', 'these', 'they', 'this', 'those', 'to', 'was', 'we', 'were',
+  'which', 'who', 'will', 'with',
 ]);
 
 const graphemeSegmenter =

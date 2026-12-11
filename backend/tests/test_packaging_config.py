@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from lede import config as app_config
+from lede.main import create_app
+from lede.services.model_manager import ModelManager, ModelSpec
+
+
+def test_resolve_data_dir_precedence_in_frozen_mode(tmp_path: Path, monkeypatch) -> None:
+    exec_dir = tmp_path / "app"
+    state_dir = tmp_path / "localappdata" / "Lede"
+    exec_dir.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    monkeypatch.delenv("LEDE_DATA_DIR", raising=False)
+    monkeypatch.setattr(app_config, "is_frozen", lambda: True)
+    monkeypatch.setattr(app_config, "get_exec_dir", lambda: exec_dir)
+    monkeypatch.setattr(app_config, "get_state_dir", lambda: state_dir)
+    monkeypatch.setattr(app_config, "is_portable", lambda: False)
+
+    # 1. Default frozen path under state_dir/data
+    path, source = app_config.resolve_data_dir()
+    assert path == (state_dir / "data").resolve()
+    assert source == "default"
+
+    # 2. Portable marker switches default to <exec_dir>/data
+    monkeypatch.setattr(app_config, "is_portable", lambda: True)
+    path, source = app_config.resolve_data_dir()
+    assert path == (exec_dir / "data").resolve()
+    assert source == "portable"
+
+    # 3. launcher.json (including UTF-8 BOM and Unicode characters) overrides default/portable
+    custom_dir = tmp_path / "论文库" / "我的数据"
+    cfg_file = state_dir / "launcher.json"
+    cfg_file.write_text(json.dumps({"data_dir": str(custom_dir)}, ensure_ascii=True), encoding="utf-8-sig")
+    path, source = app_config.resolve_data_dir()
+    assert path == custom_dir.resolve()
+    assert source == "launcher"
+
+    # 4. LEDE_DATA_DIR environment variable always takes precedence
+    env_dir = tmp_path / "from_env"
+    monkeypatch.setenv("LEDE_DATA_DIR", str(env_dir))
+    path, source = app_config.resolve_data_dir()
+    assert path == env_dir.resolve()
+    assert source == "env"
+
+
+def test_model_manager_uses_bundled_model_fallback(tmp_path: Path) -> None:
+    payload = b"fake-onnx-model-bytes-for-test"
+    spec = ModelSpec(
+        name="TestModel",
+        repository="example/repo",
+        revision="abc123",
+        filename="model.onnx",
+        expected_bytes=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+    )
+    user_models = tmp_path / "user_data" / "models"
+    bundled_models = tmp_path / "bundle" / "models"
+    bundled_models.mkdir(parents=True)
+    bundled_file = bundled_models / spec.local_filename
+    bundled_file.write_bytes(payload)
+
+    mgr = ModelManager(models_dir=user_models, bundled_models_dir=bundled_models, spec=spec)
+    assert mgr.get_status()["state"] == "ready"
+    found = mgr.find_ready_model(verify_hash=True)
+    assert found == bundled_file
+
+
+def test_change_data_dir_api_copies_library_safely(tmp_path: Path, monkeypatch) -> None:
+    state_dir = tmp_path / "state"
+    active_dir = tmp_path / "active"
+    target_dir = tmp_path / "新目录" / "library"
+    nested_dir = active_dir / "sub"
+    existing_lib = tmp_path / "existing"
+    existing_lib.mkdir(parents=True)
+    (existing_lib / "lede.db").write_bytes(b"placeholder")
+
+    monkeypatch.delenv("LEDE_DATA_DIR", raising=False)
+    monkeypatch.setattr(app_config, "get_state_dir", lambda: state_dir)
+
+    cfg = app_config.AppConfig(
+        host="127.0.0.1",
+        port=8421,
+        data_dir=active_dir,
+        layout_model_env_path="",
+        max_upload_bytes=10 * 1024 * 1024,
+        bundled_models_dir=tmp_path / "no_models",
+        data_dir_source="default",
+    )
+    app = create_app(cfg, frontend_dist=tmp_path / "no_dist")
+
+    with TestClient(app) as client:
+        # Locked when running from source
+        monkeypatch.setattr(app_config, "is_frozen", lambda: False)
+        resp = client.get("/api/settings")
+        assert resp.status_code == 200
+        assert resp.json()["can_change_data_dir"] is False
+        locked = client.post("/api/settings/data-dir", json={"path": str(target_dir), "copy_existing": True})
+        assert locked.status_code == 400
+
+        # Seed a settings file and sample paper asset in active_dir
+        (active_dir / "settings.json").write_text('{"active_provider":"deepseek"}', encoding="utf-8")
+        paper_dir = active_dir / "papers" / "p_demo"
+        paper_dir.mkdir(parents=True)
+        (paper_dir / "source.pdf").write_bytes(b"%PDF-1.4\n")
+
+        monkeypatch.setattr(app_config, "is_frozen", lambda: True)
+
+        # Reject nested copy
+        nested = client.post("/api/settings/data-dir", json={"path": str(nested_dir), "copy_existing": True})
+        assert nested.status_code == 400
+
+        # Reject clobbering existing library when copy_existing=True
+        conflict = client.post("/api/settings/data-dir", json={"path": str(existing_lib), "copy_existing": True})
+        assert conflict.status_code == 409
+
+        # Copy cleanly to a fresh Unicode path
+        moved = client.post("/api/settings/data-dir", json={"path": str(target_dir), "copy_existing": True})
+        assert moved.status_code == 200
+        body = moved.json()
+        assert body["data_dir"] == str(active_dir.resolve())
+        assert body["pending_data_dir"] == str(target_dir.resolve())
+        assert (target_dir / "lede.db").is_file()
+        assert (target_dir / "settings.json").is_file()
+        assert (target_dir / "papers" / "p_demo" / "source.pdf").read_bytes() == b"%PDF-1.4\n"
+        # Source directory remains intact
+        assert (active_dir / "lede.db").is_file()
+
+        # Switch without copying onto an existing library succeeds without overwriting it
+        switched = client.post("/api/settings/data-dir", json={"path": str(existing_lib), "copy_existing": False})
+        assert switched.status_code == 200
+        assert switched.json()["pending_data_dir"] == str(existing_lib.resolve())
+        assert (existing_lib / "lede.db").read_bytes() == b"placeholder"

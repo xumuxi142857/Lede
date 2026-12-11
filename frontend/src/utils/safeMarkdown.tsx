@@ -90,6 +90,32 @@ export function SafeMarkdown({ source }: { source: string }) {
       continue;
     }
 
+    if (/^---+$|^\*\*\*+$/.test(trimmed)) {
+      blocks.push(<hr key={key++} className="my-3 border-[var(--border)]" />);
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith('```')) {
+      i++;
+      const codeLines: string[] = [];
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      blocks.push(
+        <pre
+          key={key++}
+          className="my-2 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-[12px] leading-relaxed text-[var(--ink)]"
+          style={{ fontFamily: 'var(--font-mono)' }}
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>,
+      );
+      continue;
+    }
+
     if (/^[-*+]\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
@@ -106,13 +132,32 @@ export function SafeMarkdown({ source }: { source: string }) {
       continue;
     }
 
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+\.\s+/, ''));
+        i++;
+      }
+      blocks.push(
+        <ol key={key++} className="my-1.5 list-decimal space-y-1 pl-5 text-[var(--ink-secondary)]">
+          {items.map((it, idx) => (
+            <li key={idx}>{renderInline(it)}</li>
+          ))}
+        </ol>,
+      );
+      continue;
+    }
+
     const para: string[] = [];
     while (
       i < lines.length &&
       lines[i].trim() &&
       !/^#{1,3}\s+/.test(lines[i].trim()) &&
+      !/^---+$|^\*\*\*+$/.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith('```') &&
       !lines[i].trim().startsWith('> ') &&
-      !/^[-*+]\s+/.test(lines[i].trim())
+      !/^[-*+]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim())
     ) {
       para.push(lines[i].trim());
       i++;

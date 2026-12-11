@@ -21,6 +21,8 @@ from .layout_detector import (
     order_page_blocks,
 )
 
+SOFT_HYPHEN_MARK = "\x02"
+
 LIGATURE_MAP = str.maketrans(
     {
         "\ufb00": "ff",
@@ -35,23 +37,84 @@ LIGATURE_MAP = str.maketrans(
         "\u200a": " ",
         "\u200b": "",
         "\ufeff": "",
-        "\u00ad": "",
+        "\ufffe": " ",
+        # Preserve soft/non-breaking hyphens as PDFium's sentinel so dehyphenation runs before cleanup.
+        "\u00ad": SOFT_HYPHEN_MARK,
+        "\u2010": "-",
+        "\u2011": "-",
     }
 )
 
-KEEP_HYPHEN_PREFIXES = frozenset(
-    {
-        "anti", "auto", "bi", "co", "counter", "cross", "de", "dual", "end",
-        "ex", "extra", "few", "fine", "first", "full", "half", "high", "in",
-        "inter", "intra", "joint", "large", "left", "long", "low", "meta",
-        "mid", "mini", "mis", "multi", "near", "neo", "non", "off", "on",
-        "one", "open", "out", "over", "post", "pre", "pro", "pseudo", "quasi",
-        "re", "real", "right", "second", "self", "semi", "short", "single",
-        "small", "soft", "state", "step", "sub", "super", "task", "text",
-        "three", "time", "token", "top", "trans", "tri", "two", "ultra",
-        "un", "under", "up", "video", "vision", "visual", "well", "word", "zero",
-    }
-)
+# Strictly unambiguous compound stems that should keep a hyphen across line wraps.
+# Never include bare syllables like "in", "re", "de", "co", "pre", "un", "ex", "sub", "uni".
+KEEP_HYPHEN_PREFIXES: dict[str, frozenset[str]] = {
+    "audio": frozenset(),
+    "belief": frozenset({"s"}),
+    "closed": frozenset(),
+    "cross": frozenset({"ed", "es", "ing"}),
+    "decision": frozenset({"al", "s"}),
+    "double": frozenset({"d", "s"}),
+    "dual": frozenset({"ity", "ism", "ly", "s"}),
+    "emotion": frozenset({"al", "ally", "less", "s"}),
+    "end": frozenset({"ed", "ing", "ings", "less", "lessly", "s"}),
+    "event": frozenset({"ful", "s", "ual", "uality", "ually"}),
+    "few": frozenset({"er", "est"}),
+    "fine": frozenset({"d", "ly", "ness", "r", "s", "sse", "st"}),
+    "first": frozenset({"ly"}),
+    "four": frozenset({"teen", "th", "ths"}),
+    "frame": frozenset({"d", "s", "work", "works"}),
+    "full": frozenset({"er", "est", "ness", "y"}),
+    "goal": frozenset({"s"}),
+    "half": frozenset(),
+    "high": frozenset({"er", "est", "light", "lighted", "lighting", "lights", "ly", "ness"}),
+    "higher": frozenset(),
+    "human": frozenset({"ism", "ist", "istic", "ities", "ity", "ize", "ly", "s"}),
+    "joint": frozenset({"ly", "s"}),
+    "knowledge": frozenset({"able"}),
+    "large": frozenset({"ly", "ness", "r", "st"}),
+    "left": frozenset(),
+    "long": frozenset({"er", "est", "ing", "itude", "itudinal"}),
+    "low": frozenset({"er", "ered", "ering", "ers", "est", "ly"}),
+    "lower": frozenset({"ed", "ing", "s"}),
+    "mental": frozenset({"ity", "ly"}),
+    "meta": frozenset({"bol", "bolic", "bolism", "data", "l", "llic", "phor", "phorical", "physical", "stasis"}),
+    "modality": frozenset(),
+    "multi": frozenset({"ple", "ples", "pli", "plication", "plicative", "plicity", "plied", "plier", "plies", "ply", "plying", "tude"}),
+    "multiple": frozenset({"s"}),
+    "non": frozenset({"ce", "e", "entity", "pareil", "sense"}),
+    "one": frozenset({"ness", "s"}),
+    "open": frozenset({"ed", "er", "ing", "ings", "ly", "ness", "s"}),
+    "perspective": frozenset({"s"}),
+    "post": frozenset({"age", "al", "ed", "er", "erior", "eriors", "erity", "ing", "pone", "poned", "s", "ulate", "ulated", "ulates", "ure"}),
+    "pseudo": frozenset(),
+    "quasi": frozenset(),
+    "real": frozenset({"ism", "ist", "istic", "istically", "ities", "ity", "izable", "ization", "ize", "ized", "izes", "izing", "ly", "m", "ms"}),
+    "right": frozenset({"ful", "ly", "s"}),
+    "rubric": frozenset({"s"}),
+    "second": frozenset({"ary", "arily", "ly", "s"}),
+    "self": frozenset({"ish", "less", "lessness"}),
+    "short": frozenset({"age", "ages", "coming", "comings", "cut", "cuts", "en", "ened", "ening", "er", "est", "ly", "ness"}),
+    "single": frozenset({"d", "s", "ton", "tons"}),
+    "small": frozenset({"er", "est", "ness"}),
+    "socio": frozenset({"logical", "logy"}),
+    "state": frozenset({"d", "less", "ly", "ment", "ments", "s"}),
+    "step": frozenset({"ped", "ping", "s", "wise"}),
+    "task": frozenset({"ed", "ing", "s"}),
+    "text": frozenset({"book", "books", "ile", "iles", "s", "ual", "ually", "ure", "ures"}),
+    "third": frozenset({"ly", "s"}),
+    "three": frozenset({"fold"}),
+    "time": frozenset({"d", "less", "line", "lines", "ly", "r", "s", "stamp", "stamps"}),
+    "token": frozenset({"ization", "ize", "ized", "izer", "izers", "s"}),
+    "two": frozenset({"fold"}),
+    "video": frozenset({"s"}),
+    "vision": frozenset({"ary", "s"}),
+    "visual": frozenset({"ization", "izations", "ize", "ized", "izes", "izing", "ly"}),
+    "well": frozenset({"being", "ness", "s"}),
+    "word": frozenset({"ed", "ing", "ings", "less", "s"}),
+    "zero": frozenset({"ed", "es", "ing", "s"}),
+}
+
+CTRL_STRIP_RE = re.compile(r"[\x00\x01\x03-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 MAX_CROP_SIDE = 2800
 CROP_RENDER_SCALE = 2.5
@@ -75,15 +138,54 @@ class TextSpan:
 
 def clean_pdf_text(text: str) -> str:
     cleaned = text.translate(LIGATURE_MAP)
+    cleaned = CTRL_STRIP_RE.sub("", cleaned)
     cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
     return cleaned.strip()
 
 
+def _should_keep_hyphen(prev_token: str, next_word: str) -> bool:
+    if "-" in prev_token:
+        # Chained compounds like "state-of" + "the-art" keep their hyphen.
+        return True
+    stem = prev_token.lower()
+    nxt = next_word.lower()
+    if stem not in KEEP_HYPHEN_PREFIXES:
+        return False
+    return nxt not in KEEP_HYPHEN_PREFIXES[stem]
+
+
+def normalize_typography_spaces(text: str) -> str:
+    # Collapse any residual inline soft-hyphen marker emitted inside single rects (e.g., "in\x02 formation").
+    def _resolve_mid(match: re.Match[str]) -> str:
+        prev_tok, next_word = match.group(1), match.group(2)
+        return f"{prev_tok}-{next_word}" if _should_keep_hyphen(prev_tok, next_word) else f"{prev_tok}{next_word}"
+
+    text = re.sub(r"([A-Za-z]+(?:-[A-Za-z]+)*)\x02\s*([A-Za-z0-9]+)", _resolve_mid, text)
+    text = text.replace(SOFT_HYPHEN_MARK, "")
+
+    # Protect inline asset tokens and URLs while tidying spaces around brackets and punctuation.
+    protected: list[str] = []
+
+    def _stash(match: re.Match[str]) -> str:
+        protected.append(match.group(0))
+        return f"@@LEDEKEEP{len(protected) - 1}@@"
+
+    text = re.sub(r"\[\[INLINE_IMG:[^\]]+\]\]|https?://[^\s)\]>]+", _stash, text)
+    text = re.sub(r"([(\[{“‘])\s+", r"\1", text)
+    text = re.sub(r"\s+([)\]}”’,;:!?])", r"\1", text)
+    text = re.sub(r"\s+\.(?!\.)", ".", text)
+    text = re.sub(r"\s{2,}", " ", text)
+
+    for idx, original in enumerate(protected):
+        text = text.replace(f"@@LEDEKEEP{idx}@@", original)
+    return text.strip()
+
+
 def needs_inline_image(spans: list[TextSpan]) -> bool:
     if not spans:
         return True
-    combined = " ".join(s.text for s in spans).strip()
+    combined = " ".join(s.text for s in spans).replace(SOFT_HYPHEN_MARK, "-").strip()
     if not combined:
         return True
     for ch in combined:
@@ -108,17 +210,24 @@ def join_lines_with_dehyphenation(lines: list[str]) -> str:
         if not out:
             out = line
             continue
-        m_prev = re.search(r"([A-Za-z]{2,})-$", out)
-        m_next = re.match(r"^([a-z]{2,})\b", line)
+        m_prev = re.search(r"([A-Za-z]+(?:-[A-Za-z]+)*)(?:\x02|-)$", out)
+        m_next = re.match(r"^([A-Za-z0-9]+)", line)
         if m_prev and m_next:
-            prefix = m_prev.group(1).lower()
-            if prefix in KEEP_HYPHEN_PREFIXES:
-                out = out + line
-            else:
+            prev_tok = m_prev.group(1)
+            next_word = m_next.group(1)
+            trailing_char = out[-1]
+            # Uppercase continuation like "CMU\x02MOSI" keeps an explicit hyphen.
+            if next_word[0].isupper() and (prev_tok.isupper() or trailing_char in (SOFT_HYPHEN_MARK, "-")):
+                out = out[:-1] + "-" + line
+            elif _should_keep_hyphen(prev_tok, next_word):
+                out = out[:-1] + "-" + line
+            elif trailing_char == SOFT_HYPHEN_MARK or (len(prev_tok) >= 2 and next_word[0].islower()):
                 out = out[:-1] + line
+            else:
+                out = out + " " + line
         else:
             out = out + " " + line
-    return re.sub(r"\s{2,}", " ", out).strip()
+    return normalize_typography_spaces(out)
 
 
 def compose_region_text(spans: list[TextSpan]) -> str:
@@ -144,7 +253,22 @@ def compose_region_text(spans: list[TextSpan]) -> str:
     rendered_lines: list[str] = []
     for ln in lines:
         ln.sort(key=lambda x: x.box.x1)
-        rendered_lines.append(" ".join(x.text for x in ln if x.text))
+        avg_h = max(0.008, sum(x.box.height for x in ln) / len(ln))
+        buf = ""
+        prev_box: NormBox | None = None
+        for sp in ln:
+            if not sp.text:
+                continue
+            if not buf or prev_box is None:
+                buf = sp.text
+            else:
+                gap = sp.box.x1 - prev_box.x2
+                if buf.endswith(SOFT_HYPHEN_MARK) or gap < avg_h * 0.10:
+                    buf += sp.text
+                else:
+                    buf += " " + sp.text
+            prev_box = sp.box
+        rendered_lines.append(buf)
     return join_lines_with_dehyphenation(rendered_lines)
 
 
@@ -530,6 +654,33 @@ def build_page_blocks(
     return paired
 
 
+def merge_split_paragraphs(blocks: list[dict]) -> list[dict]:
+    """Merge consecutive paragraph blocks interrupted purely by a column break or page break."""
+    merged: list[dict] = []
+    for blk in blocks:
+        if (
+            merged
+            and merged[-1]["type"] == "paragraph"
+            and blk["type"] == "paragraph"
+            and merged[-1].get("section") == "body"
+            and blk.get("section") == "body"
+        ):
+            prev = merged[-1]
+            ptxt = prev.get("text", "").rstrip()
+            ntxt = blk.get("text", "").lstrip()
+            same_page_next_col = (
+                blk["page_idx"] == prev["page_idx"] and blk["bbox"][0] > prev["bbox"][2] - 60
+            )
+            next_page = blk["page_idx"] == prev["page_idx"] + 1
+            ends_open = bool(ptxt) and not re.search(r'[.!?:"”’]\s*$', ptxt)
+            starts_cont = bool(ntxt) and ntxt[0].islower()
+            if (same_page_next_col or next_page) and ends_open and starts_cont:
+                prev["text"] = join_lines_with_dehyphenation([ptxt, ntxt])
+                continue
+        merged.append(blk)
+    return merged
+
+
 def parse_pdf_document(
     *,
     paper_id: str,
@@ -596,6 +747,7 @@ def parse_pdf_document(
     finally:
         doc.close()
 
+    all_blocks = merge_split_paragraphs(all_blocks)
     references = index_references(all_blocks)
     toc = [
         {

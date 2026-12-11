@@ -30,7 +30,7 @@ export function App() {
   );
   const [theme, setThemeState] = useState<ThemeId>(() => {
     const saved = localStorage.getItem('lede.theme');
-    return saved === 'sepia' || saved === 'graphite' ? saved : 'editorial';
+    return saved === 'sepia' || saved === 'mist' || saved === 'graphite' ? saved : 'editorial';
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [focusApiKey, setFocusApiKey] = useState(false);
@@ -115,8 +115,8 @@ export function App() {
           onThemeChange={setTheme}
           onBack={() => navigate('/')}
           onOpenVocab={() => navigate('/vocab')}
-          onOpenSettings={() => {
-            setFocusApiKey(true);
+          onOpenSettings={(focusKey = false) => {
+            setFocusApiKey(focusKey);
             setSettingsOpen(true);
           }}
         />

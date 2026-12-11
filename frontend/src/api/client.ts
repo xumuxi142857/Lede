@@ -226,6 +226,18 @@ export const api = {
     return request<PublicSettings>('/api/settings', jsonInit('PUT', body));
   },
 
+  openDataDir() {
+    return request<{ ok: boolean; data_dir: string }>('/api/settings/open-data-dir', { method: 'POST' });
+  },
+
+  pickDataDir() {
+    return request<{ cancelled: boolean; path: string | null }>('/api/settings/pick-data-dir', { method: 'POST' });
+  },
+
+  changeDataDir(body: { path: string; copy_existing: boolean }) {
+    return request<PublicSettings>('/api/settings/data-dir', jsonInit('POST', body));
+  },
+
   testLLM(body: { provider_id?: string; base_url?: string; api_key?: string; model?: string }) {
     return request<{ ok: boolean; latency_ms: number }>('/api/settings/test-llm', jsonInit('POST', body));
   },

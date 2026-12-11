@@ -140,7 +140,7 @@ class SettingsUpdateRequest(BaseModel):
     custom_model_path: str | None = Field(default=None, max_length=1000)
     panel_confidence: float | None = Field(default=None, ge=0.15, le=0.55)
     language: Literal["zh", "en"] | None = None
-    theme: Literal["editorial", "sepia", "graphite"] | None = None
+    theme: Literal["editorial", "sepia", "mist", "graphite"] | None = None
 
 
 class TestLLMRequest(BaseModel):
@@ -148,3 +148,8 @@ class TestLLMRequest(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     model: str | None = None
+
+
+class DataDirUpdateRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    copy_existing: bool = True

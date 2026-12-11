@@ -1,0 +1,148 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number without leading v (defaults to backend/lede/__init__.py)"
+        required: false
+        default: ""
+      publish:
+        description: "Publish artifacts to GitHub Release"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $tag = $env:GITHUB_REF_NAME
+            $ver = $tag.TrimStart("v")
+          } elseif ("${{ inputs.version }}" -ne "") {
+            $ver = "${{ inputs.version }}".TrimStart("v")
+            $tag = "v$ver"
+          } else {
+            $txt = Get-Content backend/lede/__init__.py -Raw -Encoding UTF8
+            if ($txt -notmatch '__version__\s*=\s*"([^"]+)"') {
+              throw "Cannot read __version__ from backend/lede/__init__.py"
+            }
+            $ver = $Matches[1]
+            $tag = "v$ver"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved release: tag=$tag version=$ver"
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            backend/requirements.txt
+            packaging/windows/requirements-build.txt
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt -r packaging/windows/requirements-build.txt
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run tests
+        run: |
+          Push-Location backend
+          python -m pytest
+          Pop-Location
+          Push-Location frontend
+          npm test
+          Pop-Location
+
+      - name: Cache verified PP-DocLayoutV3 model
+        uses: actions/cache@v4
+        with:
+          path: build/staged_models
+          key: pp-doclayoutv3-fp16-58dfa00ba1135e027817cbd5802f1f0df62aa5c0
+
+      - name: Ensure Inno Setup 6
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Build installer and portable archive
+        run: |
+          ./packaging/windows/build.ps1 -Version "${{ steps.meta.outputs.version }}" -Python python -RequireInstaller
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lede-windows-${{ steps.meta.outputs.version }}
+          path: release/*
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $notesFile = "build/release-notes.md"
+          $template = @'
+          ## Lede __TAG__ (Windows x64)
+
+          纯本地运行的英文科研论文仿生阅读器，已内置 `PP-DocLayoutV3-FP16`（约 67 MB，SHA-256 已校验）版面解析模型，安装后无需配 Python / Node.js，也无需再次下载模型。
+
+          ### 下载选择
+          - **安装版**：`Lede-Setup-__VER__-win64.exe` — 安装向导中可自选数据保存目录（默认 `%LOCALAPPDATA%\Lede\data`），支持创建桌面快捷方式，覆盖升级与卸载均**不会**删除已有论文与笔记。
+          - **绿色便携版**：`Lede-Portable-__VER__-win64.zip` — 解压后双击 `Lede.exe` 即可运行，数据默认保存在同级 `data\` 目录。
+
+          ### 使用说明
+          - 双击 `Lede.exe` 后自动在默认浏览器打开，程序常驻右下角系统托盘（右键可打开 Lede、打开数据目录、重启或退出）。
+          - 每个用户独立管理本地目录与模型 API Key；可在右上角 **设置 → 备份与恢复** 中随时打开或更换数据目录。
+          - 安装包未做商业代码签名，Windows Defender SmartScreen 首次打开时可能提示“未知发布者”，点击 **更多信息 → 仍要运行** 即可（也可对照 `SHA256SUMS.txt` 或查看本仓库 Actions 构建日志）。
+          '@
+          $template.Replace('__TAG__', $tag).Replace('__VER__', $ver) | Set-Content -Path $notesFile -Encoding UTF8
+
+          $files = @(
+            "release/Lede-Setup-$ver-win64.exe",
+            "release/Lede-Portable-$ver-win64.zip",
+            "release/SHA256SUMS.txt"
+          )
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+            gh release edit $tag --title "Lede $tag" --notes-file $notesFile
+          } else {
+            gh release create $tag @files --title "Lede $tag" --notes-file $notesFile
+          }

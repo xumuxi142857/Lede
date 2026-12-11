@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Trash2, X } from 'lucide-react';
+import { RefreshCw, RotateCw, Trash2, X } from 'lucide-react';
 import { api } from '../../api/client';
 import type { Collection, Paper, ReadingStatus } from '../../api/types';
 import { useI18n } from '../../i18n';
@@ -110,6 +110,12 @@ export function PaperMetaDrawer({ paper, collections, onClose, onUpdated, onDele
     }
   };
 
+  const handleReparse = async () => {
+    const updated = await api.retryPaper(paper.id);
+    onUpdated(updated);
+    onClose();
+  };
+
   const handleDelete = async () => {
     if (!window.confirm(t.library.deleteConfirm)) return;
     await api.deletePaper(paper.id);
@@ -124,6 +130,17 @@ export function PaperMetaDrawer({ paper, collections, onClose, onUpdated, onDele
         <header className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
           <h2 className="text-[14.5px] font-semibold text-[var(--ink)]">{t.meta.drawerTitle}</h2>
           <div className="flex items-center gap-1.5">
+            {!paper.is_sample && (
+              <button
+                type="button"
+                onClick={handleReparse}
+                title={t.reader.reparsePdf}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
+              >
+                <RotateCw className="h-3 w-3" />
+                {t.library.retry}
+              </button>
+            )}
             <button
               type="button"
               disabled={refreshing}

@@ -410,9 +410,10 @@ export function LibrarySidebar({
           <div className="flex items-center gap-1 pr-1.5" aria-label={t.reader.theme}>
             {(
               [
-                ['editorial', t.reader.themeEditorial, '#FAF9F5'],
-                ['sepia', t.reader.themeSepia, '#EFE7D6'],
-                ['graphite', t.reader.themeGraphite, '#2A2724'],
+                ['editorial', t.reader.themeEditorial, '#F8F7F2'],
+                ['sepia', t.reader.themeSepia, '#F0E8D7'],
+                ['mist', t.reader.themeMist, '#E5ECE2'],
+                ['graphite', t.reader.themeGraphite, '#272925'],
               ] as const
             ).map(([id, label, swatch]) => (
               <button

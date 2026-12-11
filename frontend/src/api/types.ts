@@ -1,11 +1,14 @@
-export type ThemeId = 'editorial' | 'sepia' | 'graphite';
+export type ThemeId = 'editorial' | 'sepia' | 'mist' | 'graphite';
 export type LangId = 'zh' | 'en';
 export type ReadingStatus = 'unread' | 'reading' | 'done';
 export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
 export type BionicPreset = 'off' | 'light' | 'medium' | 'heavy';
 export type ReadingFontId = 'paper' | 'latex' | 'palatino' | 'cambria' | 'sans' | 'humanist';
 
+export type ReadingLayout = 'single' | 'two';
+
 export interface BionicPrefs {
+  version?: number;
   preset: BionicPreset;
   lastActivePreset: Exclude<BionicPreset, 'off'>;
   ratio: number;
@@ -13,6 +16,7 @@ export interface BionicPrefs {
   skipStopwords: boolean;
   skipAcronyms: boolean;
   fontFamily: ReadingFontId;
+  columns: ReadingLayout;
   fontSize: number;
   lineHeight: number;
   measure: number;
@@ -234,5 +238,9 @@ export interface PublicSettings {
     theme: ThemeId;
   };
   data_dir: string;
+  data_dir_source?: 'env' | 'launcher' | 'portable' | 'default' | 'dev';
+  can_change_data_dir?: boolean;
+  can_pick_data_dir?: boolean;
+  pending_data_dir?: string | null;
   model_status: ModelStatus;
 }

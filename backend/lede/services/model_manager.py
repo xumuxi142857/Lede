@@ -66,12 +66,14 @@ class ModelManager:
         models_dir: Path,
         env_model_path: str = "",
         get_custom_path: Callable[[], str] | None = None,
+        bundled_models_dir: Path | None = None,
         spec: ModelSpec = DEFAULT_MODEL_SPEC,
         urls: list[str] | None = None,
     ) -> None:
         self.models_dir = models_dir
         self.env_model_path = env_model_path
         self._get_custom_path = get_custom_path or (lambda: "")
+        self.bundled_models_dir = bundled_models_dir
         self.spec = spec
         self._urls = urls
         self._lock = threading.Lock()
@@ -89,6 +91,10 @@ class ModelManager:
             if cleaned:
                 paths.append(Path(cleaned).expanduser())
         paths.append(self.models_dir / self.spec.local_filename)
+        if self.bundled_models_dir is not None:
+            bundled = self.bundled_models_dir / self.spec.local_filename
+            if bundled not in paths:
+                paths.append(bundled)
         return paths
 
     def find_ready_model(self, *, verify_hash: bool = False) -> Path | None:

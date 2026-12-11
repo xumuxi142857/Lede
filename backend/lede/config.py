@@ -1,12 +1,140 @@
 from __future__ import annotations
 
+import json
 import os
+import sys
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+def is_frozen() -> bool:
+    """Return True when running inside a PyInstaller bundle."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def get_bundle_root() -> Path:
+    """Return directory holding read-only bundled assets (frontend, sample, models)."""
+    if is_frozen():
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass).resolve()
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
+def get_exec_dir() -> Path:
+    """Return directory containing Lede.exe when frozen, or repo root in source mode."""
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
+def is_portable() -> bool:
+    """Return True when packaged executable sits alongside a portable.flag marker."""
+    return is_frozen() and (get_exec_dir() / "portable.flag").is_file()
+
+
+def get_state_dir() -> Path:
+    """Return per-user launcher metadata/log directory (outside read-only install dir)."""
+    if is_portable():
+        return get_exec_dir()
+    if is_frozen():
+        if sys.platform == "win32":
+            base = os.getenv("LOCALAPPDATA", "").strip()
+            root = Path(base) if base else (Path.home() / "AppData" / "Local")
+            return (root / "Lede").resolve()
+        xdg = os.getenv("XDG_DATA_HOME", "").strip()
+        root = Path(xdg) if xdg else (Path.home() / ".local" / "share")
+        return (root / "lede").resolve()
+    return (Path(__file__).resolve().parents[2] / "data").resolve()
+
+
+def get_launcher_config_path() -> Path:
+    return get_state_dir() / "launcher.json"
+
+
+def read_configured_data_dir() -> Path | None:
+    cfg_path = get_launcher_config_path()
+    if not cfg_path.is_file():
+        return None
+    try:
+        raw = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    value = str(raw.get("data_dir") or "").strip()
+    if not value:
+        return None
+    candidate = Path(value).expanduser()
+    if not candidate.is_absolute():
+        candidate = get_exec_dir() / candidate
+    try:
+        return candidate.resolve()
+    except OSError:
+        return None
+
+
+def ensure_writable_dir(target: Path) -> Path:
+    resolved = target.expanduser().resolve()
+    resolved.mkdir(parents=True, exist_ok=True)
+    probe = resolved / f".lede-write-check-{uuid.uuid4().hex}"
+    try:
+        probe.write_bytes(b"ok")
+    finally:
+        if probe.exists():
+            try:
+                probe.unlink()
+            except OSError:
+                pass
+    return resolved
+
+
+def write_configured_data_dir(target: Path) -> Path:
+    resolved = ensure_writable_dir(target)
+    cfg_path = get_launcher_config_path()
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    existing: dict = {}
+    if cfg_path.is_file():
+        try:
+            loaded = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            existing = {}
+    existing["data_dir"] = str(resolved)
+    tmp = cfg_path.with_name(f"{cfg_path.name}.{uuid.uuid4().hex}.tmp")
+    tmp.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, cfg_path)
+    return resolved
+
+
+def resolve_data_dir() -> tuple[Path, str]:
+    raw_data = os.getenv("LEDE_DATA_DIR", "").strip()
+    if raw_data:
+        data_dir = Path(raw_data).expanduser()
+        if not data_dir.is_absolute():
+            data_dir = get_exec_dir() / data_dir
+        return data_dir.resolve(), "env"
+    if is_frozen():
+        configured = read_configured_data_dir()
+        if configured is not None:
+            return configured, "launcher"
+        if is_portable():
+            return (get_exec_dir() / "data").resolve(), "portable"
+        return (get_state_dir() / "data").resolve(), "default"
+    return (Path(__file__).resolve().parents[2] / "data").resolve(), "dev"
+
+
+def can_change_data_dir() -> bool:
+    return is_frozen() and not os.getenv("LEDE_DATA_DIR", "").strip()
+
+
+PROJECT_ROOT = get_bundle_root()
 SAMPLE_DIR = PROJECT_ROOT / "sample"
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
+BUNDLED_MODELS_DIR = PROJECT_ROOT / "models"
 
 
 @dataclass(frozen=True)
@@ -16,6 +144,8 @@ class AppConfig:
     data_dir: Path
     layout_model_env_path: str
     max_upload_bytes: int
+    bundled_models_dir: Path = BUNDLED_MODELS_DIR
+    data_dir_source: str = "dev"
 
     @property
     def db_path(self) -> Path:
@@ -48,14 +178,7 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    raw_data = os.getenv("LEDE_DATA_DIR", "").strip()
-    if raw_data:
-        data_dir = Path(raw_data).expanduser()
-        if not data_dir.is_absolute():
-            data_dir = (PROJECT_ROOT / data_dir).resolve()
-    else:
-        data_dir = (PROJECT_ROOT / "data").resolve()
-
+    data_dir, source = resolve_data_dir()
     port = int(os.getenv("LEDE_PORT", "8421"))
     max_mb = max(1, int(os.getenv("LEDE_MAX_UPLOAD_MB", "100")))
     return AppConfig(
@@ -64,6 +187,8 @@ def load_config() -> AppConfig:
         data_dir=data_dir,
         layout_model_env_path=os.getenv("LEDE_LAYOUT_MODEL_PATH", "").strip(),
         max_upload_bytes=max_mb * 1024 * 1024,
+        bundled_models_dir=get_bundle_root() / "models",
+        data_dir_source=source,
     )
 
 

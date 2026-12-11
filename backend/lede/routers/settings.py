@@ -1,21 +1,60 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import closing
+import shutil
+import sqlite3
+import sys
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..models import SettingsUpdateRequest, TestLLMRequest
+from .. import config as app_config
+from ..models import DataDirUpdateRequest, SettingsUpdateRequest, TestLLMRequest
 from ..services.llm_client import LLMError
 from ..settings_store import LLMSettings, is_masked_placeholder
 from ..state import AppServices, get_services
+from ..win_shell import open_directory, pick_directory
 
 router = APIRouter(prefix="/settings", tags=["settings"])
+
+
+def _enrich_settings_response(services: AppServices, public: dict) -> dict:
+    active_dir = services.config.data_dir.resolve()
+    configured = app_config.read_configured_data_dir() if app_config.can_change_data_dir() else None
+    pending_dir = str(configured) if configured is not None and configured != active_dir else None
+    public["data_dir"] = str(active_dir)
+    public["data_dir_source"] = services.config.data_dir_source
+    public["can_change_data_dir"] = app_config.can_change_data_dir()
+    public["can_pick_data_dir"] = sys.platform == "win32" and app_config.can_change_data_dir()
+    public["pending_data_dir"] = pending_dir
+    public["model_status"] = services.model_manager.get_status()
+    return public
+
+
+def _copy_library_data(src_dir: Path, dst_dir: Path) -> None:
+    """Safely copy active SQLite DB, settings, papers, and downloaded models to dst_dir."""
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    src_db = src_dir / "lede.db"
+    dst_db = dst_dir / "lede.db"
+    if src_db.is_file():
+        with closing(sqlite3.connect(str(src_db))) as src_conn, closing(sqlite3.connect(str(dst_db))) as dst_conn:
+            src_conn.backup(dst_conn)
+
+    src_settings = src_dir / "settings.json"
+    if src_settings.is_file():
+        shutil.copy2(src_settings, dst_dir / "settings.json")
+
+    for sub in ("papers", "models"):
+        src_sub = src_dir / sub
+        if src_sub.is_dir():
+            shutil.copytree(src_sub, dst_dir / sub, dirs_exist_ok=True)
 
 
 @router.get("")
 def get_settings(services: AppServices = Depends(get_services)) -> dict:
     public = services.settings_store.to_public_dict()
-    public["data_dir"] = str(services.config.data_dir)
-    public["model_status"] = services.model_manager.get_status()
-    return public
+    return _enrich_settings_response(services, public)
 
 
 @router.put("")
@@ -37,9 +76,110 @@ def update_settings(
         theme=payload.theme,
     )
     public = services.settings_store.to_public_dict(updated)
-    public["data_dir"] = str(services.config.data_dir)
-    public["model_status"] = services.model_manager.get_status()
-    return public
+    return _enrich_settings_response(services, public)
+
+
+@router.post("/open-data-dir")
+def open_data_dir(services: AppServices = Depends(get_services)) -> dict:
+    try:
+        services.config.ensure_dirs()
+        open_directory(services.config.data_dir)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail={"code": "OPEN_DIR_FAILED", "message": str(exc)}
+        ) from exc
+    return {"ok": True, "data_dir": str(services.config.data_dir.resolve())}
+
+
+@router.post("/pick-data-dir")
+async def pick_data_dir(services: AppServices = Depends(get_services)) -> dict:
+    if not app_config.can_change_data_dir():
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "DATA_DIR_LOCKED",
+                "message": "Data directory can only be changed from the packaged desktop app when LEDE_DATA_DIR is unset.",
+            },
+        )
+    if sys.platform != "win32":
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "UNSUPPORTED_PLATFORM", "message": "Native folder picker requires Windows."},
+        )
+    lang = services.settings_store.load().preferences.language
+    title = "选择 Lede 数据保存目录" if lang == "zh" else "Choose Lede data folder"
+    try:
+        chosen = await asyncio.to_thread(pick_directory, title, services.config.data_dir)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail={"code": "PICK_DIR_FAILED", "message": str(exc)}
+        ) from exc
+    return {"cancelled": chosen is None, "path": chosen}
+
+
+@router.post("/data-dir")
+async def change_data_dir(
+    payload: DataDirUpdateRequest,
+    services: AppServices = Depends(get_services),
+) -> dict:
+    if not app_config.can_change_data_dir():
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "DATA_DIR_LOCKED",
+                "message": "Data directory can only be changed from the packaged desktop app when LEDE_DATA_DIR is unset.",
+            },
+        )
+    raw = payload.path.strip().strip('"')
+    candidate = Path(raw).expanduser()
+    if not raw or not candidate.is_absolute():
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PATH", "message": "Please provide an absolute folder path."},
+        )
+    try:
+        target = candidate.resolve()
+    except OSError as exc:
+        raise HTTPException(
+            status_code=400, detail={"code": "INVALID_PATH", "message": str(exc)}
+        ) from exc
+
+    active = services.config.data_dir.resolve()
+    if target == active:
+        app_config.write_configured_data_dir(target)
+        public = services.settings_store.to_public_dict()
+        return _enrich_settings_response(services, public)
+
+    if payload.copy_existing and (active in target.parents or target in active.parents):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "NESTED_DATA_DIR",
+                "message": "Choose a folder outside the current data directory when copying existing files.",
+            },
+        )
+
+    if payload.copy_existing and (target / "lede.db").is_file():
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "TARGET_HAS_DATA",
+                "message": "Selected folder already contains a Lede library (lede.db). Uncheck copy to switch without overwriting it.",
+            },
+        )
+
+    try:
+        app_config.ensure_writable_dir(target)
+        if payload.copy_existing:
+            await asyncio.to_thread(_copy_library_data, active, target)
+        app_config.write_configured_data_dir(target)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=400, detail={"code": "DATA_DIR_WRITE_FAILED", "message": str(exc)}
+        ) from exc
+
+    public = services.settings_store.to_public_dict()
+    return _enrich_settings_response(services, public)
 
 
 @router.post("/test-llm")

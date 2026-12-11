@@ -12,8 +12,8 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "deepseek",
         "name": "DeepSeek",
-        "tag_zh": "高性价比推荐",
-        "tag_en": "Best value",
+        "tag_zh": "常用",
+        "tag_en": "Popular",
         "base_url": "https://api.deepseek.com/v1",
         "default_model": "deepseek-chat",
         "models": ["deepseek-chat", "deepseek-reasoner"],
@@ -24,7 +24,7 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "qwen",
         "name": "通义千问 Qwen",
-        "tag_zh": "国内直连稳定",
+        "tag_zh": "阿里云百炼",
         "tag_en": "Alibaba Cloud",
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "default_model": "qwen-plus",
@@ -36,7 +36,7 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "zhipu",
         "name": "智谱 GLM",
-        "tag_zh": "含轻量免费档",
+        "tag_zh": "智谱开放平台",
         "tag_en": "Zhipu AI",
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
         "default_model": "glm-4.5-air",
@@ -48,7 +48,7 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "kimi",
         "name": "Kimi",
-        "tag_zh": "Moonshot",
+        "tag_zh": "月之暗面",
         "tag_en": "Moonshot",
         "base_url": "https://api.moonshot.cn/v1",
         "default_model": "kimi-k2-turbo-preview",
@@ -60,7 +60,7 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "siliconflow",
         "name": "硅基流动",
-        "tag_zh": "多模型聚合",
+        "tag_zh": "SiliconFlow",
         "tag_en": "SiliconFlow",
         "base_url": "https://api.siliconflow.cn/v1",
         "default_model": "deepseek-ai/DeepSeek-V3",
@@ -72,7 +72,7 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "gemini",
         "name": "Gemini",
-        "tag_zh": "Google 学术强",
+        "tag_zh": "Google",
         "tag_en": "Google AI",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "default_model": "gemini-2.5-flash",
@@ -84,7 +84,7 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "openai",
         "name": "OpenAI",
-        "tag_zh": "官方接口",
+        "tag_zh": "OpenAI",
         "tag_en": "Official",
         "base_url": "https://api.openai.com/v1",
         "default_model": "gpt-4o-mini",
@@ -96,7 +96,7 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "ollama",
         "name": "Ollama",
-        "tag_zh": "本机离线免 Key",
+        "tag_zh": "本地，免 Key",
         "tag_en": "Local, no key",
         "base_url": "http://127.0.0.1:11434/v1",
         "default_model": "qwen2.5:7b",
@@ -107,8 +107,8 @@ PROVIDER_PRESETS: tuple[dict, ...] = (
     },
     {
         "id": "custom",
-        "name": "自定义接口",
-        "tag_zh": "中转 / 兼容 API",
+        "name": "自定义",
+        "tag_zh": "OpenAI 兼容地址",
         "tag_en": "Custom endpoint",
         "base_url": "",
         "default_model": "",
@@ -142,7 +142,7 @@ class ParserSettings(BaseModel):
 
 class PreferencesSettings(BaseModel):
     language: Literal["zh", "en"] = "zh"
-    theme: Literal["editorial", "sepia", "graphite"] = "editorial"
+    theme: Literal["editorial", "sepia", "mist", "graphite"] = "editorial"
 
 
 class AppSettings(BaseModel):
@@ -309,7 +309,7 @@ class SettingsStore:
         custom_model_path: str | None = None,
         panel_confidence: float | None = None,
         language: Literal["zh", "en"] | None = None,
-        theme: Literal["editorial", "sepia", "graphite"] | None = None,
+        theme: Literal["editorial", "sepia", "mist", "graphite"] | None = None,
     ) -> AppSettings:
         current = self.load()
         if active_provider is not None and active_provider in PRESET_BY_ID:

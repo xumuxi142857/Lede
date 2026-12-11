@@ -253,8 +253,8 @@ class LLMClient:
             f"You are an academic reading dictionary. Explain the clicked English word or short term strictly in {lang}, "
             "tailored to its meaning inside the given research sentence. "
             "Return strictly valid JSON with keys: lemma (dictionary base form), phonetic (IPA like /ˈmɪt.ɪ.ɡeɪt/, empty if phrase/acronym), "
-            f"pos (short part-of-speech like n. / v. / adj.), meaning (concise accurate {lang} meaning in this context), "
-            f"note (optional single short phrase in {lang} explaining domain nuance, or empty string)."
+            f"pos (short part-of-speech like n. / v. / adj.), meaning (direct, concise {lang} meaning in this context), "
+            f"note (optional brief gloss in {lang} under 20 characters only if it is domain jargon, otherwise empty string; avoid filler phrases)."
         )
         user = f"Term: {word}\nSentence: {sentence}"
         return await self._complete_json(
@@ -274,7 +274,7 @@ class LLMClient:
             f"You translate a user-selected phrase or sentence from an English academic paper into natural, precise {lang}. "
             "Preserve technical terminology accurately. Return strictly valid JSON with keys: "
             f"translation (the {lang} translation of ONLY the selected excerpt), "
-            f"note (optional very brief clarification in {lang} for tricky syntax or jargon, or empty string)."
+            f"note (optional brief note in {lang} only if syntax or a term is genuinely tricky, otherwise empty string; keep tone plain and direct)."
         )
         user = f"Selected excerpt:\n{text}"
         if context and context.strip() != text.strip():

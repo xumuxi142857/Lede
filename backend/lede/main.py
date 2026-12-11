@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -36,6 +37,7 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
         models_dir=cfg.models_dir,
         env_model_path=cfg.layout_model_env_path,
         get_custom_path=lambda: settings_store.load().parser.custom_model_path,
+        bundled_models_dir=cfg.bundled_models_dir,
     )
     detector = LayoutDetector()
     llm_client = LLMClient()
@@ -124,4 +126,4 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
     return app
 
 
-app = create_app()
+app = None if os.getenv("LEDE_SKIP_DEFAULT_APP") == "1" else create_app()

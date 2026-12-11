@@ -1,0 +1,624 @@
+"""Windows desktop entrypoint for Lede (system tray + default browser)."""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import hashlib
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+import multiprocessing
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from ctypes import wintypes
+from pathlib import Path
+
+# Support launching directly from source checkout during local verification.
+if not getattr(sys, "frozen", False):
+    _BACKEND_DIR = Path(__file__).resolve().parents[2] / "backend"
+    if str(_BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(_BACKEND_DIR))
+
+os.environ["LEDE_SKIP_DEFAULT_APP"] = "1"
+
+import uvicorn  # noqa: E402
+
+from lede.config import (  # noqa: E402
+    FRONTEND_DIST_DIR,
+    get_bundle_root,
+    get_state_dir,
+    is_frozen,
+    is_portable,
+    load_config,
+)
+from lede.main import create_app  # noqa: E402
+from lede.win_shell import open_directory  # noqa: E402
+
+LOGGER = logging.getLogger("lede.launcher")
+HOST = "127.0.0.1"
+ERROR_ALREADY_EXISTS = 183
+
+
+def _ensure_stdio() -> None:
+    """Prevent windowed PyInstaller builds from crashing on None stdout/stderr."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
+def _configure_logging(state_dir: Path) -> Path:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    log_path = state_dir / "lede.log"
+    handler = RotatingFileHandler(
+        log_path, maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8"
+    )
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    handler.setFormatter(formatter)
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.handlers.clear()
+    root.addHandler(handler)
+    return log_path
+
+
+def _show_error_box(title: str, message: str) -> None:
+    if sys.platform == "win32":
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        user32.MessageBoxW(None, message, title, 0x10)  # MB_ICONERROR
+    else:
+        print(f"{title}: {message}", file=sys.stderr)
+
+
+def _prefer_chinese(data_dir: Path) -> bool:
+    settings_path = data_dir / "settings.json"
+    if settings_path.is_file():
+        try:
+            raw = json.loads(settings_path.read_text(encoding="utf-8-sig"))
+            lang = raw.get("preferences", {}).get("language")
+            if lang == "en":
+                return False
+            if lang == "zh":
+                return True
+        except (OSError, ValueError, AttributeError):
+            pass
+    if sys.platform == "win32":
+        lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+        return (lang_id & 0x3FF) == 0x04  # LANG_CHINESE
+    return True
+
+
+def _pick_free_port(preferred: int) -> int:
+    for port in (preferred, *range(preferred + 1, preferred + 30)):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
+            try:
+                sock.bind((HOST, port))
+                return port
+            except OSError:
+                continue
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((HOST, 0))
+        return int(sock.getsockname()[1])
+
+
+def _http_get_json(url: str, timeout: float = 1.5) -> dict | None:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+    except (OSError, urllib.error.URLError, ValueError):
+        return None
+    return None
+
+
+def _wait_for_server(url: str, server_thread: threading.Thread, timeout: float = 30.0) -> bool:
+    deadline = time.monotonic() + timeout
+    health_url = f"{url}/api/health"
+    while time.monotonic() < deadline:
+        if not server_thread.is_alive():
+            return False
+        data = _http_get_json(health_url, timeout=1.0)
+        if data and data.get("ok") is True:
+            return True
+        time.sleep(0.15)
+    return False
+
+
+def _acquire_mutex(name: str) -> tuple[int, bool]:
+    """Return (handle, already_exists)."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    handle = kernel32.CreateMutexW(None, False, name)
+    err = ctypes.get_last_error()
+    return int(handle or 0), err == ERROR_ALREADY_EXISTS
+
+
+def _release_mutex(handle: int) -> None:
+    if handle:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
+def _runtime_file(state_dir: Path) -> Path:
+    return state_dir / "runtime.json"
+
+
+def _write_runtime(state_dir: Path, url: str, port: int, data_dir: Path) -> None:
+    payload = {
+        "url": url,
+        "port": port,
+        "pid": os.getpid(),
+        "data_dir": str(data_dir),
+    }
+    _runtime_file(state_dir).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _read_running_url(state_dir: Path) -> str | None:
+    path = _runtime_file(state_dir)
+    if not path.is_file():
+        return None
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+        url = str(info.get("url") or "").rstrip("/")
+    except (OSError, ValueError):
+        return None
+    if not url.startswith("http://127.0.0.1:"):
+        return None
+    health = _http_get_json(f"{url}/api/health", timeout=1.5)
+    if health and health.get("ok") is True:
+        return url
+    return None
+
+
+def _run_tray_loop(
+    url: str,
+    data_dir: Path,
+    icon_path: Path,
+    on_open: callable,
+    on_open_data: callable,
+) -> bool:
+    """Run native Win32 notification-area icon loop. Returns True when restart requested."""
+    WM_DESTROY = 0x0002
+    WM_CLOSE = 0x0010
+    WM_ENDSESSION = 0x0016
+    WM_COMMAND = 0x0111
+    WM_NULL = 0x0000
+    WM_APP = 0x8000
+    WM_TRAY = WM_APP + 1
+    WM_LBUTTONUP = 0x0202
+    WM_LBUTTONDBLCLK = 0x0203
+    WM_RBUTTONUP = 0x0205
+    WM_CONTEXTMENU = 0x007B
+
+    NIM_ADD = 0x00000000
+    NIM_DELETE = 0x00000002
+    NIF_MESSAGE = 0x00000001
+    NIF_ICON = 0x00000002
+    NIF_TIP = 0x00000004
+
+    IMAGE_ICON = 1
+    LR_LOADFROMFILE = 0x0010
+    LR_DEFAULTSIZE = 0x0040
+    IDI_APPLICATION = 32512
+
+    MF_STRING = 0x0000
+    MF_SEPARATOR = 0x0800
+    TPM_LEFTALIGN = 0x0000
+    TPM_BOTTOMALIGN = 0x0020
+    TPM_RIGHTBUTTON = 0x0002
+
+    ID_OPEN = 1001
+    ID_DATA = 1002
+    ID_RESTART = 1003
+    ID_EXIT = 1004
+
+    WNDPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+    )
+
+    class WNDCLASSEXW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.UINT),
+            ("style", wintypes.UINT),
+            ("lpfnWndProc", WNDPROC),
+            ("cbClsExtra", ctypes.c_int),
+            ("cbWndExtra", ctypes.c_int),
+            ("hInstance", wintypes.HINSTANCE),
+            ("hIcon", wintypes.HICON),
+            ("hCursor", wintypes.HANDLE),
+            ("hbrBackground", wintypes.HBRUSH),
+            ("lpszMenuName", wintypes.LPCWSTR),
+            ("lpszClassName", wintypes.LPCWSTR),
+            ("hIconSm", wintypes.HICON),
+        ]
+
+    class NOTIFYICONDATAW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("hWnd", wintypes.HWND),
+            ("uID", wintypes.UINT),
+            ("uFlags", wintypes.UINT),
+            ("uCallbackMessage", wintypes.UINT),
+            ("hIcon", wintypes.HICON),
+            ("szTip", ctypes.c_wchar * 128),
+            ("dwState", wintypes.DWORD),
+            ("dwStateMask", wintypes.DWORD),
+            ("szInfo", ctypes.c_wchar * 256),
+            ("uTimeoutOrVersion", wintypes.UINT),
+            ("szInfoTitle", ctypes.c_wchar * 64),
+            ("dwInfoFlags", wintypes.DWORD),
+        ]
+
+    user32 = ctypes.windll.user32
+    shell32 = ctypes.windll.shell32
+    kernel32 = ctypes.windll.kernel32
+
+    kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    kernel32.GetModuleHandleW.restype = wintypes.HINSTANCE
+
+    user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterWindowMessageW.restype = wintypes.UINT
+    user32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+    user32.RegisterClassExW.restype = wintypes.ATOM
+    user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+    user32.UnregisterClassW.restype = wintypes.BOOL
+    user32.CreateWindowExW.argtypes = [
+        wintypes.DWORD,
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.HWND,
+        wintypes.HMENU,
+        wintypes.HINSTANCE,
+        wintypes.LPVOID,
+    ]
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    user32.DestroyWindow.restype = wintypes.BOOL
+    user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.DefWindowProcW.restype = ctypes.c_ssize_t
+    user32.LoadImageW.argtypes = [
+        wintypes.HINSTANCE,
+        wintypes.LPCWSTR,
+        wintypes.UINT,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
+    user32.LoadImageW.restype = wintypes.HANDLE
+    user32.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+    user32.LoadIconW.restype = wintypes.HICON
+    user32.DestroyIcon.argtypes = [wintypes.HICON]
+    user32.DestroyIcon.restype = wintypes.BOOL
+    user32.CreatePopupMenu.argtypes = []
+    user32.CreatePopupMenu.restype = wintypes.HMENU
+    user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wintypes.LPCWSTR]
+    user32.AppendMenuW.restype = wintypes.BOOL
+    user32.SetMenuDefaultItem.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.UINT]
+    user32.SetMenuDefaultItem.restype = wintypes.BOOL
+    user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+    user32.GetCursorPos.restype = wintypes.BOOL
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+    user32.TrackPopupMenu.argtypes = [
+        wintypes.HMENU,
+        wintypes.UINT,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.HWND,
+        ctypes.c_void_p,
+    ]
+    user32.TrackPopupMenu.restype = wintypes.BOOL
+    user32.DestroyMenu.argtypes = [wintypes.HMENU]
+    user32.DestroyMenu.restype = wintypes.BOOL
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.PostMessageW.restype = wintypes.BOOL
+    user32.PostQuitMessage.argtypes = [ctypes.c_int]
+    user32.PostQuitMessage.restype = None
+    user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+    user32.GetMessageW.restype = wintypes.BOOL
+    user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+    user32.TranslateMessage.restype = wintypes.BOOL
+    user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+    user32.DispatchMessageW.restype = ctypes.c_ssize_t
+
+    shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+    shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+
+    hinstance = kernel32.GetModuleHandleW(None)
+    custom_icon = None
+    if icon_path.is_file():
+        custom_icon = user32.LoadImageW(
+            None, str(icon_path), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE
+        )
+    hicon = custom_icon or user32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
+
+    wm_taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
+    restart_flag = [False]
+    nid = NOTIFYICONDATAW()
+
+    def _add_tray_icon(hwnd: int) -> None:
+        nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+        nid.hWnd = hwnd
+        nid.uID = 1
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
+        nid.uCallbackMessage = WM_TRAY
+        nid.hIcon = hicon
+        nid.szTip = f"Lede ({url.replace('http://', '')})"[:127]
+        shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
+
+    def _show_menu(hwnd: int) -> None:
+        zh = _prefer_chinese(data_dir)
+        menu = user32.CreatePopupMenu()
+        if not menu:
+            return
+        try:
+            user32.AppendMenuW(menu, MF_STRING, ID_OPEN, "打开 Lede" if zh else "Open Lede")
+            user32.AppendMenuW(menu, MF_STRING, ID_DATA, "打开数据目录" if zh else "Open data folder")
+            user32.AppendMenuW(menu, MF_STRING, ID_RESTART, "重启 Lede" if zh else "Restart Lede")
+            user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+            user32.AppendMenuW(menu, MF_STRING, ID_EXIT, "退出" if zh else "Quit")
+            user32.SetMenuDefaultItem(menu, ID_OPEN, 0)
+            pt = wintypes.POINT()
+            user32.GetCursorPos(ctypes.byref(pt))
+            user32.SetForegroundWindow(hwnd)
+            user32.TrackPopupMenu(
+                menu, TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, None
+            )
+            user32.PostMessageW(hwnd, WM_NULL, 0, 0)
+        finally:
+            user32.DestroyMenu(menu)
+
+    @WNDPROC
+    def _wnd_proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+        if msg == wm_taskbar_created and wm_taskbar_created != 0:
+            _add_tray_icon(hwnd)
+            return 0
+        if msg == WM_TRAY:
+            event = lparam & 0xFFFF
+            if event in (WM_LBUTTONUP, WM_LBUTTONDBLCLK):
+                on_open()
+            elif event in (WM_RBUTTONUP, WM_CONTEXTMENU):
+                _show_menu(hwnd)
+            return 0
+        if msg == WM_COMMAND:
+            cmd = wparam & 0xFFFF
+            if cmd == ID_OPEN:
+                on_open()
+            elif cmd == ID_DATA:
+                on_open_data()
+            elif cmd == ID_RESTART:
+                restart_flag[0] = True
+                user32.DestroyWindow(hwnd)
+            elif cmd == ID_EXIT:
+                user32.DestroyWindow(hwnd)
+            return 0
+        if msg in (WM_CLOSE, WM_ENDSESSION):
+            user32.DestroyWindow(hwnd)
+            return 0
+        if msg == WM_DESTROY:
+            shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
+            user32.PostQuitMessage(0)
+            return 0
+        return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    class_name = f"LedeTrayWindow_{os.getpid()}"
+    wc = WNDCLASSEXW()
+    wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+    wc.lpfnWndProc = _wnd_proc
+    wc.hInstance = hinstance
+    wc.hIcon = hicon
+    wc.lpszClassName = class_name
+    user32.RegisterClassExW(ctypes.byref(wc))
+
+    hwnd = user32.CreateWindowExW(
+        0, class_name, "Lede", 0, 0, 0, 0, 0, None, None, hinstance, None
+    )
+    try:
+        _add_tray_icon(hwnd)
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+    finally:
+        shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
+        user32.UnregisterClassW(class_name, hinstance)
+        if custom_icon:
+            user32.DestroyIcon(custom_icon)
+
+    return restart_flag[0]
+
+
+def _run_smoke_test(allow_missing_model: bool, report_path: Path | None = None) -> int:
+    import onnxruntime  # noqa: F401
+    import pypdfium2  # noqa: F401
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((HOST, 0))
+        port = int(sock.getsockname()[1])
+
+    os.environ["LEDE_HOST"] = HOST
+    os.environ["LEDE_PORT"] = str(port)
+    cfg = load_config()
+    app = create_app(cfg, frontend_dist=FRONTEND_DIST_DIR)
+    uv_cfg = uvicorn.Config(app, host=HOST, port=port, log_config=None, access_log=False)
+    server = uvicorn.Server(uv_cfg)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    url = f"http://{HOST}:{port}"
+    try:
+        if not _wait_for_server(url, thread, timeout=30.0):
+            raise RuntimeError("Server failed to start during smoke test.")
+        health = _http_get_json(f"{url}/api/health", timeout=3.0)
+        assert health and health.get("ok") is True, f"Unexpected health response: {health}"
+        model_status = _http_get_json(f"{url}/api/model/status", timeout=5.0)
+        assert model_status, "Missing model status response"
+        if not allow_missing_model and model_status.get("state") != "ready":
+            raise RuntimeError(f"Bundled model is not ready: {model_status}")
+        with urllib.request.urlopen(f"{url}/", timeout=3.0) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            assert resp.status == 200 and "<div id=\"root\">" in body, "Frontend index.html missing"
+        report = json.dumps(
+            {
+                "ok": True,
+                "version": health.get("version"),
+                "model_state": model_status.get("state"),
+                "model_path": model_status.get("path"),
+                "data_dir": str(cfg.data_dir),
+            },
+            ensure_ascii=False,
+        )
+        if report_path is not None:
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(report, encoding="utf-8")
+        if sys.stdout is not None:
+            print(report)
+        return 0
+    finally:
+        server.should_exit = True
+        thread.join(timeout=8.0)
+
+
+def main() -> int:
+    multiprocessing.freeze_support()
+    parser = argparse.ArgumentParser(description="Lede local desktop launcher.")
+    parser.add_argument("--no-browser", action="store_true", help="Do not auto-open the browser.")
+    parser.add_argument("--smoke-test", action="store_true", help="Verify startup and exit.")
+    parser.add_argument(
+        "--allow-missing-model",
+        action="store_true",
+        help="Allow missing layout model during --smoke-test.",
+    )
+    parser.add_argument(
+        "--smoke-report",
+        type=Path,
+        default=None,
+        help="Optional JSON file path capturing --smoke-test output.",
+    )
+    args = parser.parse_args()
+
+    if args.smoke_test:
+        try:
+            return _run_smoke_test(
+                allow_missing_model=args.allow_missing_model,
+                report_path=args.smoke_report,
+            )
+        except Exception as exc:
+            err_payload = json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+            if args.smoke_report is not None:
+                args.smoke_report.parent.mkdir(parents=True, exist_ok=True)
+                args.smoke_report.write_text(err_payload, encoding="utf-8")
+            if sys.stderr is not None:
+                print(err_payload, file=sys.stderr)
+            return 1
+
+    _ensure_stdio()
+    state_dir = get_state_dir()
+    log_path = _configure_logging(state_dir)
+
+    state_hash = hashlib.sha256(str(state_dir).lower().encode("utf-8")).hexdigest()[:12]
+    instance_mutex = 0
+    installer_mutex = 0
+    if sys.platform == "win32":
+        instance_mutex, exists = _acquire_mutex(f"Local\\LedePaperReader_{state_hash}")
+        if exists:
+            existing_url = _read_running_url(state_dir)
+            if existing_url:
+                LOGGER.info("Focusing existing instance at %s", existing_url)
+                webbrowser.open(existing_url)
+                _release_mutex(instance_mutex)
+                return 0
+            # Wait briefly in case the existing instance is still initializing.
+            for _ in range(15):
+                time.sleep(0.2)
+                existing_url = _read_running_url(state_dir)
+                if existing_url:
+                    webbrowser.open(existing_url)
+                    _release_mutex(instance_mutex)
+                    return 0
+        if not is_portable():
+            installer_mutex, _ = _acquire_mutex("Local\\LedePaperReaderInstalled")
+
+    preferred_port = int(os.getenv("LEDE_PORT", "8421"))
+    port = _pick_free_port(preferred_port)
+    os.environ["LEDE_HOST"] = HOST
+    os.environ["LEDE_PORT"] = str(port)
+    url = f"http://{HOST}:{port}"
+
+    restart_requested = False
+    server = None
+    thread = None
+    try:
+        cfg = load_config()
+        cfg.ensure_dirs()
+        LOGGER.info("Starting Lede on %s (data_dir=%s, source=%s)", url, cfg.data_dir, cfg.data_dir_source)
+        app = create_app(cfg, frontend_dist=FRONTEND_DIST_DIR)
+        uv_cfg = uvicorn.Config(app, host=HOST, port=port, log_config=None, access_log=False)
+        server = uvicorn.Server(uv_cfg)
+        thread = threading.Thread(target=server.run, name="lede-http", daemon=True)
+        thread.start()
+
+        if not _wait_for_server(url, thread, timeout=30.0):
+            raise RuntimeError(f"Server failed to become ready within 30s. Log: {log_path}")
+
+        _write_runtime(state_dir, url, port, cfg.data_dir)
+        if not args.no_browser:
+            webbrowser.open(url)
+
+        icon_path = get_bundle_root() / "assets" / "lede.ico"
+        if sys.platform == "win32":
+            restart_requested = _run_tray_loop(
+                url=url,
+                data_dir=cfg.data_dir,
+                icon_path=icon_path,
+                on_open=lambda: webbrowser.open(url),
+                on_open_data=lambda: open_directory(cfg.data_dir),
+            )
+        else:
+            thread.join()
+    except Exception as exc:
+        LOGGER.exception("Fatal error starting Lede")
+        _show_error_box(
+            "Lede 启动失败 / Startup Error",
+            f"无法启动 Lede：{exc}\n\n日志文件：{log_path}",
+        )
+        return 1
+    finally:
+        if server is not None:
+            server.should_exit = True
+        if thread is not None:
+            thread.join(timeout=6.0)
+        try:
+            _runtime_file(state_dir).unlink(missing_ok=True)
+        except OSError:
+            pass
+        _release_mutex(installer_mutex)
+        _release_mutex(instance_mutex)
+
+    if restart_requested:
+        cmd = [sys.executable] if is_frozen() else [sys.executable, str(Path(__file__).resolve())]
+        subprocess.Popen(cmd, close_fds=True)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

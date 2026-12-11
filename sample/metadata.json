@@ -27,7 +27,7 @@
           "phonetic": "",
           "pos": "adj.",
           "meaning": "模态不变的（跨模态共享的）",
-          "note": "多模态表征学习常用术语，指剥离具体感官通道差异后保持一致的语义特征（示例预缓存词条）。"
+          "note": "多模态表征里的共享语义部分，和 modality-specific 相对。"
         },
         "English": {
           "lemma": "modality-invariant",
@@ -47,7 +47,7 @@
           "phonetic": "/ˈmɪt.ɪ.ɡeɪt/",
           "pos": "v.",
           "meaning": "缓解，减轻（干扰或负面影响）",
-          "note": "英文顶会论文高频动词，常与 interference / bias / degradation 搭配（示例预缓存词条）。"
+          "note": "常搭配 interference / bias / degradation。"
         },
         "English": {
           "lemma": "mitigate",

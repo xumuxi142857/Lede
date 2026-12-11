@@ -31,7 +31,7 @@ import type {
   VocabEntry,
   WordTranslationResult,
 } from '../api/types';
-import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
+import { BIONIC_PREFS_VERSION, DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
 import {
   BionicText,
@@ -56,7 +56,7 @@ interface ReaderPageProps {
   onThemeChange: (next: ThemeId) => void;
   onBack: () => void;
   onOpenVocab: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (focusApiKey?: boolean) => void;
 }
 
 const PRESET_ORDER: readonly BionicPreset[] = ['off', 'light', 'medium', 'heavy'];
@@ -76,7 +76,21 @@ const SWATCH_DOT: Record<HighlightColor, string> = {
 function loadBionicPrefs(): BionicPrefs {
   try {
     const raw = localStorage.getItem('lede.bionicPrefs');
-    if (raw) return { ...DEFAULT_BIONIC_PREFS, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<BionicPrefs>;
+      if ((parsed.version ?? 1) < BIONIC_PREFS_VERSION) {
+        // Migrate v1 faded defaults (0.78 opacity, stopwords bolded) to calmer ergonomic v2 values.
+        const migrated: BionicPrefs = {
+          ...DEFAULT_BIONIC_PREFS,
+          fontFamily: resolveReadingFont(parsed.fontFamily).id,
+          columns: parsed.columns === 'two' ? 'two' : 'single',
+          preset: parsed.preset === 'off' ? 'off' : DEFAULT_BIONIC_PREFS.preset,
+        };
+        localStorage.setItem('lede.bionicPrefs', JSON.stringify(migrated));
+        return migrated;
+      }
+      return { ...DEFAULT_BIONIC_PREFS, ...parsed, fontFamily: resolveReadingFont(parsed.fontFamily).id };
+    }
   } catch {
     // ignore malformed local preference
   }
@@ -133,7 +147,7 @@ export function ReaderPage({
   const [notesOpen, setNotesOpen] = useState(() => localStorage.getItem('lede.notesOpen') === 'true');
   const [notesWidth, setNotesWidth] = useState(() => {
     const n = Number(localStorage.getItem('lede.notesW'));
-    return n >= 260 && n <= 480 ? n : 330;
+    return n >= 260 && n <= 680 ? n : 330;
   });
   const [notesTab, setNotesTab] = useState<'note' | 'highlights'>('note');
 
@@ -705,6 +719,14 @@ export function ReaderPage({
     setExtractedModal({ open: true, text: res.text });
   };
 
+  const handleReparse = async () => {
+    const updated = await api.retryPaper(paperId);
+    setPaper(updated);
+    setContent(null);
+    restoredScrollRef.current = false;
+    showToast(t.reader.reparsingToast);
+  };
+
   const activeTocId = useMemo(() => {
     if (!content || content.toc.length === 0) return '';
     let current = content.toc[0].block_id;
@@ -720,20 +742,39 @@ export function ReaderPage({
     () => (content?.blocks ?? []).filter((b) => b.section !== 'references'),
     [content],
   );
+  const bodyPages = useMemo(() => {
+    const groups: Array<{ pageIdx: number; blocks: typeof bodyBlocks }> = [];
+    for (const blk of bodyBlocks) {
+      if (
+        paper &&
+        blk.type === 'title' &&
+        blk.page_idx === 0 &&
+        blk.text.trim().toLowerCase() === paper.title.trim().toLowerCase()
+      ) {
+        continue;
+      }
+      const last = groups[groups.length - 1];
+      if (!last || last.pageIdx !== blk.page_idx) {
+        groups.push({ pageIdx: blk.page_idx, blocks: [blk] });
+      } else {
+        last.blocks.push(blk);
+      }
+    }
+    return groups;
+  }, [bodyBlocks, paper]);
   const refBlocks = useMemo(
     () => (content?.blocks ?? []).filter((b) => b.section === 'references' && b.type === 'reference'),
     [content],
   );
 
+  const isTwoCol = prefs.columns === 'two';
   const proseStyle = {
     '--reader-font': resolveReadingFont(prefs.fontFamily).cssVar,
-    '--reader-size': `${prefs.fontSize}px`,
-    '--reader-leading': String(prefs.lineHeight),
+    '--reader-size': `${isTwoCol ? Math.max(14, prefs.fontSize - 1) : prefs.fontSize}px`,
+    '--reader-leading': String(isTwoCol ? Math.max(1.56, Number((prefs.lineHeight - 0.08).toFixed(2))) : prefs.lineHeight),
     '--reader-measure': `${prefs.measure}ch`,
-    '--bionic-tail-opacity': String(prefs.tailOpacity),
+    '--bionic-tail-pct': `${Math.round(Math.max(0.7, Math.min(1, prefs.tailOpacity)) * 100)}%`,
   } as CSSProperties;
-
-  let lastRenderedPage = -1;
 
   const savedWordMatch = wordState
     ? vocab.find(
@@ -751,6 +792,7 @@ export function ReaderPage({
         title={paper?.title ?? '…'}
         currentPage={activePageIdx}
         pageCount={content?.page_count ?? paper?.page_count ?? 0}
+        isSample={paper?.is_sample ?? false}
         tocOpen={tocOpen}
         onToggleToc={() =>
           setTocOpen((prev) => {
@@ -774,7 +816,9 @@ export function ReaderPage({
         onThemeChange={onThemeChange}
         onBack={onBack}
         onOpenVocab={onOpenVocab}
+        onOpenSettings={() => onOpenSettings(false)}
         onEditMeta={() => setMetaDrawerOpen(true)}
+        onReparse={() => handleReparse().catch(() => {})}
         onViewExtractedText={() => openExtractedText().catch(() => {})}
       />
 
@@ -853,7 +897,7 @@ export function ReaderPage({
             }
           }}
           onMouseUp={handleProseMouseUp}
-          className="lede-scroll relative min-w-0 flex-1 overflow-y-auto bg-[var(--surface)]"
+          className="lede-reader-stage lede-scroll relative min-w-0 flex-1 overflow-y-auto bg-[var(--surface)]"
         >
           {loading ? (
             <div className="flex h-64 items-center justify-center text-[var(--ink-faint)]">
@@ -870,9 +914,13 @@ export function ReaderPage({
             paper &&
             content && (
               <article
-                className="lede-prose mx-auto px-8 py-12 sm:px-14"
-                style={{ ...proseStyle, maxWidth: `calc(var(--reader-measure) + 7rem)` }}
+                className={`lede-prose mx-auto py-10 sm:py-12 ${pdfOpen || notesOpen ? 'px-6 sm:px-9' : 'px-7 sm:px-14'}`}
+                style={{
+                  ...proseStyle,
+                  maxWidth: isTwoCol ? '1180px' : `calc(var(--reader-measure) + ${pdfOpen || notesOpen ? '4.5rem' : '7rem'})`,
+                }}
                 data-bionic={prefs.preset === 'off' ? 'off' : 'on'}
+                data-columns={prefs.columns}
                 data-peeking={peeking ? 'true' : 'false'}
                 data-selecting={isSelecting ? 'true' : 'false'}
               >
@@ -921,15 +969,10 @@ export function ReaderPage({
                     <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13.5px] text-[var(--ink-secondary)]">
                       {paper.authors.map((author, idx) => (
                         <span key={`${author}-${idx}`} className="inline-flex items-center gap-1">
-                          <span className={idx <= 1 ? 'font-medium text-[var(--ink)]' : ''}>{author}</span>
+                          <span className={idx === 0 ? 'font-medium text-[var(--ink)]' : ''}>{author}</span>
                           {idx === 0 && (
                             <span className="rounded bg-[var(--shell)] px-1 py-0 text-[10px] text-[var(--ink-faint)]">
                               {t.reader.firstAuthorTag}
-                            </span>
-                          )}
-                          {idx === 1 && (
-                            <span className="rounded bg-[var(--shell)] px-1 py-0 text-[10px] text-[var(--ink-faint)]">
-                              {t.reader.secondAuthorTag}
                             </span>
                           )}
                         </span>
@@ -956,16 +999,35 @@ export function ReaderPage({
                   )}
                 </header>
 
-                {/* Sequential body blocks */}
-                <div className="space-y-5">
-                  {bodyBlocks.map((blk) => {
-                    if (blk.type === 'title' && blk.page_idx === 0 && blk.text.trim().toLowerCase() === paper.title.trim().toLowerCase()) {
-                      return null;
-                    }
-                    const showPageBadge = blk.page_idx !== lastRenderedPage;
-                    lastRenderedPage = blk.page_idx;
+                {/* Body blocks grouped by source page so two-column mode reads cleanly spread by spread */}
+                <div className={isTwoCol ? 'space-y-10' : 'space-y-5'}>
+                  {bodyPages.map((group) => (
+                    <section key={group.pageIdx} className="lede-spread">
+                      {isTwoCol && (
+                        <div className="lede-ui-reset mb-4 flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const first = group.blocks[0];
+                              pushPdfSync(group.pageIdx, first?.bbox ?? null);
+                              setPdfOpen(true);
+                            }}
+                            className="shrink-0 text-[11px] font-medium tracking-[0.06em] uppercase tabular-nums text-[var(--ink-faint)] hover:text-[var(--accent)]"
+                          >
+                            Page {group.pageIdx + 1}
+                          </button>
+                          <div className="h-px flex-1 bg-[var(--border)]" />
+                        </div>
+                      )}
+                      <div className="lede-spread-body">
+                        {group.blocks.map((blk, blkIdx) => {
+                          const showPageBadge = !isTwoCol && blkIdx === 0;
+                          const isWideAsset =
+                            blk.type === 'asset' &&
+                            (blk.bbox[2] - blk.bbox[0] >= 620 ||
+                              (blk.width != null && blk.height != null && blk.height > 0 && blk.width / blk.height >= 1.85));
 
-                    const blkHighlights = (highlightsByBlock.get(blk.id) ?? []).map((h) => ({
+                          const blkHighlights = (highlightsByBlock.get(blk.id) ?? []).map((h) => ({
                       id: h.id,
                       start: h.start_offset,
                       end: h.end_offset,
@@ -1009,7 +1071,7 @@ export function ReaderPage({
                         <figure
                           key={blk.id}
                           ref={setEl}
-                          className={`relative my-7 scroll-mt-20 ${flashed ? 'lede-flash' : ''}`}
+                          className={`lede-spread-asset relative my-5 scroll-mt-20 ${isWideAsset ? 'lede-spread-span-all' : ''} ${flashed ? 'lede-flash' : ''}`}
                         >
                           {pageGutter}
                           <div className={isInk ? 'overflow-x-auto py-2' : 'asset-figure-frame overflow-x-auto'}>
@@ -1065,7 +1127,7 @@ export function ReaderPage({
                         <h2
                           key={blk.id}
                           ref={setEl}
-                          className={`relative scroll-mt-20 text-[var(--ink)] ${headingCls} ${flashed ? 'lede-flash' : ''}`}
+                          className={`lede-spread-heading relative scroll-mt-20 text-[var(--ink)] ${headingCls} ${flashed ? 'lede-flash' : ''}`}
                         >
                           {pageGutter}
                           {blk.text}
@@ -1084,7 +1146,7 @@ export function ReaderPage({
                       <div
                         key={blk.id}
                         ref={setEl}
-                        className={`relative scroll-mt-20 ${wrapCls} ${flashed ? 'lede-flash' : ''}`}
+                        className={`lede-spread-item relative scroll-mt-20 ${wrapCls} ${flashed ? 'lede-flash' : ''}`}
                       >
                         {pageGutter}
                         <p className="m-0">
@@ -1166,6 +1228,9 @@ export function ReaderPage({
                       </div>
                     );
                   })}
+                      </div>
+                    </section>
+                  ))}
                 </div>
 
                 {/* Collapsible References section */}
@@ -1268,7 +1333,7 @@ export function ReaderPage({
               side="right"
               width={notesWidth}
               min={260}
-              max={480}
+              max={680}
               onChange={setNotesWidth}
               onCommit={(w) => localStorage.setItem('lede.notesW', String(w))}
             />
@@ -1357,7 +1422,7 @@ export function ReaderPage({
                   type="button"
                   onClick={() => {
                     setWordState(null);
-                    onOpenSettings();
+                    onOpenSettings(true);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)]"
                 >
@@ -1641,7 +1706,7 @@ export function ReaderPage({
                   type="button"
                   onClick={() => {
                     setSentenceState(null);
-                    onOpenSettings();
+                    onOpenSettings(true);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)]"
                 >

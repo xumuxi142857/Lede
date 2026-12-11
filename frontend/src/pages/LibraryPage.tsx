@@ -454,8 +454,7 @@ export function LibraryPage({
                   <tr className="border-b border-[var(--border)] text-[11.5px] font-medium tracking-[0.04em] uppercase text-[var(--ink-faint)]">
                     <th className="w-8 py-2.5 pr-1" />
                     <th className="py-2.5 pr-5">{t.library.colTitle}</th>
-                    <th className="w-36 py-2.5 pr-3">{t.library.colFirstAuthor}</th>
-                    <th className="w-36 py-2.5 pr-3">{t.library.colSecondAuthor}</th>
+                    <th className="w-40 py-2.5 pr-3">{t.library.colFirstAuthor}</th>
                     <th className="w-28 py-2.5 pr-3">{t.library.colVenue}</th>
                     <th className="w-16 py-2.5 pr-3">{t.library.colYear}</th>
                     <th className="w-24 py-2.5 pr-2">{t.library.colStatus}</th>
@@ -524,9 +523,6 @@ export function LibraryPage({
                       </td>
                       <td className="py-3.5 pr-3 align-top text-[13px] text-[var(--ink-secondary)]">
                         {paper.first_author || <span className="text-[var(--ink-faint)]">—</span>}
-                      </td>
-                      <td className="py-3.5 pr-3 align-top text-[13px] text-[var(--ink-muted)]">
-                        {paper.second_author || <span className="text-[var(--ink-faint)]">—</span>}
                       </td>
                       <td className="py-3.5 pr-3 align-top">
                         {paper.venue_short ? (

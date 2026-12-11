@@ -6,6 +6,8 @@ import {
   Download,
   ExternalLink,
   FolderArchive,
+  FolderCog,
+  FolderOpen,
   Globe,
   Loader2,
   Sparkles,
@@ -53,6 +55,11 @@ export function SettingsModal({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [editingDir, setEditingDir] = useState(false);
+  const [nextDataDir, setNextDataDir] = useState('');
+  const [copyExistingDir, setCopyExistingDir] = useState(true);
+  const [pickingDir, setPickingDir] = useState(false);
+  const [applyingDir, setApplyingDir] = useState(false);
 
   const hydrateProvider = (prov: ProviderPublic) => {
     setSelectedPid(prov.id);
@@ -73,10 +80,12 @@ export function SettingsModal({
     setSavedNotice('');
     setTestResult(null);
     setBackupMsg(null);
+    setEditingDir(false);
     api
       .getSettings()
       .then((s) => {
         setSettings(s);
+        setNextDataDir(s.pending_data_dir || s.data_dir);
         setTargetLang(s.llm.target_language);
         setCustomModelPath(s.parser.custom_model_path);
         setModelStatus(s.model_status);
@@ -195,6 +204,48 @@ export function SettingsModal({
       window.setTimeout(() => onClose(), 900);
     } catch (err) {
       setBackupMsg({ ok: false, text: err instanceof Error ? err.message : 'Restore failed' });
+    }
+  };
+
+  const handleOpenDataDir = async () => {
+    setBackupMsg(null);
+    try {
+      await api.openDataDir();
+    } catch (err) {
+      setBackupMsg({ ok: false, text: err instanceof Error ? err.message : 'Failed to open folder' });
+    }
+  };
+
+  const handlePickDataDir = async () => {
+    setPickingDir(true);
+    setBackupMsg(null);
+    try {
+      const res = await api.pickDataDir();
+      if (!res.cancelled && res.path) {
+        setNextDataDir(res.path);
+      }
+    } catch (err) {
+      setBackupMsg({ ok: false, text: err instanceof Error ? err.message : 'Failed to pick folder' });
+    } finally {
+      setPickingDir(false);
+    }
+  };
+
+  const handleApplyDataDir = async () => {
+    const trimmed = nextDataDir.trim();
+    if (!trimmed) return;
+    setApplyingDir(true);
+    setBackupMsg(null);
+    try {
+      const updated = await api.changeDataDir({ path: trimmed, copy_existing: copyExistingDir });
+      setSettings(updated);
+      setNextDataDir(updated.pending_data_dir || updated.data_dir);
+      setEditingDir(false);
+      flashSaved();
+    } catch (err) {
+      setBackupMsg({ ok: false, text: err instanceof Error ? err.message : 'Failed to update folder' });
+    } finally {
+      setApplyingDir(false);
     }
   };
 
@@ -574,9 +625,10 @@ export function SettingsModal({
               <div className="flex gap-2">
                 {(
                   [
-                    ['editorial', t.reader.themeEditorial, '#FAF9F5', '#1C1B19'],
-                    ['sepia', t.reader.themeSepia, '#F4EEE1', '#241F19'],
-                    ['graphite', t.reader.themeGraphite, '#262421', '#E7E2D8'],
+                    ['editorial', t.reader.themeEditorial, '#F8F7F2', '#222320'],
+                    ['sepia', t.reader.themeSepia, '#F4EFE4', '#2A241D'],
+                    ['mist', t.reader.themeMist, '#EEF2EC', '#1F2520'],
+                    ['graphite', t.reader.themeGraphite, '#242522', '#D5D1C8'],
                   ] as const
                 ).map(([id, label, bg, fg]) => (
                   <button
@@ -605,9 +657,96 @@ export function SettingsModal({
             <h3>{t.settings.sectionBackup}</h3>
           </div>
           {settings?.data_dir && (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-[12px] text-[var(--ink-secondary)]">
-              <span className="mr-2 text-[var(--ink-muted)]">{t.settings.dataDir}:</span>
-              <code style={{ fontFamily: 'var(--font-mono)' }}>{settings.data_dir}</code>
+            <div className="space-y-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2.5 text-[12px] text-[var(--ink-secondary)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 break-all">
+                  <span className="mr-2 text-[var(--ink-muted)]">{t.settings.dataDir}:</span>
+                  <code style={{ fontFamily: 'var(--font-mono)' }}>{settings.data_dir}</code>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleOpenDataDir}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink)] hover:bg-[var(--shell-hover)]"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    {t.settings.openDataDir}
+                  </button>
+                  {settings.can_change_data_dir && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNextDataDir(settings.pending_data_dir || settings.data_dir);
+                        setEditingDir((v) => !v);
+                        setBackupMsg(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink)] hover:bg-[var(--shell-hover)]"
+                    >
+                      <FolderCog className="h-3 w-3" />
+                      {t.settings.changeDataDir}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {settings.pending_data_dir && !editingDir && (
+                <p className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--accent)]">
+                  {t.settings.dataDirPending}:{' '}
+                  <code className="break-all" style={{ fontFamily: 'var(--font-mono)' }}>
+                    {settings.pending_data_dir}
+                  </code>
+                </p>
+              )}
+              {editingDir && settings.can_change_data_dir && (
+                <div className="space-y-2 border-t border-[var(--border)] pt-2.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={nextDataDir}
+                      onChange={(e) => setNextDataDir(e.target.value)}
+                      placeholder={t.settings.dataDirPathPlaceholder}
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
+                      style={{ fontFamily: 'var(--font-mono)' }}
+                    />
+                    {settings.can_pick_data_dir && (
+                      <button
+                        type="button"
+                        disabled={pickingDir}
+                        onClick={handlePickDataDir}
+                        className="shrink-0 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--shell-hover)]"
+                      >
+                        {t.settings.browseDir}
+                      </button>
+                    )}
+                  </div>
+                  <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={copyExistingDir}
+                      onChange={(e) => setCopyExistingDir(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[var(--accent)]"
+                    />
+                    <span>{t.settings.copyExistingData}</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={applyingDir || !nextDataDir.trim()}
+                      onClick={handleApplyDataDir}
+                      className="rounded-md bg-[var(--accent)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                    >
+                      {applyingDir ? t.settings.applyingDataDir : t.settings.applyDataDir}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={applyingDir}
+                      onClick={() => setEditingDir(false)}
+                      className="rounded-md px-2.5 py-1 text-[11.5px] text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+                    >
+                      {t.settings.cancel}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           <p className="text-[12.5px] leading-relaxed text-[var(--ink-muted)]">{t.settings.backupDesc}</p>

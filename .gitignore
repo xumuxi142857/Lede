@@ -23,3 +23,9 @@ frontend/dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Windows packaging outputs
+build/
+dist/
+release/
+packaging/windows/lede.ico
