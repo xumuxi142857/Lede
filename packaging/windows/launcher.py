@@ -214,35 +214,6 @@ def _activate_running_instance(state_dir: Path) -> bool:
     return True
 
 
-def _apply_win32_window_icon(hwnd: int, icon_path: Path) -> None:
-    if sys.platform != "win32" or not hwnd or not icon_path.is_file():
-        return
-    try:
-        user32 = ctypes.windll.user32
-        IMAGE_ICON = 1
-        LR_LOADFROMFILE = 0x0010
-        WM_SETICON = 0x0080
-        user32.LoadImageW.argtypes = [
-            wintypes.HINSTANCE,
-            wintypes.LPCWSTR,
-            wintypes.UINT,
-            ctypes.c_int,
-            ctypes.c_int,
-            wintypes.UINT,
-        ]
-        user32.LoadImageW.restype = wintypes.HANDLE
-        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-        user32.SendMessageW.restype = ctypes.c_ssize_t
-        small_icon = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
-        big_icon = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
-        if small_icon:
-            user32.SendMessageW(hwnd, WM_SETICON, 0, small_icon)
-        if big_icon:
-            user32.SendMessageW(hwnd, WM_SETICON, 1, big_icon)
-    except Exception:
-        LOGGER.debug("Could not override native window icon", exc_info=True)
-
-
 def _filename_from_disposition(header: str, fallback: str) -> str:
     if header:
         m_utf8 = re.search(r"filename\*\s*=\s*UTF-8''([^;]+)", header, flags=re.IGNORECASE)
@@ -261,51 +232,52 @@ def _filename_from_disposition(header: str, fallback: str) -> str:
     return cleaned_fb or "lede-export"
 
 
-class DesktopBridge:
-    """Minimal safe JS API exposed to the embedded pywebview page."""
+def _make_desktop_bridge(port: int, get_window: Callable[[], object], webview_mod):
+    """Create a minimal JS bridge with zero object attributes for pywebview to crawl."""
 
-    def __init__(self, port: int, webview_mod) -> None:
-        self._port = port
-        self._webview = webview_mod
-        self.window = None
+    class DesktopBridge:
+        __slots__ = ()
 
-    def open_external(self, url: str) -> dict:
-        value = str(url or "").strip()
-        if not (value.startswith("https://") or value.startswith("http://")):
-            return {"ok": False, "error": "Unsupported URL scheme"}
-        webbrowser.open(value)
-        return {"ok": True}
+        def open_external(self, url: str) -> dict:
+            value = str(url or "").strip()
+            if not (value.startswith("https://") or value.startswith("http://")):
+                return {"ok": False, "error": "Unsupported URL scheme"}
+            webbrowser.open(value)
+            return {"ok": True}
 
-    def save_download(self, url: str, suggested_name: str = "") -> dict:
-        value = str(url or "").strip()
-        prefix = f"http://{HOST}:{self._port}/api/"
-        if not value.startswith(prefix):
-            return {"ok": False, "error": "Downloads are restricted to local Lede API endpoints."}
-        if self.window is None:
-            return {"ok": False, "error": "Window is not ready."}
-        try:
-            with urllib.request.urlopen(value, timeout=120) as resp:
-                disposition = resp.headers.get("Content-Disposition", "")
-                default_name = _filename_from_disposition(disposition, suggested_name)
-                data = resp.read()
-        except Exception as exc:
-            LOGGER.warning("Download fetch failed for %s: %s", value, exc)
-            return {"ok": False, "error": str(exc)}
+        def save_download(self, url: str, suggested_name: str = "") -> dict:
+            value = str(url or "").strip()
+            prefix = f"http://{HOST}:{port}/api/"
+            if not value.startswith(prefix):
+                return {"ok": False, "error": "Downloads are restricted to local Lede API endpoints."}
+            win = get_window()
+            if win is None:
+                return {"ok": False, "error": "Window is not ready."}
+            try:
+                with urllib.request.urlopen(value, timeout=120) as resp:
+                    disposition = resp.headers.get("Content-Disposition", "")
+                    default_name = _filename_from_disposition(disposition, suggested_name)
+                    data = resp.read()
+            except Exception as exc:
+                LOGGER.warning("Download fetch failed for %s: %s", value, exc)
+                return {"ok": False, "error": str(exc)}
 
-        dialog_enum = getattr(self._webview, "FileDialog", None)
-        save_mode = dialog_enum.SAVE if dialog_enum is not None else getattr(self._webview, "SAVE_DIALOG")
-        chosen = self.window.create_file_dialog(save_mode, save_filename=default_name)
-        if not chosen:
-            return {"ok": False, "cancelled": True}
-        dest = chosen[0] if isinstance(chosen, (list, tuple)) else str(chosen)
-        if not dest:
-            return {"ok": False, "cancelled": True}
-        try:
-            Path(dest).write_bytes(data)
-        except OSError as exc:
-            LOGGER.warning("Saving download to %s failed: %s", dest, exc)
-            return {"ok": False, "error": str(exc)}
-        return {"ok": True, "path": dest}
+            dialog_enum = getattr(webview_mod, "FileDialog", None)
+            save_mode = dialog_enum.SAVE if dialog_enum is not None else getattr(webview_mod, "SAVE_DIALOG")
+            chosen = win.create_file_dialog(save_mode, save_filename=default_name)
+            if not chosen:
+                return {"ok": False, "cancelled": True}
+            dest = chosen[0] if isinstance(chosen, (list, tuple)) else str(chosen)
+            if not dest:
+                return {"ok": False, "cancelled": True}
+            try:
+                Path(dest).write_bytes(data)
+            except OSError as exc:
+                LOGGER.warning("Saving download to %s failed: %s", dest, exc)
+                return {"ok": False, "error": str(exc)}
+            return {"ok": True, "path": dest}
+
+    return DesktopBridge()
 
 
 def _close_tray_window(hwnd: int) -> None:
@@ -608,7 +580,8 @@ def _run_desktop_window(
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
 
-    bridge = DesktopBridge(port=port, webview_mod=webview)
+    window_holder: list[object | None] = [None]
+    bridge = _make_desktop_bridge(port=port, get_window=lambda: window_holder[0], webview_mod=webview)
     allow_close = threading.Event()
     restart_requested = [False]
     tray_hwnd_holder = [0]
@@ -620,30 +593,20 @@ def _run_desktop_window(
         width=1360,
         height=860,
         min_size=(960, 620),
+        background_color="#F8F7F2",
         text_select=True,
     )
-    bridge.window = window
+    window_holder[0] = window
 
     def _show_window() -> None:
         try:
-            window.show()
             try:
                 window.restore()
             except Exception:
                 pass
-            window.on_top = True
-            window.on_top = False
+            window.show()
         except Exception:
             LOGGER.debug("Failed to raise desktop window", exc_info=True)
-
-    def _on_shown() -> None:
-        native = getattr(window, "native", None)
-        if native is not None:
-            try:
-                hwnd = int(native.Handle.ToInt64())
-                _apply_win32_window_icon(hwnd, icon_path)
-            except Exception:
-                pass
 
     def _on_closing() -> bool:
         if allow_close.is_set():
@@ -661,7 +624,6 @@ def _run_desktop_window(
         except Exception:
             pass
 
-    window.events.shown += _on_shown
     window.events.closing += _on_closing
 
     tray_thread = None
@@ -694,6 +656,8 @@ def _run_desktop_window(
         "private_mode": False,
         "storage_path": str(storage_dir),
     }
+    if icon_path.is_file():
+        start_kwargs["icon"] = str(icon_path)
     if sys.platform == "win32":
         start_kwargs["gui"] = "edgechromium"
 
@@ -721,6 +685,10 @@ def _run_smoke_test(
         import webview
 
         webview_version = str(getattr(webview, "__version__", "installed"))
+        # Guard against exposing Window or native CLR objects on js_api (freezes pywebview parse_api_js).
+        sample_bridge = _make_desktop_bridge(8421, lambda: object(), webview)
+        public_attrs = sorted(name for name in dir(sample_bridge) if not name.startswith("_"))
+        assert public_attrs == ["open_external", "save_download"], f"Unexpected bridge attrs: {public_attrs}"
     except ImportError:
         if not allow_no_webview:
             raise
