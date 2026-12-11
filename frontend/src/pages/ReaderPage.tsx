@@ -52,6 +52,8 @@ import { captureSelectionAnchor, clampFloatingPosition, type SelectionAnchor } f
 interface ReaderPageProps {
   paperId: string;
   initialBlockId?: string | null;
+  initialPanel?: 'note' | 'highlights' | null;
+  initialPdfOpen?: boolean;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
   onBack: () => void;
@@ -100,6 +102,8 @@ function loadBionicPrefs(): BionicPrefs {
 export function ReaderPage({
   paperId,
   initialBlockId,
+  initialPanel = null,
+  initialPdfOpen = false,
   theme,
   onThemeChange,
   onBack,
@@ -139,17 +143,32 @@ export function ReaderPage({
     const n = Number(localStorage.getItem('lede.tocW'));
     return n >= 180 && n <= 320 ? n : 228;
   });
-  const [pdfOpen, setPdfOpen] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(() => Boolean(initialPdfOpen));
   const [pdfWidth, setPdfWidth] = useState(() => {
     const n = Number(localStorage.getItem('lede.pdfW'));
     return n >= 320 && n <= 680 ? n : 460;
   });
-  const [notesOpen, setNotesOpen] = useState(() => localStorage.getItem('lede.notesOpen') === 'true');
+  const [notesOpen, setNotesOpen] = useState(() =>
+    initialPanel ? true : localStorage.getItem('lede.notesOpen') === 'true',
+  );
   const [notesWidth, setNotesWidth] = useState(() => {
     const n = Number(localStorage.getItem('lede.notesW'));
     return n >= 260 && n <= 680 ? n : 330;
   });
-  const [notesTab, setNotesTab] = useState<'note' | 'highlights'>('note');
+  const [notesTab, setNotesTab] = useState<'note' | 'highlights'>(() => initialPanel ?? 'note');
+
+  useEffect(() => {
+    if (initialPanel) {
+      setNotesOpen(true);
+      setNotesTab(initialPanel);
+    }
+  }, [paperId, initialPanel]);
+
+  useEffect(() => {
+    if (initialPdfOpen) {
+      setPdfOpen(true);
+    }
+  }, [paperId, initialPdfOpen]);
 
   const [activeBlockId, setActiveBlockId] = useState('');
   const [activePageIdx, setActivePageIdx] = useState(0);

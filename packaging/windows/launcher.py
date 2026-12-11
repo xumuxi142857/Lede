@@ -1,4 +1,4 @@
-"""Windows desktop entrypoint for Lede (system tray + default browser)."""
+"""Windows desktop entrypoint for Lede (standalone pywebview window + system tray)."""
 from __future__ import annotations
 
 import argparse
@@ -9,14 +9,17 @@ import logging
 from logging.handlers import RotatingFileHandler
 import multiprocessing
 import os
+import re
 import socket
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
@@ -44,6 +47,8 @@ from lede.win_shell import open_directory  # noqa: E402
 LOGGER = logging.getLogger("lede.launcher")
 HOST = "127.0.0.1"
 ERROR_ALREADY_EXISTS = 183
+SHOW_WINDOW_MSG_NAME = "LedeShowMainWindow_v1"
+WM_CLOSE = 0x0010
 
 
 def _ensure_stdio() -> None:
@@ -135,7 +140,6 @@ def _wait_for_server(url: str, server_thread: threading.Thread, timeout: float =
 
 
 def _acquire_mutex(name: str) -> tuple[int, bool]:
-    """Return (handle, already_exists)."""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
     kernel32.CreateMutexW.restype = wintypes.HANDLE
@@ -156,43 +160,175 @@ def _runtime_file(state_dir: Path) -> Path:
     return state_dir / "runtime.json"
 
 
-def _write_runtime(state_dir: Path, url: str, port: int, data_dir: Path) -> None:
+def _write_runtime(
+    state_dir: Path,
+    url: str,
+    port: int,
+    data_dir: Path,
+    *,
+    tray_hwnd: int = 0,
+    mode: str = "desktop",
+) -> None:
     payload = {
         "url": url,
         "port": port,
         "pid": os.getpid(),
         "data_dir": str(data_dir),
+        "tray_hwnd": tray_hwnd,
+        "mode": mode,
     }
     _runtime_file(state_dir).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def _read_running_url(state_dir: Path) -> str | None:
+def _activate_running_instance(state_dir: Path) -> bool:
     path = _runtime_file(state_dir)
     if not path.is_file():
-        return None
+        return False
     try:
         info = json.loads(path.read_text(encoding="utf-8"))
         url = str(info.get("url") or "").rstrip("/")
+        tray_hwnd = int(info.get("tray_hwnd") or 0)
+        mode = str(info.get("mode") or "browser")
     except (OSError, ValueError):
-        return None
+        return False
     if not url.startswith("http://127.0.0.1:"):
-        return None
+        return False
     health = _http_get_json(f"{url}/api/health", timeout=1.5)
-    if health and health.get("ok") is True:
-        return url
-    return None
+    if not health or health.get("ok") is not True:
+        return False
+
+    if sys.platform == "win32" and mode == "desktop" and tray_hwnd:
+        user32 = ctypes.windll.user32
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.IsWindow.restype = wintypes.BOOL
+        user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+        user32.RegisterWindowMessageW.restype = wintypes.UINT
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.PostMessageW.restype = wintypes.BOOL
+        if user32.IsWindow(tray_hwnd):
+            show_msg = user32.RegisterWindowMessageW(SHOW_WINDOW_MSG_NAME)
+            user32.PostMessageW(tray_hwnd, show_msg, 0, 0)
+            return True
+
+    webbrowser.open(url)
+    return True
+
+
+def _apply_win32_window_icon(hwnd: int, icon_path: Path) -> None:
+    if sys.platform != "win32" or not hwnd or not icon_path.is_file():
+        return
+    try:
+        user32 = ctypes.windll.user32
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+        WM_SETICON = 0x0080
+        user32.LoadImageW.argtypes = [
+            wintypes.HINSTANCE,
+            wintypes.LPCWSTR,
+            wintypes.UINT,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        user32.LoadImageW.restype = wintypes.HANDLE
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        small_icon = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        big_icon = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+        if small_icon:
+            user32.SendMessageW(hwnd, WM_SETICON, 0, small_icon)
+        if big_icon:
+            user32.SendMessageW(hwnd, WM_SETICON, 1, big_icon)
+    except Exception:
+        LOGGER.debug("Could not override native window icon", exc_info=True)
+
+
+def _filename_from_disposition(header: str, fallback: str) -> str:
+    if header:
+        m_utf8 = re.search(r"filename\*\s*=\s*UTF-8''([^;]+)", header, flags=re.IGNORECASE)
+        if m_utf8:
+            decoded = urllib.parse.unquote(m_utf8.group(1).strip().strip('"'))
+            cleaned = os.path.basename(decoded).strip()
+            if cleaned:
+                return cleaned
+        m_ascii = re.search(r'filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;]+)', header, flags=re.IGNORECASE)
+        if m_ascii:
+            raw = (m_ascii.group(1) or m_ascii.group(2) or "").strip()
+            cleaned = os.path.basename(raw).strip()
+            if cleaned:
+                return cleaned
+    cleaned_fb = os.path.basename((fallback or "").strip())
+    return cleaned_fb or "lede-export"
+
+
+class DesktopBridge:
+    """Minimal safe JS API exposed to the embedded pywebview page."""
+
+    def __init__(self, port: int, webview_mod) -> None:
+        self._port = port
+        self._webview = webview_mod
+        self.window = None
+
+    def open_external(self, url: str) -> dict:
+        value = str(url or "").strip()
+        if not (value.startswith("https://") or value.startswith("http://")):
+            return {"ok": False, "error": "Unsupported URL scheme"}
+        webbrowser.open(value)
+        return {"ok": True}
+
+    def save_download(self, url: str, suggested_name: str = "") -> dict:
+        value = str(url or "").strip()
+        prefix = f"http://{HOST}:{self._port}/api/"
+        if not value.startswith(prefix):
+            return {"ok": False, "error": "Downloads are restricted to local Lede API endpoints."}
+        if self.window is None:
+            return {"ok": False, "error": "Window is not ready."}
+        try:
+            with urllib.request.urlopen(value, timeout=120) as resp:
+                disposition = resp.headers.get("Content-Disposition", "")
+                default_name = _filename_from_disposition(disposition, suggested_name)
+                data = resp.read()
+        except Exception as exc:
+            LOGGER.warning("Download fetch failed for %s: %s", value, exc)
+            return {"ok": False, "error": str(exc)}
+
+        dialog_enum = getattr(self._webview, "FileDialog", None)
+        save_mode = dialog_enum.SAVE if dialog_enum is not None else getattr(self._webview, "SAVE_DIALOG")
+        chosen = self.window.create_file_dialog(save_mode, save_filename=default_name)
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        dest = chosen[0] if isinstance(chosen, (list, tuple)) else str(chosen)
+        if not dest:
+            return {"ok": False, "cancelled": True}
+        try:
+            Path(dest).write_bytes(data)
+        except OSError as exc:
+            LOGGER.warning("Saving download to %s failed: %s", dest, exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "path": dest}
+
+
+def _close_tray_window(hwnd: int) -> None:
+    if sys.platform == "win32" and hwnd:
+        user32 = ctypes.windll.user32
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.PostMessageW.restype = wintypes.BOOL
+        user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
 
 
 def _run_tray_loop(
     url: str,
     data_dir: Path,
     icon_path: Path,
-    on_open: callable,
-    on_open_data: callable,
-) -> bool:
-    """Run native Win32 notification-area icon loop. Returns True when restart requested."""
+    desktop_mode: bool,
+    on_primary: Callable[[], None],
+    on_open_browser: Callable[[], None],
+    on_open_data: Callable[[], None],
+    on_request_exit: Callable[[bool], None],
+    on_ready: Callable[[int], None] | None = None,
+) -> None:
+    """Run native Win32 notification-area icon loop on the calling thread."""
     WM_DESTROY = 0x0002
-    WM_CLOSE = 0x0010
     WM_ENDSESSION = 0x0016
     WM_COMMAND = 0x0111
     WM_NULL = 0x0000
@@ -220,10 +356,11 @@ def _run_tray_loop(
     TPM_BOTTOMALIGN = 0x0020
     TPM_RIGHTBUTTON = 0x0002
 
-    ID_OPEN = 1001
-    ID_DATA = 1002
-    ID_RESTART = 1003
-    ID_EXIT = 1004
+    ID_PRIMARY = 1001
+    ID_BROWSER = 1002
+    ID_DATA = 1003
+    ID_RESTART = 1004
+    ID_EXIT = 1005
 
     WNDPROC = ctypes.WINFUNCTYPE(
         ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
@@ -352,7 +489,7 @@ def _run_tray_loop(
     hicon = custom_icon or user32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
 
     wm_taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
-    restart_flag = [False]
+    wm_show_window = user32.RegisterWindowMessageW(SHOW_WINDOW_MSG_NAME)
     nid = NOTIFYICONDATAW()
 
     def _add_tray_icon(hwnd: int) -> None:
@@ -362,7 +499,7 @@ def _run_tray_loop(
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
         nid.uCallbackMessage = WM_TRAY
         nid.hIcon = hicon
-        nid.szTip = f"Lede ({url.replace('http://', '')})"[:127]
+        nid.szTip = "Lede" if desktop_mode else f"Lede ({url.replace('http://', '')})"[:127]
         shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
 
     def _show_menu(hwnd: int) -> None:
@@ -371,12 +508,15 @@ def _run_tray_loop(
         if not menu:
             return
         try:
-            user32.AppendMenuW(menu, MF_STRING, ID_OPEN, "打开 Lede" if zh else "Open Lede")
+            primary_label = ("显示 Lede" if zh else "Show Lede") if desktop_mode else ("打开 Lede" if zh else "Open Lede")
+            user32.AppendMenuW(menu, MF_STRING, ID_PRIMARY, primary_label)
+            if desktop_mode:
+                user32.AppendMenuW(menu, MF_STRING, ID_BROWSER, "在浏览器中打开" if zh else "Open in browser")
             user32.AppendMenuW(menu, MF_STRING, ID_DATA, "打开数据目录" if zh else "Open data folder")
             user32.AppendMenuW(menu, MF_STRING, ID_RESTART, "重启 Lede" if zh else "Restart Lede")
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
             user32.AppendMenuW(menu, MF_STRING, ID_EXIT, "退出" if zh else "Quit")
-            user32.SetMenuDefaultItem(menu, ID_OPEN, 0)
+            user32.SetMenuDefaultItem(menu, ID_PRIMARY, 0)
             pt = wintypes.POINT()
             user32.GetCursorPos(ctypes.byref(pt))
             user32.SetForegroundWindow(hwnd)
@@ -392,26 +532,34 @@ def _run_tray_loop(
         if msg == wm_taskbar_created and wm_taskbar_created != 0:
             _add_tray_icon(hwnd)
             return 0
+        if msg == wm_show_window and wm_show_window != 0:
+            threading.Thread(target=on_primary, daemon=True).start()
+            return 0
         if msg == WM_TRAY:
             event = lparam & 0xFFFF
             if event in (WM_LBUTTONUP, WM_LBUTTONDBLCLK):
-                on_open()
+                threading.Thread(target=on_primary, daemon=True).start()
             elif event in (WM_RBUTTONUP, WM_CONTEXTMENU):
                 _show_menu(hwnd)
             return 0
         if msg == WM_COMMAND:
             cmd = wparam & 0xFFFF
-            if cmd == ID_OPEN:
-                on_open()
+            if cmd == ID_PRIMARY:
+                threading.Thread(target=on_primary, daemon=True).start()
+            elif cmd == ID_BROWSER:
+                on_open_browser()
             elif cmd == ID_DATA:
                 on_open_data()
             elif cmd == ID_RESTART:
-                restart_flag[0] = True
+                on_request_exit(True)
                 user32.DestroyWindow(hwnd)
             elif cmd == ID_EXIT:
+                on_request_exit(False)
                 user32.DestroyWindow(hwnd)
             return 0
         if msg in (WM_CLOSE, WM_ENDSESSION):
+            if msg == WM_ENDSESSION:
+                on_request_exit(False)
             user32.DestroyWindow(hwnd)
             return 0
         if msg == WM_DESTROY:
@@ -434,6 +582,8 @@ def _run_tray_loop(
     )
     try:
         _add_tray_icon(hwnd)
+        if on_ready is not None:
+            on_ready(int(hwnd or 0))
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
@@ -444,12 +594,136 @@ def _run_tray_loop(
         if custom_icon:
             user32.DestroyIcon(custom_icon)
 
-    return restart_flag[0]
+
+def _run_desktop_window(
+    url: str,
+    port: int,
+    state_dir: Path,
+    data_dir: Path,
+    icon_path: Path,
+) -> bool:
+    import webview
+
+    if isinstance(getattr(webview, "settings", None), dict):
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+
+    bridge = DesktopBridge(port=port, webview_mod=webview)
+    allow_close = threading.Event()
+    restart_requested = [False]
+    tray_hwnd_holder = [0]
+
+    window = webview.create_window(
+        "Lede",
+        url,
+        js_api=bridge,
+        width=1360,
+        height=860,
+        min_size=(960, 620),
+        text_select=True,
+    )
+    bridge.window = window
+
+    def _show_window() -> None:
+        try:
+            window.show()
+            try:
+                window.restore()
+            except Exception:
+                pass
+            window.on_top = True
+            window.on_top = False
+        except Exception:
+            LOGGER.debug("Failed to raise desktop window", exc_info=True)
+
+    def _on_shown() -> None:
+        native = getattr(window, "native", None)
+        if native is not None:
+            try:
+                hwnd = int(native.Handle.ToInt64())
+                _apply_win32_window_icon(hwnd, icon_path)
+            except Exception:
+                pass
+
+    def _on_closing() -> bool:
+        if allow_close.is_set():
+            return True
+        # Defer hide slightly past WinForms FormClosing cancellation so taskbar icon hides cleanly.
+        threading.Timer(0.02, lambda: window.hide()).start()
+        return False
+
+    def _request_exit(restart: bool) -> None:
+        if restart:
+            restart_requested[0] = True
+        allow_close.set()
+        try:
+            window.destroy()
+        except Exception:
+            pass
+
+    window.events.shown += _on_shown
+    window.events.closing += _on_closing
+
+    tray_thread = None
+    if sys.platform == "win32":
+        def _on_tray_ready(hwnd: int) -> None:
+            tray_hwnd_holder[0] = hwnd
+            _write_runtime(state_dir, url, port, data_dir, tray_hwnd=hwnd, mode="desktop")
+
+        tray_thread = threading.Thread(
+            target=_run_tray_loop,
+            kwargs={
+                "url": url,
+                "data_dir": data_dir,
+                "icon_path": icon_path,
+                "desktop_mode": True,
+                "on_primary": _show_window,
+                "on_open_browser": lambda: webbrowser.open(url),
+                "on_open_data": lambda: open_directory(data_dir),
+                "on_request_exit": _request_exit,
+                "on_ready": _on_tray_ready,
+            },
+            name="lede-tray",
+            daemon=True,
+        )
+        tray_thread.start()
+
+    storage_dir = state_dir / "webview"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    start_kwargs: dict = {
+        "private_mode": False,
+        "storage_path": str(storage_dir),
+    }
+    if sys.platform == "win32":
+        start_kwargs["gui"] = "edgechromium"
+
+    try:
+        webview.start(**start_kwargs)
+    finally:
+        if tray_hwnd_holder[0]:
+            _close_tray_window(tray_hwnd_holder[0])
+        if tray_thread is not None:
+            tray_thread.join(timeout=3.0)
+
+    return restart_requested[0]
 
 
-def _run_smoke_test(allow_missing_model: bool, report_path: Path | None = None) -> int:
+def _run_smoke_test(
+    allow_missing_model: bool,
+    allow_no_webview: bool,
+    report_path: Path | None = None,
+) -> int:
     import onnxruntime  # noqa: F401
     import pypdfium2  # noqa: F401
+
+    webview_version = ""
+    try:
+        import webview
+
+        webview_version = str(getattr(webview, "__version__", "installed"))
+    except ImportError:
+        if not allow_no_webview:
+            raise
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind((HOST, 0))
@@ -469,17 +743,20 @@ def _run_smoke_test(allow_missing_model: bool, report_path: Path | None = None) 
             raise RuntimeError("Server failed to start during smoke test.")
         health = _http_get_json(f"{url}/api/health", timeout=3.0)
         assert health and health.get("ok") is True, f"Unexpected health response: {health}"
+        settings_res = _http_get_json(f"{url}/api/settings", timeout=3.0)
+        assert settings_res and settings_res.get("app_version"), "Missing app_version in settings"
         model_status = _http_get_json(f"{url}/api/model/status", timeout=5.0)
         assert model_status, "Missing model status response"
         if not allow_missing_model and model_status.get("state") != "ready":
             raise RuntimeError(f"Bundled model is not ready: {model_status}")
         with urllib.request.urlopen(f"{url}/", timeout=3.0) as resp:
             body = resp.read().decode("utf-8", errors="replace")
-            assert resp.status == 200 and "<div id=\"root\">" in body, "Frontend index.html missing"
+            assert resp.status == 200 and '<div id="root">' in body, "Frontend index.html missing"
         report = json.dumps(
             {
                 "ok": True,
                 "version": health.get("version"),
+                "webview": webview_version or "skipped",
                 "model_state": model_status.get("state"),
                 "model_path": model_status.get("path"),
                 "data_dir": str(cfg.data_dir),
@@ -500,12 +777,18 @@ def _run_smoke_test(allow_missing_model: bool, report_path: Path | None = None) 
 def main() -> int:
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser(description="Lede local desktop launcher.")
-    parser.add_argument("--no-browser", action="store_true", help="Do not auto-open the browser.")
+    parser.add_argument("--browser", action="store_true", help="Run in browser mode instead of desktop window.")
+    parser.add_argument("--no-browser", action="store_true", help="Do not auto-open browser in --browser mode.")
     parser.add_argument("--smoke-test", action="store_true", help="Verify startup and exit.")
     parser.add_argument(
         "--allow-missing-model",
         action="store_true",
         help="Allow missing layout model during --smoke-test.",
+    )
+    parser.add_argument(
+        "--allow-no-webview",
+        action="store_true",
+        help="Allow missing pywebview during source-mode --smoke-test.",
     )
     parser.add_argument(
         "--smoke-report",
@@ -519,6 +802,7 @@ def main() -> int:
         try:
             return _run_smoke_test(
                 allow_missing_model=args.allow_missing_model,
+                allow_no_webview=args.allow_no_webview,
                 report_path=args.smoke_report,
             )
         except Exception as exc:
@@ -540,18 +824,12 @@ def main() -> int:
     if sys.platform == "win32":
         instance_mutex, exists = _acquire_mutex(f"Local\\LedePaperReader_{state_hash}")
         if exists:
-            existing_url = _read_running_url(state_dir)
-            if existing_url:
-                LOGGER.info("Focusing existing instance at %s", existing_url)
-                webbrowser.open(existing_url)
+            if _activate_running_instance(state_dir):
                 _release_mutex(instance_mutex)
                 return 0
-            # Wait briefly in case the existing instance is still initializing.
             for _ in range(15):
                 time.sleep(0.2)
-                existing_url = _read_running_url(state_dir)
-                if existing_url:
-                    webbrowser.open(existing_url)
+                if _activate_running_instance(state_dir):
                     _release_mutex(instance_mutex)
                     return 0
         if not is_portable():
@@ -579,21 +857,46 @@ def main() -> int:
         if not _wait_for_server(url, thread, timeout=30.0):
             raise RuntimeError(f"Server failed to become ready within 30s. Log: {log_path}")
 
-        _write_runtime(state_dir, url, port, cfg.data_dir)
-        if not args.no_browser:
-            webbrowser.open(url)
-
         icon_path = get_bundle_root() / "assets" / "lede.ico"
-        if sys.platform == "win32":
-            restart_requested = _run_tray_loop(
-                url=url,
-                data_dir=cfg.data_dir,
-                icon_path=icon_path,
-                on_open=lambda: webbrowser.open(url),
-                on_open_data=lambda: open_directory(cfg.data_dir),
-            )
-        else:
-            thread.join()
+        use_browser = args.browser
+
+        if not use_browser:
+            _write_runtime(state_dir, url, port, cfg.data_dir, mode="desktop")
+            try:
+                restart_requested = _run_desktop_window(
+                    url=url,
+                    port=port,
+                    state_dir=state_dir,
+                    data_dir=cfg.data_dir,
+                    icon_path=icon_path,
+                )
+            except Exception as exc:
+                LOGGER.exception("Desktop WebView failed; falling back to browser mode: %s", exc)
+                use_browser = True
+
+        if use_browser:
+            _write_runtime(state_dir, url, port, cfg.data_dir, mode="browser")
+            if not args.no_browser:
+                webbrowser.open(url)
+            if sys.platform == "win32":
+                browser_restart = [False]
+
+                def _browser_exit(restart: bool) -> None:
+                    browser_restart[0] = restart
+
+                _run_tray_loop(
+                    url=url,
+                    data_dir=cfg.data_dir,
+                    icon_path=icon_path,
+                    desktop_mode=False,
+                    on_primary=lambda: webbrowser.open(url),
+                    on_open_browser=lambda: webbrowser.open(url),
+                    on_open_data=lambda: open_directory(cfg.data_dir),
+                    on_request_exit=_browser_exit,
+                )
+                restart_requested = browser_restart[0]
+            else:
+                thread.join()
     except Exception as exc:
         LOGGER.exception("Fatal error starting Lede")
         _show_error_box(
@@ -615,6 +918,8 @@ def main() -> int:
 
     if restart_requested:
         cmd = [sys.executable] if is_frozen() else [sys.executable, str(Path(__file__).resolve())]
+        if args.browser:
+            cmd.append("--browser")
         subprocess.Popen(cmd, close_fds=True)
 
     return 0

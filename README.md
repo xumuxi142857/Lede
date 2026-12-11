@@ -24,7 +24,7 @@ Lede 拒绝用「一键全文机翻」取代阅读：导入论文 PDF 后在**�
 - **安装版** `Lede-Setup-<版本>-win64.exe`：安装时可自选文献数据目录（默认 `%LOCALAPPDATA%\Lede\data`），升级与卸载均不会删除已有数据。
 - **绿色版** `Lede-Portable-<版本>-win64.zip`：解压后双击 `Lede.exe` 即可运行，数据默认存放在同级 `data\` 目录。
 
-双击 `Lede.exe` 后会在默认浏览器打开界面，右下角系统托盘可随时打开主页、打开数据目录、重启或退出；在 **设置 → 备份与恢复** 中也可更换数据保存位置。
+双击 `Lede.exe` 后会以独立桌面窗口打开（基于系统自带 Edge WebView2），点关闭会最小化到右下角系统托盘，右键可随时显示窗口、在浏览器中打开、打开数据目录、重启或退出；在 **设置 → 备份与恢复** 中可更换数据保存位置，有新版本时会在主页左下角和设置页提示。
 
 > 推送形如 `v0.1.0` 的 Git tag 后，`.github/workflows/release.yml` 会自动在 GitHub Actions 上构建、冒烟校验并发布上述安装包；本地打包可安装 `packaging/windows/requirements-build.txt` 后运行 `.\packaging\windows\build.ps1`。
 

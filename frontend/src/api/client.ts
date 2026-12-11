@@ -12,6 +12,7 @@ import type {
   SearchHit,
   SelectionTranslationResult,
   TagItem,
+  UpdateCheckResult,
   VocabEntry,
   WordTranslationResult,
 } from './types';
@@ -236,6 +237,10 @@ export const api = {
 
   changeDataDir(body: { path: string; copy_existing: boolean }) {
     return request<PublicSettings>('/api/settings/data-dir', jsonInit('POST', body));
+  },
+
+  checkUpdate(force = false) {
+    return request<UpdateCheckResult>(`/api/settings/check-update${force ? '?force=true' : ''}`);
   },
 
   testLLM(body: { provider_id?: string; base_url?: string; api_key?: string; model?: string }) {

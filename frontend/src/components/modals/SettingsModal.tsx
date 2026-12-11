@@ -10,11 +10,12 @@ import {
   FolderOpen,
   Globe,
   Loader2,
+  RefreshCw,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import type { LangId, ModelStatus, ProviderPublic, PublicSettings, ThemeId } from '../../api/types';
+import type { LangId, ModelStatus, ProviderPublic, PublicSettings, ThemeId, UpdateCheckResult } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { ModalDialog } from '../ui/ModalDialog';
 
@@ -26,6 +27,8 @@ interface SettingsModalProps {
   onThemeChange: (next: ThemeId) => void;
   onRestored: () => void;
   onModelStatusChange: (status: ModelStatus) => void;
+  updateInfo?: UpdateCheckResult | null;
+  onUpdateInfoChange?: (next: UpdateCheckResult) => void;
 }
 
 export function SettingsModal({
@@ -36,6 +39,8 @@ export function SettingsModal({
   onThemeChange,
   onRestored,
   onModelStatusChange,
+  updateInfo = null,
+  onUpdateInfoChange,
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n();
   const restoreRef = useRef<HTMLInputElement | null>(null);
@@ -60,6 +65,12 @@ export function SettingsModal({
   const [copyExistingDir, setCopyExistingDir] = useState(true);
   const [pickingDir, setPickingDir] = useState(false);
   const [applyingDir, setApplyingDir] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [localUpdate, setLocalUpdate] = useState<UpdateCheckResult | null>(updateInfo);
+
+  useEffect(() => {
+    setLocalUpdate(updateInfo);
+  }, [updateInfo]);
 
   const hydrateProvider = (prov: ProviderPublic) => {
     setSelectedPid(prov.id);
@@ -246,6 +257,31 @@ export function SettingsModal({
       setBackupMsg({ ok: false, text: err instanceof Error ? err.message : 'Failed to update folder' });
     } finally {
       setApplyingDir(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await api.checkUpdate(true);
+      setLocalUpdate(res);
+      onUpdateInfoChange?.(res);
+    } catch (err) {
+      setLocalUpdate({
+        ok: false,
+        cached: false,
+        current_version: settings?.app_version || '0.1.0',
+        latest_version: '',
+        has_update: false,
+        release_url: 'https://github.com/xumuxi142857/Lede/releases',
+        download_url: 'https://github.com/xumuxi142857/Lede/releases',
+        asset_name: '',
+        published_at: '',
+        notes: '',
+        error: err instanceof Error ? err.message : 'Request failed',
+      });
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -783,6 +819,81 @@ export function SettingsModal({
             <p className={`text-[12.5px] ${backupMsg.ok ? 'text-[var(--accent)]' : 'text-[var(--danger)]'}`}>
               {backupMsg.text}
             </p>
+          )}
+        </section>
+
+        <hr className="border-[var(--border)]" />
+
+        {/* Version & GitHub Releases update check */}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--ink)]">
+              <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
+              <h3>{t.settings.sectionUpdate}</h3>
+              {settings?.app_version && (
+                <span
+                  className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-normal text-[var(--ink-muted)]"
+                  style={{ fontFamily: 'var(--font-mono)' }}
+                >
+                  v{settings.app_version}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={handleCheckUpdate}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--shell-hover)] disabled:opacity-50"
+            >
+              {checkingUpdate ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              {checkingUpdate ? t.settings.checkingUpdate : t.settings.checkUpdateBtn}
+            </button>
+          </div>
+          {localUpdate && !localUpdate.ok && (
+            <p className="text-[12px] text-[var(--ink-muted)]">{t.settings.updateFailed}</p>
+          )}
+          {localUpdate?.ok && !localUpdate.has_update && (
+            <p className="inline-flex items-center gap-1.5 text-[12px] text-[var(--accent)]">
+              <Check className="h-3.5 w-3.5" />
+              {t.settings.upToDate} (v{localUpdate.current_version})
+            </p>
+          )}
+          {localUpdate?.ok && localUpdate.has_update && (
+            <div className="space-y-2.5 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/55 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold text-[var(--ink)]">
+                  {t.settings.newVersionLabel} v{localUpdate.latest_version}
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={localUpdate.release_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[12px] text-[var(--ink-secondary)] no-underline hover:text-[var(--ink)] hover:underline"
+                  >
+                    {t.settings.viewRelease}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href={localUpdate.download_url || localUpdate.release_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)] no-underline hover:bg-[var(--accent-hover)]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {t.settings.downloadUpdate}
+                  </a>
+                </div>
+              </div>
+              {localUpdate.notes && (
+                <pre
+                  className="lede-scroll max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[11.5px] leading-relaxed text-[var(--ink-secondary)]"
+                  style={{ fontFamily: 'inherit' }}
+                >
+                  {localUpdate.notes}
+                </pre>
+              )}
+            </div>
           )}
         </section>
       </div>

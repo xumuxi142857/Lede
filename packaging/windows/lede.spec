@@ -33,6 +33,11 @@ binaries = []
 hiddenimports = [
     "lede",
     "lede.main",
+    "lede.services.update_checker",
+    "webview",
+    "webview.platforms.winforms",
+    "webview.platforms.edgechromium",
+    "clr",
     "uvicorn.logging",
     "uvicorn.loops",
     "uvicorn.loops.auto",
@@ -52,7 +57,7 @@ hiddenimports = [
     "sqlite3",
 ]
 
-for pkg in ("pypdfium2", "pypdfium2_raw", "onnxruntime"):
+for pkg in ("pypdfium2", "pypdfium2_raw", "onnxruntime", "webview", "clr_loader", "pythonnet"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas
     binaries += pkg_binaries
@@ -72,7 +77,6 @@ a = Analysis(
         "_pytest",
         "tkinter",
         "_tkinter",
-        "unittest",
         "matplotlib",
         "scipy",
         "torch",

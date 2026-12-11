@@ -6,19 +6,24 @@ import { useI18n } from '../i18n';
 import { speakEnglish } from '../utils/safeMarkdown';
 
 interface VocabPageProps {
+  initialPaperId?: string | null;
   onBack: () => void;
   onJumpToPaper: (paperId: string, blockId: string, vocabId: string) => void;
 }
 
-export function VocabPage({ onBack, onJumpToPaper }: VocabPageProps) {
+export function VocabPage({ initialPaperId = null, onBack, onJumpToPaper }: VocabPageProps) {
   const { t } = useI18n();
   const [entries, setEntries] = useState<VocabEntry[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [q, setQ] = useState('');
   const [collectionId, setCollectionId] = useState('');
-  const [paperId, setPaperId] = useState('');
+  const [paperId, setPaperId] = useState(initialPaperId ?? '');
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setPaperId(initialPaperId ?? '');
+  }, [initialPaperId]);
 
   const loadMeta = useCallback(async () => {
     const [cRes, pRes] = await Promise.all([api.listCollections(), api.listPapers({ sort: 'title_asc' })]);

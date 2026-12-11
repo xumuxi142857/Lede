@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
+  ArrowUpCircle,
   BookMarked,
   BookOpen,
   CheckCircle2,
@@ -15,9 +16,10 @@ import {
   Settings,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import type { Collection, LibraryCounts, ReadingStatus, TagItem, ThemeId } from '../../api/types';
+import type { Collection, LibraryCounts, ReadingStatus, TagItem, ThemeId, UpdateCheckResult } from '../../api/types';
 import { useI18n } from '../../i18n';
 
 export type LibraryFilter =
@@ -38,6 +40,8 @@ interface LibrarySidebarProps {
   onOpenVocab: () => void;
   onOpenSettings: () => void;
   vocabCount: number;
+  updateInfo?: UpdateCheckResult | null;
+  onDismissUpdate?: (version: string) => void;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
 }
@@ -53,6 +57,8 @@ export function LibrarySidebar({
   onOpenVocab,
   onOpenSettings,
   vocabCount,
+  updateInfo = null,
+  onDismissUpdate,
   theme,
   onThemeChange,
 }: LibrarySidebarProps) {
@@ -397,6 +403,31 @@ export function LibrarySidebar({
 
       {/* Bottom utilities */}
       <div className="space-y-0.5 border-t border-[var(--border)] p-2.5">
+        {updateInfo && (
+          <div className="mb-1.5 flex items-center justify-between gap-1.5 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[12px] text-[var(--accent)]">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-medium hover:underline"
+            >
+              <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {t.settings.newVersionLabel} v{updateInfo.latest_version}
+              </span>
+            </button>
+            {onDismissUpdate && (
+              <button
+                type="button"
+                title={t.settings.dismissUpdate}
+                aria-label={t.settings.dismissUpdate}
+                onClick={() => onDismissUpdate(updateInfo.latest_version)}
+                className="shrink-0 rounded p-0.5 opacity-70 hover:bg-[var(--elevated)]/60 hover:opacity-100"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
         {navItem(false, <BookMarked className="h-4 w-4" />, t.nav.vocabulary, vocabCount, onOpenVocab)}
         <div className="flex items-center justify-between gap-1">
           <button

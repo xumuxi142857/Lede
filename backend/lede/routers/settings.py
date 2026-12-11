@@ -7,11 +7,12 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from .. import config as app_config
+from .. import __version__, config as app_config
 from ..models import DataDirUpdateRequest, SettingsUpdateRequest, TestLLMRequest
 from ..services.llm_client import LLMError
+from ..services.update_checker import check_for_updates
 from ..settings_store import LLMSettings, is_masked_placeholder
 from ..state import AppServices, get_services
 from ..win_shell import open_directory, pick_directory
@@ -23,6 +24,7 @@ def _enrich_settings_response(services: AppServices, public: dict) -> dict:
     active_dir = services.config.data_dir.resolve()
     configured = app_config.read_configured_data_dir() if app_config.can_change_data_dir() else None
     pending_dir = str(configured) if configured is not None and configured != active_dir else None
+    public["app_version"] = __version__
     public["data_dir"] = str(active_dir)
     public["data_dir_source"] = services.config.data_dir_source
     public["can_change_data_dir"] = app_config.can_change_data_dir()
@@ -77,6 +79,11 @@ def update_settings(
     )
     public = services.settings_store.to_public_dict(updated)
     return _enrich_settings_response(services, public)
+
+
+@router.get("/check-update")
+async def check_update(force: bool = Query(default=False)) -> dict:
+    return await check_for_updates(force=force)
 
 
 @router.post("/open-data-dir")

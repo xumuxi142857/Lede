@@ -47,6 +47,10 @@ export interface Paper {
   last_block_id: string;
   scroll_ratio: number;
   note_md: string;
+  has_note?: boolean;
+  note_excerpt?: string;
+  highlight_count?: number;
+  vocab_count?: number;
   is_sample: boolean;
   collection_ids: string[];
   tags: string[];
@@ -237,10 +241,25 @@ export interface PublicSettings {
     language: LangId;
     theme: ThemeId;
   };
+  app_version?: string;
   data_dir: string;
   data_dir_source?: 'env' | 'launcher' | 'portable' | 'default' | 'dev';
   can_change_data_dir?: boolean;
   can_pick_data_dir?: boolean;
   pending_data_dir?: string | null;
   model_status: ModelStatus;
+}
+
+export interface UpdateCheckResult {
+  ok: boolean;
+  cached: boolean;
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  release_url: string;
+  download_url: string;
+  asset_name: string;
+  published_at: string;
+  notes: string;
+  error: string;
 }

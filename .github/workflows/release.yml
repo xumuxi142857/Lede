@@ -127,8 +127,9 @@ jobs:
           - **绿色便携版**：`Lede-Portable-__VER__-win64.zip` — 解压后双击 `Lede.exe` 即可运行，数据默认保存在同级 `data\` 目录。
 
           ### 使用说明
-          - 双击 `Lede.exe` 后自动在默认浏览器打开，程序常驻右下角系统托盘（右键可打开 Lede、打开数据目录、重启或退出）。
-          - 每个用户独立管理本地目录与模型 API Key；可在右上角 **设置 → 备份与恢复** 中随时打开或更换数据目录。
+          - 双击 `Lede.exe` 会以独立桌面窗口启动（基于 Windows 自带 Edge WebView2）。点窗口右上角 `×` 会最小化到右下角系统托盘，右键托盘可 **显示 Lede / 在浏览器中打开 / 打开数据目录 / 重启 / 退出**。
+          - 有新版本时会在主页左下角提示，也可在 **设置 → 版本与更新** 里手动检查更新并下载新版覆盖安装。
+          - 每个用户独立管理本地目录与模型 API Key；可在 **设置 → 备份与恢复** 中随时打开或更换数据目录。
           - 安装包未做商业代码签名，Windows Defender SmartScreen 首次打开时可能提示“未知发布者”，点击 **更多信息 → 仍要运行** 即可（也可对照 `SHA256SUMS.txt` 或查看本仓库 Actions 构建日志）。
           '@
           $template.Replace('__TAG__', $tag).Replace('__VER__', $ver) | Set-Content -Path $notesFile -Encoding UTF8

@@ -25,6 +25,16 @@ ALLOWED_ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".svg"}
 PDF_MAGIC = b"%PDF-"
 
 
+def _extract_note_excerpt(note_md: str, limit: int = 96) -> str:
+    for raw_line in (note_md or "").splitlines():
+        line = re.sub(r"^\s*(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+|```.*$)", "", raw_line).strip()
+        line = re.sub(r"[*_`~]+", "", line).strip()
+        line = re.sub(r"\s+", " ", line)
+        if line and line not in ("---", "***", "___"):
+            return f"{line[:limit].rstrip()}…" if len(line) > limit else line
+    return ""
+
+
 def _serialize_paper_row(conn, row) -> dict:
     pid = row["id"]
     col_ids = [
@@ -45,6 +55,15 @@ def _serialize_paper_row(conn, row) -> dict:
     ]
     authors = json.loads(row["authors_json"] or "[]")
     meta_sources = json.loads(row["meta_sources_json"] or "{}")
+    note_md = row["note_md"] or ""
+    has_note = bool(note_md.strip())
+    note_excerpt = _extract_note_excerpt(note_md) if has_note else ""
+    highlight_count = int(
+        conn.execute("SELECT COUNT(*) FROM highlights WHERE paper_id = ?", (pid,)).fetchone()[0]
+    )
+    vocab_count = int(
+        conn.execute("SELECT COUNT(*) FROM vocab_entries WHERE paper_id = ?", (pid,)).fetchone()[0]
+    )
     return {
         "id": pid,
         "title": row["title"],
@@ -69,7 +88,11 @@ def _serialize_paper_row(conn, row) -> dict:
         "pdf_filename": row["pdf_filename"],
         "last_block_id": row["last_block_id"],
         "scroll_ratio": row["scroll_ratio"],
-        "note_md": row["note_md"],
+        "note_md": note_md,
+        "has_note": has_note,
+        "note_excerpt": note_excerpt,
+        "highlight_count": highlight_count,
+        "vocab_count": vocab_count,
         "is_sample": bool(row["is_sample"]),
         "collection_ids": col_ids,
         "tags": tag_names,

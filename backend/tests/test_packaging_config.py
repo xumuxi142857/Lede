@@ -137,3 +137,76 @@ def test_change_data_dir_api_copies_library_safely(tmp_path: Path, monkeypatch) 
         assert switched.status_code == 200
         assert switched.json()["pending_data_dir"] == str(existing_lib.resolve())
         assert (existing_lib / "lede.db").read_bytes() == b"placeholder"
+
+
+def test_update_version_comparison_and_asset_selection() -> None:
+    from lede.services.update_checker import _pick_download_asset, is_newer_version
+
+    assert is_newer_version("v0.2.0", "0.1.0") is True
+    assert is_newer_version("v0.10.0", "0.2.9") is True
+    assert is_newer_version("0.1.0", "0.1.0-beta.1") is True
+    assert is_newer_version("0.1.0-beta.2", "0.1.0") is False
+    assert is_newer_version("v0.1.0", "0.1.0") is False
+
+    assets = [
+        {"name": "Lede-Setup-0.2.0-win64.exe", "browser_download_url": "https://example.com/setup.exe"},
+        {"name": "Lede-Portable-0.2.0-win64.zip", "browser_download_url": "https://example.com/portable.zip"},
+        {"name": "Lede-0.2.0-macos-arm64.dmg", "browser_download_url": "https://example.com/app.dmg"},
+        {"name": "insecure-setup.exe", "browser_download_url": "http://example.com/bad.exe"},
+    ]
+    url_setup, _ = _pick_download_asset(assets, platform_name="win32", portable=False, fallback_url="https://fallback")
+    url_port, _ = _pick_download_asset(assets, platform_name="win32", portable=True, fallback_url="https://fallback")
+    url_mac, _ = _pick_download_asset(assets, platform_name="darwin", portable=False, fallback_url="https://fallback")
+    url_bad, _ = _pick_download_asset([assets[3]], platform_name="win32", portable=False, fallback_url="https://fallback")
+    assert url_setup == "https://example.com/setup.exe"
+    assert url_port == "https://example.com/portable.zip"
+    assert url_mac == "https://example.com/app.dmg"
+    assert url_bad == "https://fallback"
+
+
+def test_paper_list_exposes_note_excerpt_and_child_counts(tmp_path: Path) -> None:
+    cfg = app_config.AppConfig(
+        host="127.0.0.1",
+        port=8421,
+        data_dir=tmp_path / "data",
+        layout_model_env_path="",
+        max_upload_bytes=10 * 1024 * 1024,
+        bundled_models_dir=tmp_path / "no_models",
+    )
+    app = create_app(cfg, frontend_dist=tmp_path / "no_dist")
+    with TestClient(app) as client:
+        loaded = client.post("/api/papers/load-sample")
+        assert loaded.status_code in (200, 201)
+        paper_id = client.get("/api/papers").json()["items"][0]["id"]
+
+        upd = client.patch(
+            f"/api/papers/{paper_id}",
+            json={"note_md": "## 核心想法\n- 用 **仿生词首** 降低扫视负担"},
+        )
+        assert upd.status_code == 200
+        hl = client.post(
+            f"/api/papers/{paper_id}/highlights",
+            json={"block_id": "p1-b1", "start_offset": 0, "end_offset": 5, "quote": "Hello", "color": "amber"},
+        )
+        assert hl.status_code in (200, 201)
+        vb = client.post(
+            "/api/vocab",
+            json={
+                "paper_id": paper_id,
+                "block_id": "p1-b1",
+                "start_offset": 0,
+                "end_offset": 5,
+                "term": "Hello",
+                "meaning": "你好",
+                "source_sentence": "Hello world.",
+            },
+        )
+        assert vb.status_code in (200, 201)
+
+        items = client.get("/api/papers").json()["items"]
+        target = next(p for p in items if p["id"] == paper_id)
+        assert target["has_note"] is True
+        assert target["note_excerpt"] == "核心想法"
+        assert target["highlight_count"] == 1
+        assert target["vocab_count"] == 1
+
