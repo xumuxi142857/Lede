@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="editorial">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Lede — 纯本地英文文献仿生阅读器</title>
+    <meta
+      name="description"
+      content="Lede 是一款免费开源的本地英文科研文献阅读器。内置离线 PDF 版面解析，克制的仿生词首加粗，按需点词译句，原 PDF 对照，实时 Markdown 笔记与极简生词本。"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232F5D50'/%3E%3Ctext x='9' y='23' font-family='Georgia,serif' font-size='20' font-weight='700' fill='%23FAF9F5'%3EL%3C/text%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('lede.site.theme');
+          if (t === 'editorial' || t === 'sepia' || t === 'mist' || t === 'graphite') {
+            document.documentElement.setAttribute('data-theme', t);
+          }
+          var l = localStorage.getItem('lede.site.lang');
+          if (l === 'en') document.documentElement.setAttribute('lang', 'en');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="Lede">
+          <span class="brand-mark" aria-hidden="true">L</span>
+          <span class="brand-name">Lede</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary">
+          <a href="#features" data-i18n="navFeatures">功能</a>
+          <a href="#download" data-i18n="navDownload">下载</a>
+          <a href="#faq" data-i18n="navFaq">常见问题</a>
+        </nav>
+
+        <div class="header-tools">
+          <div class="theme-dots" role="group" aria-label="Paper theme">
+            <button type="button" class="theme-dot" data-set-theme="editorial" title="白纸" aria-label="白纸"></button>
+            <button type="button" class="theme-dot" data-set-theme="sepia" title="暖纸" aria-label="暖纸"></button>
+            <button type="button" class="theme-dot" data-set-theme="mist" title="青纸" aria-label="青纸"></button>
+            <button type="button" class="theme-dot" data-set-theme="graphite" title="深灰" aria-label="深灰"></button>
+          </div>
+          <button type="button" id="lang-toggle" class="tool-btn">EN</button>
+          <a
+            class="tool-btn"
+            href="https://github.com/xumuxi142857/Lede"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="container">
+          <p class="eyebrow" data-i18n="eyebrow">Windows 独立桌面端 · 纯本地运行 · MIT 开源</p>
+          <h1 class="hero-title" data-i18n="heroTitle">自己读完英文论文，只在卡壳处停一下。</h1>
+          <p class="hero-sub" data-i18n="heroSub">
+            把科研 PDF 在本机拆成适合长读的正文，用柔和的仿生词首加粗带视线前进。不做全文机翻，需要时再点词查义或译一句，顺手留好原 PDF 对照、Markdown 笔记和生词清单。
+          </p>
+
+          <div class="hero-actions">
+            <a
+              id="hero-setup-link"
+              class="btn btn-primary"
+              href="https://github.com/xumuxi142857/Lede/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span data-i18n="downloadSetup">下载 Windows 安装版</span>
+              <span class="btn-meta" id="hero-setup-size">.exe</span>
+            </a>
+            <a
+              id="hero-portable-link"
+              class="btn btn-secondary"
+              href="https://github.com/xumuxi142857/Lede/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span data-i18n="downloadPortable">绿色免安装版</span>
+              <span class="btn-meta" id="hero-portable-size">.zip</span>
+            </a>
+          </div>
+
+          <p class="hero-note">
+            <span id="release-version">v0.2.0</span>
+            <span aria-hidden="true"> · </span>
+            <span data-i18n="heroNoteOffline">已内置 67 MB 本地版面模型，装完免配环境</span>
+            <span aria-hidden="true"> · </span>
+            <a
+              href="https://github.com/xumuxi142857/Lede/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="allReleases"
+            >
+              全部版本
+            </a>
+          </p>
+
+          <!-- Interactive miniature preview matching Lede's real reading rules -->
+          <div class="window-frame" aria-label="Interactive reading preview">
+            <div class="window-bar">
+              <div class="window-bar-left">
+                <span class="win-crumb" data-i18n="demoBack">← 回到主页</span>
+                <span class="win-sep" aria-hidden="true"></span>
+                <span class="win-title">Decoupled Cross-Modal Gating for Robust Multimodal Sentiment Analysis</span>
+              </div>
+              <div class="window-bar-right">
+                <div class="seg" role="group" aria-label="Bionic level">
+                  <button type="button" class="seg-btn" data-preset="off" data-i18n="presetOff">关</button>
+                  <button type="button" class="seg-btn" data-preset="light" data-i18n="presetLight">轻</button>
+                  <button type="button" class="seg-btn is-active" data-preset="medium" data-i18n="presetMedium">中</button>
+                  <button type="button" class="seg-btn" data-preset="heavy" data-i18n="presetHeavy">重</button>
+                </div>
+                <div class="seg seg-cols" role="group" aria-label="Columns">
+                  <button type="button" class="seg-btn is-active" data-cols="single" data-i18n="colSingle">单栏</button>
+                  <button type="button" class="seg-btn" data-cols="two" data-i18n="colTwo">双栏</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="window-body" id="demo-surface">
+              <article class="demo-paper" id="demo-article" data-cols="single">
+                <p class="demo-kicker">ACL · 2025 · p. 1 / 12</p>
+                <h2 class="demo-heading">1. Introduction</h2>
+                <p class="demo-para" id="demo-p1"></p>
+                <p class="demo-para" id="demo-p2"></p>
+              </article>
+
+              <div class="demo-popover" id="demo-popover" hidden role="dialog" aria-live="polite">
+                <div class="pop-head">
+                  <div>
+                    <span class="pop-word" id="pop-word"></span>
+                    <span class="pop-phonetic" id="pop-phonetic"></span>
+                  </div>
+                  <button type="button" class="pop-close" id="pop-close" aria-label="Close">×</button>
+                </div>
+                <p class="pop-meaning" id="pop-meaning"></p>
+                <div class="pop-foot" id="pop-foot">
+                  <span class="pop-pos" id="pop-pos"></span>
+                  <button type="button" class="pop-save" id="pop-save"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="window-foot">
+              <span data-i18n="demoHint">上面可直接试用：切换「关 / 轻 / 中 / 重」、换顶部纸色，或点击带虚线的英文词与 [1] 引用。</span>
+              <span class="demo-vocab-count" id="demo-vocab-count"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-i18n="featuresTitle">只保留读论文真正用得上的东西</h2>
+          </div>
+
+          <div class="feature-list">
+            <div class="feature-row">
+              <div class="feature-label" data-i18n="f1Title">纯本地 PDF 解析</div>
+              <div class="feature-desc" data-i18n="f1Desc">
+                用 pypdfium2 配合内置的 PP-DocLayoutV3-FP16 模型（约 67 MB，SHA-256 校验）直接在本机处理，不上传文件，也不消耗解析 token。自动去掉页眉页脚、修复断行连字符并按阅读顺序重组双栏；公式、复杂表格、算法框与图表裁成高清图融纸显示。
+              </div>
+            </div>
+
+            <div class="feature-row">
+              <div class="feature-label" data-i18n="f2Title">不发虚的仿生阅读</div>
+              <div class="feature-desc" data-i18n="f2Desc">
+                未加粗部分用混色实墨而不是半透明，长时间看字不糊；默认跳过常见虚词（the、and、of 等），词首加粗强度、字号、行距、栏宽都能细调。内置 6 种常见英文字体与白纸、暖纸、青纸、深灰四套纸色，不影响复制粘贴与搜索。
+              </div>
+            </div>
+
+            <div class="feature-row">
+              <div class="feature-label" data-i18n="f3Title">点词即译，不做全文翻</div>
+              <div class="feature-desc" data-i18n="f3Desc">
+                单击单词看当前语境释义，划选或 Shift+点击 翻译整句并可折叠钉在段落下方，译文缓存在本地 SQLite，重复点击不再花钱。内置 DeepSeek、通义千问、智谱、Kimi、硅基流动、Gemini、OpenAI、Ollama 与自定义接口，Key 只留在你自己的硬盘里。
+              </div>
+            </div>
+
+            <div class="feature-row">
+              <div class="feature-label" data-i18n="f4Title">原 PDF 对照与实时笔记</div>
+              <div class="feature-desc" data-i18n="f4Desc">
+                要核对图表或页码时一键拉开连续滚动的原 PDF，正文停稳后自动滚到对应位置。右侧笔记栏带常用格式工具栏，支持编辑、实时、预览三种视图（拉宽自动左右分栏）；生词本只保留词条、释义和来源原句回跳，没有打卡和记忆曲线。
+              </div>
+            </div>
+
+            <div class="feature-row feature-row-stack">
+              <div>
+                <div class="feature-label" data-i18n="f5Title">像目录一样管理论文和笔记</div>
+                <div class="feature-desc" data-i18n="f5Desc">
+                  支持多级专栏、标签、星标、阅读状态与全文搜索。主页每篇论文都可以像 Zotero 一样点箭头展开，正文阅读、原 PDF 对照、写过的笔记摘要、高亮数和生词数收在同一条目下，点一下直接定位过去。
+                </div>
+              </div>
+
+              <div class="tree-demo" aria-label="Expandable paper row preview">
+                <div class="tree-parent is-open" id="tree-p1-btn" role="button" tabindex="0" aria-expanded="true">
+                  <span class="tree-caret" aria-hidden="true">▸</span>
+                  <span class="tree-title">Decoupled Cross-Modal Gating for Robust Multimodal Sentiment Analysis</span>
+                  <span class="tree-tag">ACL</span>
+                  <span class="tree-year">2025</span>
+                </div>
+                <div class="tree-children" id="tree-p1-children">
+                  <div class="tree-child">
+                    <span class="tree-kind tree-kind-accent" data-i18n="treePdf">PDF 正文阅读</span>
+                    <span class="tree-muted">dcmg_acl2025.pdf · 12p</span>
+                    <span class="tree-pill" data-i18n="treeSplit">对照原 PDF</span>
+                  </div>
+                  <div class="tree-child">
+                    <span class="tree-kind" data-i18n="treeNote">笔记</span>
+                    <span class="tree-muted" data-i18n="treeNoteSample">把模态共享表征与私有情绪特征拆开后，残缺视觉输入下掉点小很多</span>
+                  </div>
+                  <div class="tree-child">
+                    <span class="tree-kind" data-i18n="treeHighlights">高亮与批注</span>
+                    <span class="tree-muted">4</span>
+                  </div>
+                  <div class="tree-child">
+                    <span class="tree-kind" data-i18n="treeVocab">生词</span>
+                    <span class="tree-muted">7</span>
+                  </div>
+                </div>
+
+                <div class="tree-parent" id="tree-p2-btn" role="button" tabindex="0" aria-expanded="false">
+                  <span class="tree-caret" aria-hidden="true">▸</span>
+                  <span class="tree-title">Attention Is All You Need</span>
+                  <span class="tree-tag">NeurIPS</span>
+                  <span class="tree-year">2017</span>
+                </div>
+                <div class="tree-children" id="tree-p2-children" hidden>
+                  <div class="tree-child">
+                    <span class="tree-kind tree-kind-accent" data-i18n="treePdf">PDF 正文阅读</span>
+                    <span class="tree-muted">1706.03762.pdf · 15p</span>
+                    <span class="tree-pill" data-i18n="treeSplit">对照原 PDF</span>
+                  </div>
+                  <div class="tree-child">
+                    <span class="tree-muted" data-i18n="treeEmpty">阅读时记笔记、高亮或存生词后会显示在这里</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="section section-tinted">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-i18n="downloadTitle">下载 Lede</h2>
+            <p class="section-sub">
+              <span data-i18n="downloadSub">适用 Windows 10 / 11（64 位），数据完全保存在你自己指定的目录中。</span>
+            </p>
+          </div>
+
+          <div class="download-grid">
+            <div class="download-card">
+              <div class="card-top">
+                <h3 data-i18n="cardSetupTitle">安装版</h3>
+                <span class="card-badge" data-i18n="recommended">推荐</span>
+              </div>
+              <p class="card-desc" data-i18n="cardSetupDesc">
+                安装向导中可直接挑选数据保存位置（默认在 %LOCALAPPDATA%\Lede\data），支持免管理员权限安装与桌面快捷方式。以后覆盖升级或卸载都不会删除论文数据。
+              </p>
+              <a
+                id="card-setup-link"
+                class="btn btn-primary"
+                href="https://github.com/xumuxi142857/Lede/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span id="card-setup-name">Lede-Setup-0.2.0-win64.exe</span>
+              </a>
+            </div>
+
+            <div class="download-card">
+              <div class="card-top">
+                <h3 data-i18n="cardPortableTitle">绿色免安装版</h3>
+              </div>
+              <p class="card-desc" data-i18n="cardPortableDesc">
+                解压后双击 Lede.exe 即可启动，数据默认保存在同级 data 文件夹里（依赖同级 portable.flag），适合放进移动硬盘或自己的同步目录。
+              </p>
+              <a
+                id="card-portable-link"
+                class="btn btn-secondary"
+                href="https://github.com/xumuxi142857/Lede/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span id="card-portable-name">Lede-Portable-0.2.0-win64.zip</span>
+              </a>
+            </div>
+          </div>
+
+          <p class="download-footnote">
+            <span data-i18n="otherPlatforms">macOS / Linux 目前可通过仓库内的 start.sh 或 Docker 从源码运行。</span>
+            <a
+              id="checksum-link"
+              href="https://github.com/xumuxi142857/Lede/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              SHA256SUMS.txt
+            </a>
+          </p>
+        </div>
+      </section>
+
+      <section id="faq" class="section">
+        <div class="container faq-wrap">
+          <div class="section-head">
+            <h2 data-i18n="faqTitle">常见问题</h2>
+          </div>
+
+          <details class="faq-item" open>
+            <summary data-i18n="q1">软件免费吗？需要联网才能用吗？</summary>
+            <p data-i18n="a1">
+              Lede 按 MIT 协议免费开源。PDF 解析模型已经打进安装包里，导入、阅读、高亮、记笔记和检索都完全离线；只有查词、译句和在线补全题录时需要联网，并填写你自己的大模型 API Key（也可以接本地 Ollama）。
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="q2">Windows 提示“未知发布者 / 已保护你的电脑”怎么办？</summary>
+            <p data-i18n="a2">
+              个人开源项目没有购买商业代码签名证书，SmartScreen 首次拦截属常见现象。点击提示里的「更多信息 → 仍要运行」即可。所有安装包均由 GitHub Actions 公开构建，可随时对照 SHA256SUMS.txt 或从源码自行打包。
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="q3">论文、笔记和 API Key 存在哪里？</summary>
+            <p data-i18n="a3">
+              全部存在你自己本机的数据目录里（lede.db、settings.json 与 papers 文件夹），没有账号系统，也不上传任何私人数据。在右上角「设置 → 备份与恢复」可以随时打开目录、迁移到别的盘，或导出不含密钥的 .zip 备份。
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="q4">关闭窗口后程序去哪了？怎么升级？</summary>
+            <p data-i18n="a4">
+              点窗口右上角 × 会最小化到右下角系统托盘，方便随时点开继续读；右键托盘图标可以显示窗口、在浏览器打开、打开数据目录、重启或彻底退出。有新版本时软件左下角和设置页会提示，下载新版覆盖安装即可保留全部数据。
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="q5">支持纯图片扫描版 PDF 吗？</summary>
+            <p data-i18n="a5">
+              目前面向带有原生文字层的数字版英文论文 PDF；纯扫描件在导入时会被识别并提示暂不支持。
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>Lede · MIT License</span>
+        <div class="footer-links">
+          <a href="https://github.com/xumuxi142857/Lede" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/xumuxi142857/Lede/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/xumuxi142857/Lede/issues" target="_blank" rel="noopener noreferrer" data-i18n="issues">
+            问题反馈
+          </a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
