@@ -3,6 +3,49 @@ import { bucket, latestRelease, verifyMirror } from './downloads.mjs';
 
 const kinds = ['setup', 'portable', 'checksum'];
 const manifestUrl = bucket + '/latest.json';
+const partSize = 4 * 1024 * 1024;
+
+// Use the low-level API to keep the upload ID in memory. No bucket listing
+// or object deletion permission is needed, even on failure.
+async function uploadPackage(client, options, bytes) {
+  let init;
+  try {
+    init = await client.multipartInit(options);
+  } catch (error) {
+    if (error.statusCode !== 403) throw error;
+    console.warn('Multipart upload is not authorized. Using a single PUT for ' + options.Key);
+    return client.putObject({ ...options, Body: bytes });
+  }
+  const { Bucket, Region, Key } = options;
+  const session = { Bucket, Region, Key, UploadId: init.UploadId };
+  const count = Math.ceil(bytes.length / partSize);
+  const parts = new Array(count);
+  let next = 0;
+  let failed;
+  async function worker() {
+    while (!failed && next < count) {
+      const index = next++;
+      const PartNumber = index + 1;
+      const Body = bytes.subarray(index * partSize, (index + 1) * partSize);
+      try {
+        const { ETag } = await client.multipartUpload({ ...session, PartNumber, Body, ContentLength: Body.length });
+        if (!ETag) throw Error('No part ETag');
+        parts[index] = { PartNumber, ETag };
+        console.log(Key + ': uploaded part ' + PartNumber + '/' + count);
+      } catch (error) {
+        failed = error;
+      }
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(4, count) }, worker));
+    if (failed) throw failed;
+    await client.multipartComplete({ ...session, Parts: parts });
+  } catch (error) {
+    await client.multipartAbort(session).catch(() => console.warn('Could not abort incomplete upload of ' + Key));
+    throw error;
+  }
+}
 
 // Only the Pages upload step has these credentials. Avoid passing SDK errors
 // (which may include signed request headers) to the Actions logger.
@@ -19,14 +62,15 @@ export async function createUploader() {
     const text = key === 'SHA256SUMS.txt';
     try {
       console.log('Uploading ' + key + ' (' + bytes.length + ' bytes)');
-      // One PUT, including the object ACL. No bucket-wide or delete privileges.
-      await client.putObject({
+      const options = {
         Bucket: 'lede-download-1308654574', Region: 'ap-shanghai',
-        Key: key, Body: bytes, ACL: 'public-read',
+        Key: key, ACL: 'public-read',
         ContentType: json ? 'application/json' : text ? 'text/plain' : 'application/octet-stream',
         CacheControl: json || text ? 'no-store' : 'public, max-age=3600',
         ContentDisposition: 'attachment',
-      });
+      };
+      if (!json && !text && bytes.length > partSize) await uploadPackage(client, options, bytes);
+      else await client.putObject({ ...options, Body: bytes });
     } catch (error) {
       throw Error('PUT ' + key + ' failed (HTTP ' + (Number(error.statusCode) || 'network error') + ')');
     }

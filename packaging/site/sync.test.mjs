@@ -206,11 +206,16 @@ test('missing credentials fail before SDK initialization', async t => {
   await assert.rejects(createUploader(), /TENCENT_SECRET_KEY/);
 });
 
-test('SDK PUT includes public read ACL and never exposes signed error details', async t => {
+async function mockSdk(t) {
   const { default: COS } = await import('cos-nodejs-sdk-v5');
   const env = process.env;
   t.after(() => { process.env = env; });
   process.env = { TENCENT_SECRET_ID: 'fake-id', TENCENT_SECRET_KEY: 'fake-key' };
+  return COS;
+}
+
+test('SDK PUT includes public read ACL and never exposes signed error details', async t => {
+  const COS = await mockSdk(t);
   const calls = [];
   t.mock.method(COS.prototype, 'putObject', async params => {
     calls.push(params);
@@ -229,4 +234,57 @@ test('SDK PUT includes public read ACL and never exposes signed error details', 
   assert.equal(calls[1].CacheControl, 'no-store');
   assert.equal(calls[2].CacheControl, 'no-store');
   assert.equal(calls[2].ContentType, 'application/json');
+});
+
+test('multipart upload completes in byte order with a bounded number of concurrent requests', async t => {
+  const COS = await mockSdk(t);
+  const size = 4 * 1024 * 1024;
+  const bytes = Buffer.alloc(4 * size + 19, 4);
+  bytes[4 * size] = 9;
+  let active = 0, high = 0, parts;
+  const buffers = [];
+  t.mock.method(COS.prototype, 'multipartInit', async options => {
+    assert.equal(options.ACL, 'public-read');
+    assert.equal(options.Key, setup);
+    return { UploadId: 'test' };
+  });
+  t.mock.method(COS.prototype, 'multipartUpload', async p => {
+    assert.equal(p.UploadId, 'test');
+    assert.equal(p.Body.length, p.ContentLength);
+    high = Math.max(high, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    if (p.PartNumber === 1) await new Promise(resolve => setImmediate(resolve));
+    buffers[p.PartNumber - 1] = p.Body;
+    --active;
+    return { ETag: 'chunk' + p.PartNumber };
+  });
+  t.mock.method(COS.prototype, 'multipartComplete', async options => { parts = options.Parts; });
+  t.mock.method(COS.prototype, 'multipartAbort', async () => assert.fail('unexpected abort'));
+  const put = await createUploader();
+  await put(setup, bytes);
+  assert.equal(high, 4);
+  assert.deepEqual(Buffer.concat(buffers), bytes);
+  assert.deepEqual(parts, [1, 2, 3, 4, 5].map(PartNumber => ({ PartNumber, ETag: 'chunk' + PartNumber })));
+});
+
+test('aborts incomplete multipart uploads, only falling back on missing init permission', async t => {
+  const COS = await mockSdk(t);
+  const bytes = Buffer.alloc(5 * 1024 * 1024);
+  let denied = false, aborted, single;
+  t.mock.method(COS.prototype, 'multipartInit', async () => {
+    if (denied) throw { statusCode: 403 };
+    return { UploadId: 'incomplete' };
+  });
+  t.mock.method(COS.prototype, 'multipartUpload', async () => { throw { statusCode: 500 }; });
+  t.mock.method(COS.prototype, 'multipartComplete', async () => assert.fail('unexpected complete'));
+  t.mock.method(COS.prototype, 'multipartAbort', async session => { aborted = session.UploadId; });
+  t.mock.method(COS.prototype, 'putObject', async options => { single = options; });
+  const put = await createUploader();
+  await assert.rejects(put(portable, bytes), /HTTP 500/);
+  assert.equal(aborted, 'incomplete');
+  assert.equal(single, undefined);
+  denied = true;
+  await put(portable, bytes);
+  assert.equal(single.ACL, 'public-read');
+  assert.equal(single.Body, bytes);
 });

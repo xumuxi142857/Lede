@@ -10,6 +10,19 @@
         "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/SHA256SUMS.txt",
         "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/latest.json"
       ]
+    },
+    {
+      "effect": "allow",
+      "action": [
+        "name/cos:InitiateMultipartUpload",
+        "name/cos:UploadPart",
+        "name/cos:CompleteMultipartUpload",
+        "name/cos:AbortMultipartUpload"
+      ],
+      "resource": [
+        "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/Lede-Setup-*",
+        "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/Lede-Portable-*"
+      ]
     }
   ]
 }
