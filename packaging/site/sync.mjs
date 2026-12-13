@@ -3,7 +3,14 @@ import { bucket, latestRelease, verifyMirror } from './downloads.mjs';
 
 const kinds = ['setup', 'portable', 'checksum'];
 const manifestUrl = bucket + '/latest.json';
-const partSize = 4 * 1024 * 1024;
+const partSize = 1024 * 1024;
+const retryable = new Set(['RequestTimeout', 'SlowDown', 'ETIMEDOUT', 'ECONNRESET', 'ESOCKETTIMEDOUT']);
+
+function safeCode(error) {
+  // Never emit a request object, signed headers or arbitrary remote messages.
+  const code = error?.code;
+  return typeof code === 'string' && /^[A-Za-z][A-Za-z0-9]{1,38}$/.test(code) ? code : '';
+}
 
 // Use the low-level API to keep the upload ID in memory. No bucket listing
 // or object deletion permission is needed, even on failure.
@@ -28,11 +35,23 @@ async function uploadPackage(client, options, bytes) {
       const PartNumber = index + 1;
       const Body = bytes.subarray(index * partSize, (index + 1) * partSize);
       try {
-        const { ETag } = await client.multipartUpload({ ...session, PartNumber, Body, ContentLength: Body.length });
+        const part = { ...session, PartNumber, Body, ContentLength: Body.length };
+        let result;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            result = await client.multipartUpload({ ...part });
+            break;
+          } catch (error) {
+            if (failed || attempt >= 3 || !retryable.has(error.code)) throw error;
+            console.warn(Key + ': retrying part ' + PartNumber + ' after ' + safeCode(error));
+          }
+        }
+        const { ETag } = result;
         if (!ETag) throw Error('No part ETag');
         parts[index] = { PartNumber, ETag };
         console.log(Key + ': uploaded part ' + PartNumber + '/' + count);
       } catch (error) {
+        console.warn(Key + ': part ' + PartNumber + ' failed: ' + (safeCode(error) || 'missing response'));
         failed = error;
       }
     }
@@ -72,7 +91,9 @@ export async function createUploader() {
       if (!json && !text && bytes.length > partSize) await uploadPackage(client, options, bytes);
       else await client.putObject({ ...options, Body: bytes });
     } catch (error) {
-      throw Error('PUT ' + key + ' failed (HTTP ' + (Number(error.statusCode) || 'network error') + ')');
+      const code = safeCode(error);
+      throw Error('PUT ' + key + ' failed (HTTP ' + (Number(error.statusCode) || 'network error') + ')' +
+        (code ? ' ' + code : ''));
     }
   };
 }
@@ -139,7 +160,7 @@ export async function syncRelease(release, downloads, cache, put, request = fetc
   // both even on failure, so a retry only needs to fill the remaining gap.
   const packages = await Promise.allSettled([syncFile('setup'), syncFile('portable')]);
   const failed = packages.find(p => p.status === 'rejected');
-  if (failed) throw failed.reason;
+  if (failed) throw Error(packages.filter(p => p.status === 'rejected').map(p => p.reason.message).join(' / '));
   await syncFile('checksum');
 
   if (previous !== manifest) {

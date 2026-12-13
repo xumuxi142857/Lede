@@ -58,6 +58,14 @@ jobs:
           key: lede-mirror-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: lede-mirror-v1-
 
+      - name: Prefer BBR for long-distance uploads on the disposable Linux runner
+        if: runner.environment == 'github-hosted' && runner.os == 'Linux'
+        run: |
+          sudo -n modprobe tcp_bbr || true
+          if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control; then
+            sudo -n sysctl -w net.ipv4.tcp_congestion_control=bbr || true
+          fi
+
       - name: Sync latest Windows release to COS and verify public downloads
         id: sync
         timeout-minutes: 55

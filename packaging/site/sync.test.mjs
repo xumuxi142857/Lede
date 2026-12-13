@@ -238,11 +238,12 @@ test('SDK PUT includes public read ACL and never exposes signed error details', 
 
 test('multipart upload completes in byte order with a bounded number of concurrent requests', async t => {
   const COS = await mockSdk(t);
-  const size = 4 * 1024 * 1024;
+  const size = 1024 * 1024;
   const bytes = Buffer.alloc(4 * size + 19, 4);
   bytes[4 * size] = 9;
   let active = 0, high = 0, parts;
   const buffers = [];
+  let tries = 0;
   t.mock.method(COS.prototype, 'multipartInit', async options => {
     assert.equal(options.ACL, 'public-read');
     assert.equal(options.Key, setup);
@@ -251,6 +252,7 @@ test('multipart upload completes in byte order with a bounded number of concurre
   t.mock.method(COS.prototype, 'multipartUpload', async p => {
     assert.equal(p.UploadId, 'test');
     assert.equal(p.Body.length, p.ContentLength);
+    if (p.PartNumber === 2 && ++tries === 1) throw { code: 'RequestTimeout', statusCode: 400 };
     high = Math.max(high, ++active);
     await new Promise(resolve => setImmediate(resolve));
     if (p.PartNumber === 1) await new Promise(resolve => setImmediate(resolve));
@@ -263,6 +265,7 @@ test('multipart upload completes in byte order with a bounded number of concurre
   const put = await createUploader();
   await put(setup, bytes);
   assert.equal(high, 4);
+  assert.equal(tries, 2);
   assert.deepEqual(Buffer.concat(buffers), bytes);
   assert.deepEqual(parts, [1, 2, 3, 4, 5].map(PartNumber => ({ PartNumber, ETag: 'chunk' + PartNumber })));
 });
