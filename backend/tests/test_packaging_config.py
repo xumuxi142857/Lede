@@ -314,3 +314,100 @@ def test_v03_duplicate_pdf_detection_and_arxiv_parser(tmp_path: Path) -> None:
         assert len(forced.json()["items"]) == 1
         assert forced.json()["duplicates"] == []
 
+
+def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, monkeypatch) -> None:
+    import asyncio
+    from lede.db import utc_now
+    from lede.services import job_queue as jq_mod
+    from lede.services.metadata_enricher import EnrichedMetadata
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("LEDE_DATA_DIR", str(data_dir))
+    app = create_app()
+    services = app.state.services
+    services.db.init_schema()
+
+    # Prepare a fake ready model path so _process_paper skips network downloads
+    fake_model = tmp_path / "model.onnx"
+    fake_model.write_bytes(b"fake-onnx")
+    monkeypatch.setattr(services.model_manager, "find_ready_model", lambda verify_hash=False: fake_model)
+
+    def fake_parse_pdf_document(**kwargs):
+        return {
+            "paper_id": kwargs["paper_id"],
+            "page_count": 2,
+            "parser_engine": "test",
+            "pdf_metadata": {"title": "PICTURE Paper"},
+            "front_matter_text": "PICTURE: Enhancing Theory-of-Mind",
+            "body_text": "Sample parsed body text.",
+            "blocks": [
+                {
+                    "id": "b_0",
+                    "type": "title",
+                    "page": 1,
+                    "text": "PICTURE: Enhancing Theory-of-Mind",
+                    "bbox": [0.1, 0.1, 0.9, 0.2],
+                },
+                {
+                    "id": "b_1",
+                    "type": "paragraph",
+                    "page": 1,
+                    "text": "Sample parsed body text.",
+                    "bbox": [0.1, 0.25, 0.9, 0.4],
+                },
+            ],
+            "sections": [],
+            "references": [],
+        }
+
+    seen_existing: list[str | None] = []
+
+    async def fake_enrich_paper_metadata(**kwargs):
+        existing = kwargs.get("existing")
+        seen_existing.append(existing.arxiv_id if existing is not None else None)
+        return EnrichedMetadata(
+            title="PICTURE: Enhancing Theory-of-Mind",
+            authors=["Eojin Jeon", "SangKeun Lee"],
+            venue="ACL 2026",
+            venue_short="ACL 2026",
+            year=2026,
+            arxiv_id=existing.arxiv_id if existing is not None else "",
+        )
+
+    monkeypatch.setattr(jq_mod, "parse_pdf_document", fake_parse_pdf_document)
+    monkeypatch.setattr(jq_mod, "enrich_paper_metadata", fake_enrich_paper_metadata)
+
+    now = utc_now()
+    cases = [
+        ("p_upload_test", "picture.pdf", ""),
+        ("p_arxiv_test", "2501.12345v2.pdf", "2501.12345v2"),
+    ]
+    for pid, fname, ax_id in cases:
+        pdir = services.config.paper_dir(pid)
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / "source.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+        with services.db.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO papers(id, title, arxiv_id, parse_status, parse_progress, pdf_filename, created_at, updated_at)
+                VALUES (?, ?, ?, 'queued', 0, ?, ?, ?)
+                """,
+                (pid, fname, ax_id, fname, now, now),
+            )
+        asyncio.run(services.job_queue._process_paper(pid))
+        with services.db.connect() as conn:
+            row = conn.execute(
+                "SELECT parse_status, parse_error, title, first_author, venue_short, year, arxiv_id FROM papers WHERE id = ?",
+                (pid,),
+            ).fetchone()
+        assert row["parse_status"] == "ready", f"Unexpected failure for {pid}: {row['parse_error']}"
+        assert row["title"] == "PICTURE: Enhancing Theory-of-Mind"
+        assert row["first_author"] == "Eojin Jeon"
+        assert row["venue_short"] == "ACL 2026"
+        assert row["year"] == 2026
+        assert row["arxiv_id"] == ax_id
+        assert (pdir / "blocks.json").is_file()
+
+    assert seen_existing == [None, "2501.12345v2"]
+
+

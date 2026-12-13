@@ -69,8 +69,8 @@ def _find_duplicate_paper(conn, services: AppServices, digest: str, arxiv_id: st
     if arxiv_id:
         base_id = re.sub(r"v\d+$", "", arxiv_id, flags=re.IGNORECASE)
         existing = conn.execute(
-            "SELECT * FROM papers WHERE arxiv_id = ? OR arxiv_id LIKE ? LIMIT 1",
-            (arxiv_id, f"{base_id}v%"),
+            "SELECT * FROM papers WHERE arxiv_id = ? OR arxiv_id = ? OR arxiv_id LIKE ? LIMIT 1",
+            (arxiv_id, base_id, f"{base_id}v%"),
         ).fetchone()
         if existing is not None:
             return existing

@@ -91,7 +91,7 @@ class ParseJobQueue:
     async def _process_paper(self, paper_id: str) -> None:
         with self.db.connect() as conn:
             row = conn.execute(
-                "SELECT id, title, pdf_filename FROM papers WHERE id = ?", (paper_id,)
+                "SELECT id, title, pdf_filename, arxiv_id FROM papers WHERE id = ?", (paper_id,)
             ).fetchone()
         if row is None:
             return
