@@ -456,7 +456,6 @@ export function App() {
                   onTitleLoaded={(title) => handlePaperTitle(tab.paperId, title)}
                   onPaperDeleted={() => handlePaperDeleted(tab.paperId)}
                   showLlmGuide={showLlmGuide}
-                  onDismissLlmGuide={dismissLlmGuide}
                 />
               </div>
             );

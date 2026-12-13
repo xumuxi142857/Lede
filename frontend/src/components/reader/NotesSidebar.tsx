@@ -5,7 +5,6 @@ import {
   Minimize2,
   Pencil,
   Quote,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -182,7 +181,7 @@ export function NotesSidebar({
               }}
               className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3 py-2 text-[12px] font-medium text-[var(--accent)] transition-colors hover:border-[var(--accent)]"
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <Quote className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
                 {t.reader.noteImportAllHighlights} ({highlights.length})
               </span>

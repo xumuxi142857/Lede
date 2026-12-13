@@ -119,7 +119,7 @@ export const BionicText = memo(function BionicText({
     word: string,
     start: number,
     end: number,
-    vocabId?: string,
+    saved?: VocabRange,
     highlightId?: string,
   ) => {
     if (wasDragged()) return;
@@ -138,17 +138,20 @@ export const BionicText = memo(function BionicText({
       });
       return;
     }
-    if (highlightId && !vocabId && onHighlightClick) {
+    if (highlightId && !saved && onHighlightClick) {
       onHighlightClick({ highlightId, rect });
       return;
     }
+    // Earlier tokenizers could save just “GPT” within “GPT-4”. Keep the
+    // stored offsets so reopening the entry doesn't create a duplicate.
+    const previous = saved && saved.start >= start && saved.end <= end ? saved : undefined;
     onWordClick({
       blockId,
-      word,
-      startOffset: start,
-      endOffset: end,
+      word: previous ? text.slice(previous.start, previous.end) : word,
+      startOffset: previous?.start ?? start,
+      endOffset: previous?.end ?? end,
       sentence: sentenceSpan.cleanText,
-      vocabId,
+      vocabId: saved?.id,
       rect,
     });
   };
@@ -265,8 +268,8 @@ export const BionicText = memo(function BionicText({
           if (tok.kind === 'word') {
             const isActive =
               activeWordRange != null &&
-              activeWordRange.start === tok.start &&
-              activeWordRange.end === tok.end;
+              activeWordRange.start >= tok.start &&
+              activeWordRange.end <= tok.end;
             const tokVocab = vocabs.find((v) => v.end > tok.start && v.start < tok.end);
             const tokHighlight = highlights.find((h) => h.end > tok.start && h.start < tok.end);
             const pieces = bionicEnabled
@@ -280,7 +283,7 @@ export const BionicText = memo(function BionicText({
                 data-sample-word={isSample && SAMPLE_WORDS[blockId]?.includes(tok.text) ? 'true' : undefined}
                 data-active-word={isActive ? 'true' : undefined}
                 title={tokVocab?.meaning}
-                onClick={(e) => handleWordMouseClick(e, tok.text, tok.start, tok.end, tokVocab?.id, tokHighlight?.id)}
+                onClick={(e) => handleWordMouseClick(e, tok.text, tok.start, tok.end, tokVocab, tokHighlight?.id)}
               >
                 {pieces.map((piece) => {
                   const slices = mergeRangeDecorations(piece.text, piece.start, highlights, vocabs);

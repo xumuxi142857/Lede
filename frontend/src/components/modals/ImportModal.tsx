@@ -154,7 +154,7 @@ export function ImportModal({
     <ModalDialog
       open
       onClose={onClose}
-      title={zh ? '导入论文' : 'Import papers'}
+      title={t.importModal.title}
       footer={
         <>
           <button type="button" onClick={onClose}
@@ -164,7 +164,7 @@ export function ImportModal({
           <button type="button" disabled={!count || busy} onClick={handleSubmit}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)] disabled:opacity-45">
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {busy ? (zh ? '导入中…' : 'Importing…') : mode === 'arxiv' ? t.importModal.arxivFetch : t.importModal.start}
+            {busy ? t.importModal.uploading : mode === 'arxiv' ? t.importModal.arxivFetch : t.importModal.start}
             {count > 0 && !busy && ' (' + count + ')'}
           </button>
         </>
@@ -200,11 +200,11 @@ export function ImportModal({
                 (dragging ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]')}>
               <span className="inline-flex items-center gap-2 text-[14px] font-medium">
                 <Upload className="h-4 w-4 text-[var(--accent)]" />
-                {t.importModal.dropTitle}
+                {t.importModal.dropTitle}{zh ? '，或' : ' or'}
                 <span className="text-[var(--accent)]">{t.importModal.chooseFiles}</span>
               </span>
               <span className="mt-1 text-[12px] text-[var(--ink-muted)]">
-                {zh ? 'PDF 在本机解析，原文件不上传 · 每个文件最多 100 MB' : 'PDF files stay on this device · Up to 100 MB each'}
+                {t.importModal.dropSub}
               </span>
             </button>
             <input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple className="hidden"
@@ -229,8 +229,7 @@ export function ImportModal({
           </>
         ) : (
           <label className="block text-[12px] text-[var(--ink-secondary)]">
-            {zh ? '联网从 arXiv 下载 PDF，每行一个链接或编号。可指定 v1、v2 等版本，默认下载最新版。'
-              : 'Download PDFs from arXiv. Enter one URL or ID per line. Append v1, v2, etc. to choose a version, or omit it for the latest.'}
+            {t.importModal.arxivLabel}
             <textarea value={arxivText} rows={3} onChange={(e) => setArxivText(e.target.value)}
               placeholder={t.importModal.arxivPlaceholder}
               className="mt-1 block w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)]" />

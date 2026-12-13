@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Keyboard, RotateCcw } from 'lucide-react';
+import { BookOpen, Highlighter, Keyboard, Languages, Maximize2, Mouse, NotebookPen, PanelRight, RotateCcw, ZoomIn } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { ModalDialog } from './ModalDialog';
 
@@ -16,18 +16,20 @@ export function ShortcutsModal({
   defaultTab = 'guide',
   onRestoreGuide,
 }: ShortcutsModalProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [tab, setTab] = useState<'guide' | 'shortcuts'>(defaultTab);
 
   const guideItems = t.reader.guideItems.split('|').filter(Boolean);
+  const icons = [Languages, Highlighter, Mouse, Maximize2, ZoomIn, NotebookPen, PanelRight];
 
   const readGroup: Array<[string[], string]> = [
     [['B'], t.reader.scBionic],
     [['[', ']'], t.reader.scIntensity],
     [['Space'], t.reader.scSpace],
-    [['Shift', 'Click'], t.reader.scShiftClick],
+    [['Shift', lang === 'zh' ? '点击' : 'Click'], t.reader.scShiftClick],
     [['Ctrl', 'F'], t.reader.scFind],
-    [['Ctrl', '滚轮'], t.reader.scZoom],
+    [['Ctrl', lang === 'zh' ? '滚轮' : 'Wheel'], t.reader.scZoom],
+    [['Ctrl', '+ / −'], lang === 'zh' ? '放大或缩小' : 'Zoom in or out'],
     [['Ctrl', '0'], t.reader.scZoomReset],
   ];
 
@@ -68,6 +70,7 @@ export function ShortcutsModal({
         <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-[12.5px]">
           <button
             type="button"
+            aria-pressed={tab === 'guide'}
             onClick={() => setTab('guide')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors ${
               tab === 'guide'
@@ -80,6 +83,7 @@ export function ShortcutsModal({
           </button>
           <button
             type="button"
+            aria-pressed={tab === 'shortcuts'}
             onClick={() => setTab('shortcuts')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors ${
               tab === 'shortcuts'
@@ -108,19 +112,17 @@ export function ShortcutsModal({
       </div>
 
       {tab === 'guide' ? (
-        <ol className="space-y-2.5">
-          {guideItems.map((line, idx) => (
-            <li
-              key={idx}
-              className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]"
-            >
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[11px] font-semibold tabular-nums text-[var(--accent)]">
-                {idx + 1}
-              </span>
-              <span>{line}</span>
-            </li>
-          ))}
-        </ol>
+        <ul className="divide-y divide-[var(--border)]">
+          {guideItems.map((line, idx) => {
+            const Icon = icons[idx] ?? BookOpen;
+            return (
+              <li key={idx} className="flex items-start gap-3 px-1.5 py-3 text-[13.5px] leading-relaxed text-[var(--ink-secondary)]">
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span>{line}</span>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <div>

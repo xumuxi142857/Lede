@@ -18,6 +18,7 @@ import { api } from '../../api/client';
 import type { LangId, ModelStatus, ProviderPublic, PublicSettings, ThemeId, UpdateCheckResult } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { prepareBackup } from '../../utils/prepareBackup';
+import { PaperTones } from '../ui/PaperTones';
 import { ModalDialog } from '../ui/ModalDialog';
 
 interface SettingsModalProps {
@@ -683,28 +684,7 @@ export function SettingsModal({
               <span className="mb-1.5 block text-[12px] font-medium text-[var(--ink-secondary)]">
                 {t.settings.defaultTheme}
               </span>
-              <div className="flex gap-2">
-                {(
-                  [
-                    ['editorial', t.reader.themeEditorial, '#F8F7F2', '#222320'],
-                    ['sepia', t.reader.themeSepia, '#F4EFE4', '#2A241D'],
-                    ['mist', t.reader.themeMist, '#EEF2EC', '#1F2520'],
-                    ['graphite', t.reader.themeGraphite, '#242522', '#D5D1C8'],
-                  ] as const
-                ).map(([id, label, bg, fg]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onThemeChange(id)}
-                    style={{ backgroundColor: bg, color: fg }}
-                    className={`rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-shadow ${
-                      theme === id ? 'border-[var(--accent)] ring-2 ring-[var(--accent-ring)]' : 'border-[var(--border-strong)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <PaperTones theme={theme} onChange={onThemeChange} />
             </div>
           </div>
         </section>

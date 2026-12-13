@@ -47,6 +47,15 @@ def test_dehyphenation_rejoins_broken_words_and_preserves_compounds():
     assert join_lines_with_dehyphenation(["dy\x02", "namic graphs that explic\x02", "itly capture rela\x02", "tions."]) == "dynamic graphs that explicitly capture relations."
 
 
+def test_acronym_compounds_retain_hyphens_only_for_recognized_suffixes():
+    assert join_lines_with_dehyphenation(["An LLM-", "based method"]) == "An LLM-based method"
+    assert join_lines_with_dehyphenation(["BERT\x02", "style encoder"]) == "BERT-style encoder"
+    assert normalize_typography_spaces("AI\x02 assisted review") == "AI-assisted review"
+    assert join_lines_with_dehyphenation(["data-", "base"]) == "database"
+    assert join_lines_with_dehyphenation(["IN\x02", "formation"]) == "INformation"
+    assert normalize_typography_spaces("PIC\x02 TURE") == "PICTURE"
+
+
 def test_normalize_typography_spaces_and_cross_column_merge():
     raw = "action understanding ( Lian et al. , 2025 ; Cheng et al. , 2024 ; Li et al. , 2025a ) ."
     assert normalize_typography_spaces(raw) == "action understanding (Lian et al., 2025; Cheng et al., 2024; Li et al., 2025a)."

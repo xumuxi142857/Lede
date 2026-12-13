@@ -22,7 +22,9 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { BionicPrefs, BionicPreset, ReadingAlign, ReadingStatus, ThemeId } from '../../api/types';
-import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS, READING_FONT_PRESETS, resolveReadingFont } from '../../bionic/fixation';
+import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS, READING_FONT_PRESETS, resolveReadingFont, splitWordFixation } from '../../bionic/fixation';
+import { readerSize } from './readerZoom';
+import { PaperTones } from '../ui/PaperTones';
 import { useI18n } from '../../i18n';
 
 interface ReaderTopBarProps {
@@ -121,6 +123,8 @@ export function ReaderTopBar({
   const [typoOpen, setTypoOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
+  const [fontPane, setFontPane] = useState<'page' | 'bionic'>('page');
+  const zh = lang === 'zh';
   const activeFontId = resolveReadingFont(prefs.fontFamily).id;
   const currentAlign: ReadingAlign = prefs.textAlign ?? 'auto';
 
@@ -192,7 +196,7 @@ export function ReaderTopBar({
   };
 
   const stepFontSize = (delta: number) => {
-    const next = Math.max(13, Math.min(26, prefs.fontSize + delta));
+    const next = readerSize(prefs.fontSize + delta);
     onPrefsChange({ ...prefs, fontSize: next });
   };
 
@@ -203,8 +207,46 @@ export function ReaderTopBar({
         ? t.library.statusReading
         : t.library.statusUnread;
 
+  const previewWeight = prefs.preset === 'off' ? 400 : PRESET_RATIOS[prefs.preset].weight;
+  const previewInk = prefs.preset === 'off' ? 'var(--ink)' :
+    `color-mix(in oklab, var(--ink-anchor) ${prefs.tailOpacity * 100}%, var(--paper))`;
+  const presets = (
+    <div
+      role="group"
+      aria-label={zh ? '词首加粗' : 'Word emphasis'}
+      className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5"
+    >
+      {(
+        [
+          ['off', t.reader.bionicOff],
+          ['light', t.reader.bionicLight],
+          ['medium', t.reader.bionicMedium],
+          ['heavy', t.reader.bionicHeavy],
+        ] as const
+      ).map(([id, label]) => {
+        const active = prefs.preset === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={active}
+            title={zh ? '词首加粗 · ' + label : 'Word emphasis · ' + label}
+            onClick={() => selectPreset(id)}
+            className={`rounded-md px-2 py-1 text-[12px] leading-none transition-colors ${
+              active
+                ? 'bg-[var(--elevated)] font-semibold text-[var(--accent)] shadow-[var(--shadow-sm)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <header className="z-20 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--shell)]/95 px-3 py-1.5 backdrop-blur-sm select-none">
+    <header className="lede-reader-tools z-20 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--shell)]/95 px-3 py-1.5 backdrop-blur-sm select-none">
       {/* Left: home, TOC, title, status pill, page badge */}
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <button
@@ -252,42 +294,11 @@ export function ReaderTopBar({
       </div>
 
       {/* Right: grouped reading toolbar */}
-      <div role="toolbar" aria-label="Reader controls" className="flex shrink-0 items-center gap-1">
-        {/* Group 1: Bionic intensity */}
-        <div
-          role="group"
-          aria-label="Bionic reading preset"
-          className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5"
-        >
-          {(
-            [
-              ['off', t.reader.bionicOff],
-              ['light', t.reader.bionicLight],
-              ['medium', t.reader.bionicMedium],
-              ['heavy', t.reader.bionicHeavy],
-            ] as const
-          ).map(([id, label]) => {
-            const active = prefs.preset === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => selectPreset(id)}
-                className={`rounded-md px-2 py-1 text-[12px] leading-none transition-colors ${
-                  active
-                    ? 'bg-[var(--elevated)] font-semibold text-[var(--accent)] shadow-[var(--shadow-sm)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+      <div role="toolbar" aria-label={zh ? '阅读工具栏' : 'Reader controls'} className="flex shrink-0 items-center gap-1">
+        {presets}
 
         {/* Group 2: Layout (1-col / 2-col), Typography popover (Aa), Find */}
-        <div role="group" aria-label="Reading layout and search" className="flex items-center gap-0.5">
+        <div role="group" aria-label={zh ? '排版和搜索' : 'Reading layout and search'} className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() =>
@@ -312,6 +323,7 @@ export function ReaderTopBar({
             ref={typoBtnRef}
             type="button"
             onClick={() => togglePopover(typoBtnRef.current, typoRef.current, 384)}
+            aria-controls={typoId}
             aria-expanded={typoOpen}
             title={t.reader.typography}
             aria-label={t.reader.typography}
@@ -321,9 +333,10 @@ export function ReaderTopBar({
                 : 'text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
             }`}
           >
-            <span style={{ fontFamily: 'var(--font-reading-stix)' }} className="text-[14.5px] font-semibold">
+            <span style={{ fontFamily: 'var(--font-reading-stix)' }} className="text-[16px] font-semibold">
               Aa
             </span>
+            <span className="text-[12px] tabular-nums">{prefs.fontSize}</span>
           </button>
 
           <button
@@ -342,274 +355,274 @@ export function ReaderTopBar({
           ref={typoRef}
           id={typoId}
           {...({ popover: 'auto' } as Record<string, string>)}
-          className="lede-popover"
+          className="lede-popover lede-typography"
         >
-          <div className="lede-scroll max-h-[min(82vh,680px)] space-y-4 overflow-y-auto p-4 text-[12.5px]">
-            <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-              <span className="text-[13.5px] font-semibold text-[var(--ink)]">{t.reader.typography}</span>
-              <button
-                type="button"
-                onClick={() => onPrefsChange({ ...DEFAULT_BIONIC_PREFS })}
-                className="text-[11.5px] text-[var(--ink-muted)] hover:text-[var(--accent)]"
-              >
-                {t.reader.resetPrefs}
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 pt-2">
+            <div className="lede-pane-switch" role="group" aria-label={t.reader.typography}>
+              <button type="button" aria-pressed={fontPane === 'page'} onClick={() => setFontPane('page')}>
+                {zh ? '页面排版' : 'Page layout'}
+              </button>
+              <button type="button" aria-pressed={fontPane === 'bionic'} onClick={() => setFontPane('bionic')}>
+                {zh ? '词首加粗' : 'Word emphasis'}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => onPrefsChange({ ...DEFAULT_BIONIC_PREFS })}
+              className="rounded-md px-1.5 py-1 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--accent)]"
+            >
+              {t.reader.resetPrefs}
+            </button>
+          </div>
+          {fontPane === 'page' ? (
+            <div key="page" className="lede-type-body lede-scroll space-y-3.5 overflow-y-auto p-4 text-[12.5px]">
+              <PaperTones theme={theme} onChange={onThemeChange} />
 
-            {/* Paper tones */}
-            <div>
-              <span className="mb-2 block text-[11.5px] font-medium text-[var(--ink-muted)]">{t.reader.theme}</span>
-              <div className="grid grid-cols-4 gap-1.5">
-                {(
-                  [
-                    ['editorial', t.reader.themeEditorial, '#FDFCFA', '#202220'],
-                    ['sepia', t.reader.themeSepia, '#FAF6EC', '#29221A'],
-                    ['mist', t.reader.themeMist, '#F7FAF6', '#1E241F'],
-                    ['graphite', t.reader.themeGraphite, '#242522', '#D7D4CC'],
-                  ] as const
-                ).map(([id, label, bg, fg]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onThemeChange(id)}
-                    style={{ backgroundColor: bg, color: fg }}
-                    className={`rounded-lg border px-1.5 py-2 text-[12px] font-medium transition-shadow ${
-                      theme === id
-                        ? 'border-[var(--accent)] ring-2 ring-[var(--accent-ring)]'
-                        : 'border-[var(--border-strong)] hover:opacity-90'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Quick Font Size stepper + Columns */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
-                  {t.reader.fontSize}
-                </span>
-                <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1">
-                  <button
-                    type="button"
-                    onClick={() => stepFontSize(-1)}
-                    disabled={prefs.fontSize <= 13}
-                    aria-label="Decrease font size"
-                    className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="text-[12.5px] font-medium tabular-nums text-[var(--ink)]">
-                    {prefs.fontSize}px
+              {/* Quick Font Size stepper + Columns */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
+                    {t.reader.fontSize}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => stepFontSize(1)}
-                    disabled={prefs.fontSize >= 26}
-                    aria-label="Increase font size"
-                    className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
-                  {t.reader.layout}
-                </span>
-                <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1">
-                  <button
-                    type="button"
-                    onClick={() => onPrefsChange({ ...prefs, columns: 'single' })}
-                    className={`rounded-md py-1 text-[12px] font-medium transition-colors ${
-                      prefs.columns === 'single'
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {t.reader.layoutSingle}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onPrefsChange({ ...prefs, columns: 'two' })}
-                    className={`rounded-md py-1 text-[12px] font-medium transition-colors ${
-                      prefs.columns === 'two'
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {t.reader.layoutTwo}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Alignment toggle */}
-            <div>
-              <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
-                {t.reader.alignLabel}
-              </span>
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1 text-[11.5px]">
-                {(
-                  [
-                    ['auto', t.reader.alignAuto, t.reader.alignAutoHint],
-                    ['justify', t.reader.alignJustify, t.reader.alignJustify],
-                    ['left', t.reader.alignLeft, t.reader.alignLeft],
-                  ] as const
-                ).map(([id, label, tip]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    title={tip}
-                    onClick={() => onPrefsChange({ ...prefs, textAlign: id })}
-                    className={`rounded-md px-1.5 py-1 font-medium transition-colors ${
-                      currentAlign === id
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Bundled variable academic font presets */}
-            <div>
-              <span className="mb-2 block text-[11.5px] font-medium text-[var(--ink-muted)]">{t.reader.font}</span>
-              <div className="grid grid-cols-2 gap-2">
-                {READING_FONT_PRESETS.map((fp) => {
-                  const active = activeFontId === fp.id;
-                  return (
+                  <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1">
                     <button
-                      key={fp.id}
                       type="button"
-                      onClick={() => onPrefsChange({ ...prefs, fontFamily: fp.id })}
-                      className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                        active
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]'
-                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                      onClick={() => stepFontSize(-1)}
+                      disabled={prefs.fontSize <= 13}
+                      aria-label={zh ? '减小字号' : 'Decrease font size'}
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" className="rounded-md px-2 py-1 text-[12.5px] font-medium tabular-nums hover:bg-[var(--shell-hover)]"
+                      title={t.reader.zoomOsdReset} onClick={() => onPrefsChange({ ...prefs, fontSize: DEFAULT_BIONIC_PREFS.fontSize })}>
+                      {prefs.fontSize} px
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepFontSize(1)}
+                      disabled={prefs.fontSize >= 26}
+                      aria-label={zh ? '增大字号' : 'Increase font size'}
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
+                    {t.reader.layout}
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1">
+                    <button
+                      type="button"
+                      aria-pressed={prefs.columns === 'single'}
+                      onClick={() => onPrefsChange({ ...prefs, columns: 'single' })}
+                      className={`rounded-md py-1 text-[12px] font-medium transition-colors ${
+                        prefs.columns === 'single'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
                       }`}
                     >
-                      <span
-                        className="w-6 shrink-0 text-center text-[18px] leading-none font-medium text-[var(--ink)]"
-                        style={{ fontFamily: fp.cssVar }}
-                      >
-                        Aa
-                      </span>
-                      <span className="min-w-0 leading-tight">
-                        <span className="block truncate text-[12px] font-medium text-[var(--ink)]">{fp.name}</span>
-                        <span className="mt-0.5 block truncate text-[10.5px] text-[var(--ink-faint)]">
-                          {lang === 'en' ? fp.subEn : fp.subZh}
-                        </span>
-                      </span>
+                      {t.reader.layoutSingle}
                     </button>
-                  );
-                })}
+                    <button
+                      type="button"
+                      aria-pressed={prefs.columns === 'two'}
+                      onClick={() => onPrefsChange({ ...prefs, columns: 'two' })}
+                      className={`rounded-md py-1 text-[12px] font-medium transition-colors ${
+                        prefs.columns === 'two'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {t.reader.layoutTwo}
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            {/* Fine ergonomic sliders */}
-            <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-              <label className="block">
-                <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
-                  <span>{t.reader.fixationRatio}</span>
-                  <span className="tabular-nums text-[var(--ink-faint)]">{Math.round(prefs.ratio * 100)}%</span>
+              {/* Alignment toggle */}
+              <div>
+                <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
+                  {t.reader.alignLabel}
+                </span>
+                <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1 text-[11.5px]">
+                  {(
+                    [
+                      ['auto', t.reader.alignAuto, t.reader.alignAutoHint],
+                      ['justify', t.reader.alignJustify, t.reader.alignJustify],
+                      ['left', t.reader.alignLeft, t.reader.alignLeft],
+                    ] as const
+                  ).map(([id, label, tip]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      title={tip}
+                      aria-pressed={currentAlign === id}
+                      onClick={() => onPrefsChange({ ...prefs, textAlign: id })}
+                      className={`rounded-md px-1.5 py-1 font-medium transition-colors ${
+                        currentAlign === id
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
-                <input
-                  type="range"
-                  min={25}
-                  max={60}
-                  value={Math.round(prefs.ratio * 100)}
-                  onChange={(e) =>
-                    onPrefsChange({
-                      ...prefs,
-                      preset: prefs.preset === 'off' ? prefs.lastActivePreset : prefs.preset,
-                      ratio: Number(e.target.value) / 100,
-                    })
-                  }
-                  className="lede-range"
-                />
-              </label>
-              <label className="block">
-                <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
-                  <span>{t.reader.tailDimming}</span>
-                  <span className="tabular-nums text-[var(--ink-faint)]">{Math.round(prefs.tailOpacity * 100)}%</span>
+              </div>
+
+              {/* Bundled variable academic font presets */}
+              <div>
+                <span className="mb-2 block text-[11.5px] font-medium text-[var(--ink-muted)]">{t.reader.font}</span>
+                <div className="grid grid-cols-2 gap-2">
+                  {READING_FONT_PRESETS.map((fp) => {
+                    const active = activeFontId === fp.id;
+                    return (
+                      <button
+                        key={fp.id}
+                        aria-pressed={active}
+                        title={zh ? fp.subZh : fp.subEn}
+                        type="button"
+                        onClick={() => onPrefsChange({ ...prefs, fontFamily: fp.id })}
+                        className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <span className="truncate text-[16px] font-medium leading-tight" style={{ fontFamily: fp.cssVar }}>
+                          {fp.name}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <input
-                  type="range"
-                  min={76}
-                  max={100}
-                  value={Math.round(Math.max(0.76, Math.min(1, prefs.tailOpacity)) * 100)}
-                  onChange={(e) => onPrefsChange({ ...prefs, tailOpacity: Number(e.target.value) / 100 })}
-                  className="lede-range"
-                />
-              </label>
-              <label className="block">
-                <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
-                  <span>{t.reader.lineHeight}</span>
-                  <span className="tabular-nums text-[var(--ink-faint)]">{prefs.lineHeight.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={145}
-                  max={210}
-                  step={5}
-                  value={Math.round(prefs.lineHeight * 100)}
-                  onChange={(e) => onPrefsChange({ ...prefs, lineHeight: Number(e.target.value) / 100 })}
-                  className="lede-range"
-                />
-              </label>
-              {prefs.columns === 'single' && (
+              </div>
+
+              {/* Fine ergonomic sliders */}
+              <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
                 <label className="block">
                   <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
-                    <span>{t.reader.measure}</span>
-                    <span className="tabular-nums text-[var(--ink-faint)]">{prefs.measure}ch</span>
+                    <span>{t.reader.lineHeight}</span>
+                    <span className="tabular-nums text-[var(--ink-faint)]">{prefs.lineHeight.toFixed(2)}</span>
                   </div>
                   <input
                     type="range"
-                    min={56}
-                    max={84}
-                    step={2}
-                    value={prefs.measure}
-                    onChange={(e) => onPrefsChange({ ...prefs, measure: Number(e.target.value) })}
+                    min={145}
+                    max={210}
+                    step={5}
+                    value={Math.round(prefs.lineHeight * 100)}
+                    onChange={(e) => onPrefsChange({ ...prefs, lineHeight: Number(e.target.value) / 100 })}
                     className="lede-range"
                   />
                 </label>
-              )}
+                {prefs.columns === 'single' && (
+                  <label className="block">
+                    <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
+                      <span>{t.reader.measure}</span>
+                      <span className="tabular-nums text-[var(--ink-faint)]">{prefs.measure}ch</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={56}
+                      max={84}
+                      step={2}
+                      value={prefs.measure}
+                      onChange={(e) => onPrefsChange({ ...prefs, measure: Number(e.target.value) })}
+                      className="lede-range"
+                    />
+                  </label>
+                )}
+              </div>
             </div>
+          ) : (
+            <div key="bionic" className="lede-type-body lede-scroll space-y-4 overflow-y-auto p-4 text-[12.5px]">
+              <div className="lede-word-preview" style={{ fontFamily: resolveReadingFont(prefs.fontFamily).cssVar }}>
+                {['The', 'LLM', 'predicts', 'the', 'next', 'word'].map((word, index) => (
+                  <span key={word}>
+                    {index > 0 && ' '}
+                    {splitWordFixation(word, 0, prefs).map(piece => {
+                      const lead = prefs.preset !== 'off' && piece.lead;
+                      return (
+                        <span key={piece.start} style={{
+                          fontWeight: lead ? previewWeight : 400,
+                          color: lead ? 'var(--ink-anchor)' : previewInk,
+                        }}>{piece.text}</span>
+                      );
+                    })}
+                  </span>
+                ))}.
+              </div>
+              <div className="lede-preview-presets">{presets}</div>
+              <div className="space-y-3">
+                <label className="block">
+                  <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
+                    <span>{t.reader.fixationRatio}</span>
+                    <span className="tabular-nums text-[var(--ink-faint)]">{Math.round(prefs.ratio * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={25}
+                    max={60}
+                    value={Math.round(prefs.ratio * 100)}
+                    onChange={(e) =>
+                      onPrefsChange({
+                        ...prefs,
+                        preset: prefs.preset === 'off' ? prefs.lastActivePreset : prefs.preset,
+                        ratio: Number(e.target.value) / 100,
+                      })
+                    }
+                    className="lede-range"
+                  />
+                </label>
+                <label className="block">
+                  <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
+                    <span>{t.reader.tailDimming}</span>
+                    <span className="tabular-nums text-[var(--ink-faint)]">{Math.round(prefs.tailOpacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={76}
+                    max={100}
+                    value={Math.round(Math.max(0.76, Math.min(1, prefs.tailOpacity)) * 100)}
+                    onChange={(e) => onPrefsChange({ ...prefs, preset: prefs.preset === 'off' ? prefs.lastActivePreset : prefs.preset, tailOpacity: Number(e.target.value) / 100 })}
+                    className="lede-range"
+                  />
+                </label>
+              </div>
 
-            {/* Skip toggles */}
-            <div className="space-y-2 pt-0.5">
-              <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-[var(--ink-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={prefs.skipStopwords}
-                  onChange={(e) => onPrefsChange({ ...prefs, skipStopwords: e.target.checked })}
-                  className="h-3.5 w-3.5 rounded"
-                />
-                <span>{t.reader.skipStopwords}</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-[var(--ink-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={prefs.skipAcronyms}
-                  onChange={(e) => onPrefsChange({ ...prefs, skipAcronyms: e.target.checked })}
-                  className="h-3.5 w-3.5 rounded"
-                />
-                <span>{t.reader.skipAcronyms}</span>
-              </label>
+              {/* Skip toggles */}
+              <div className="space-y-2 pt-0.5">
+                <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-[var(--ink-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={prefs.skipStopwords}
+                    onChange={(e) => onPrefsChange({ ...prefs, skipStopwords: e.target.checked })}
+                    className="h-3.5 w-3.5 rounded"
+                  />
+                  <span>{t.reader.skipStopwords}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-[var(--ink-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={prefs.skipAcronyms}
+                    onChange={(e) => onPrefsChange({ ...prefs, skipAcronyms: e.target.checked })}
+                    className="h-3.5 w-3.5 rounded"
+                  />
+                  <span>{t.reader.skipAcronyms}</span>
+                </label>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <span role="separator" aria-orientation="vertical" className="mx-0.5 h-4 w-px bg-[var(--border-strong)]" />
 
         {/* Group 3: Split PDF, Notes, Focus Mode */}
-        <div role="group" aria-label="Panels" className="flex items-center gap-1">
+        <div role="group" aria-label={zh ? '对照和笔记' : 'Panels'} className="flex items-center gap-1">
           <button
             type="button"
             onClick={onTogglePdf}
@@ -660,7 +673,7 @@ export function ReaderTopBar({
         <span role="separator" aria-orientation="vertical" className="mx-0.5 h-4 w-px bg-[var(--border-strong)]" />
 
         {/* Group 4: Help/Guide, Settings, Overflow */}
-        <div role="group" aria-label="Utilities" className="flex items-center gap-0.5">
+        <div role="group" aria-label={zh ? '更多工具' : 'Utilities'} className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={onOpenShortcuts}

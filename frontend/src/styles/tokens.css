@@ -14,27 +14,29 @@
 
   /* 1. Ivory Gallery Study (default): crisp gallery cotton sheet resting on calm linen-stone desk */
   color-scheme: light;
-  --canvas: #ebe8e1;
-  --shell: #f4f2ee;
-  --shell-hover: #eae7e0;
-  --shell-active: #e2dfd7;
-  --surface: #faf9f6;
-  --paper: #fdfcfa;
-  --surface-subtle: #f3f1ec;
+  --canvas: #e9ebe7;
+  --shell: #f4f5f1;
+  --shell-hover: #e8ece6;
+  --shell-active: #dde7df;
+  --surface: #fafbf8;
+  --paper: var(--white-paper);
+  --white-paper: #fcfbf7;
+  --white-ink: #2e3432;
+  --surface-subtle: #f0f2ed;
   --elevated: #ffffff;
-  --ink: #202220;
-  --ink-anchor: #151715;
-  --ink-secondary: #464945;
-  --ink-muted: #6c706a;
-  --ink-faint: #92968f;
-  --border: #e5e2da;
-  --border-strong: #d0ccc1;
-  --accent: #255347;
-  --accent-hover: #1d4238;
-  --accent-soft: color-mix(in oklab, #255347 10%, transparent);
-  --accent-ring: color-mix(in oklab, #255347 34%, transparent);
+  --ink: var(--white-ink);
+  --ink-anchor: #242e2b;
+  --ink-secondary: #49544f;
+  --ink-muted: #606c66;
+  --ink-faint: #69756f;
+  --border: #e0e4dc;
+  --border-strong: #c7cec6;
+  --accent: #206053;
+  --accent-hover: #17493f;
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
+  --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
   --accent-contrast: #fcfbf9;
-  --cite-ink: #274c77;
+  --cite-ink: #335f79;
   --danger: #a63d33;
   --danger-soft: color-mix(in oklab, #a63d33 10%, transparent);
   --warn: #8a6020;
@@ -52,7 +54,7 @@
 
   --vocab-underline: color-mix(in oklab, var(--accent) 48%, transparent);
   --shadow-sm: 0 1px 2px rgba(22, 24, 22, 0.045);
-  --shadow-paper: 0 1px 2px rgba(22, 24, 22, 0.04), 0 14px 36px -18px rgba(22, 24, 22, 0.13), 0 0 0 1px rgba(22, 24, 22, 0.05);
+  --shadow-paper: 0 1px 3px #1a2d2410, 0 12px 42px -18px #1a302418, 0 0 0 1px #253b2c0d;
   --shadow-popover: 0 12px 30px -6px rgba(22, 24, 22, 0.14), 0 2px 8px rgba(22, 24, 22, 0.05);
   --shadow-dialog: 0 24px 60px -12px rgba(18, 20, 18, 0.22), 0 4px 14px rgba(18, 20, 18, 0.06);
   --backdrop: rgba(22, 24, 22, 0.34);
@@ -63,8 +65,8 @@
 
   /* Ergonomic reading defaults (overridden on reader article) */
   --reader-font: var(--font-reading-stix);
-  --reader-size: 17px;
-  --reader-leading: 1.72;
+  --reader-size: 18px;
+  --reader-leading: 1.7;
   --reader-measure: 66ch;
   --bionic-weight: 585;
   --bionic-tail-pct: 93%;
@@ -74,29 +76,30 @@
 }
 
 /* 2. Warm Book Paper: soft archival cream sheet on muted parchment desk */
-:root[data-theme="sepia"] {
+:root[data-theme="sepia"],
+.lede-tones [data-tone="sepia"] {
   color-scheme: light;
-  --canvas: #e5ded0;
-  --shell: #efe9dc;
-  --shell-hover: #e5ddcd;
-  --shell-active: #dcd3c1;
-  --surface: #f6f1e6;
-  --paper: #faf6ec;
+  --canvas: #e6dfd1;
+  --shell: #f1ece2;
+  --shell-hover: #eae2d5;
+  --shell-active: #e2dacb;
+  --surface: #faf5ea;
+  --paper: #f8f1e2;
   --surface-subtle: #eee7d8;
   --elevated: #fdfbf5;
-  --ink: #29221a;
-  --ink-anchor: #1d1711;
-  --ink-secondary: #4c4236;
-  --ink-muted: #73685a;
-  --ink-faint: #968a7a;
+  --ink: #3b342b;
+  --ink-anchor: #332d25;
+  --ink-secondary: #584d3d;
+  --ink-muted: #6c6150;
+  --ink-faint: #796b56;
   --border: #dfd6c4;
   --border-strong: #cabda6;
-  --accent: #265447;
-  --accent-hover: #1d4237;
-  --accent-soft: color-mix(in oklab, #265447 11%, transparent);
-  --accent-ring: color-mix(in oklab, #265447 34%, transparent);
+  --accent: #795124;
+  --accent-hover: #62411b;
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
+  --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
   --accent-contrast: #fcf9f2;
-  --cite-ink: #2d5375;
+  --cite-ink: #535f80;
   --hl-amber: rgba(228, 184, 76, 0.30);
   --hl-sage: rgba(104, 160, 124, 0.25);
   --hl-slate: rgba(102, 144, 184, 0.24);
@@ -109,27 +112,28 @@
 }
 
 /* 3. Mist Celadon Paper: whisper-cool botanical white sheet on soft sage-stone desk */
-:root[data-theme="mist"] {
+:root[data-theme="mist"],
+.lede-tones [data-tone="mist"] {
   color-scheme: light;
-  --canvas: #dee5dd;
-  --shell: #e9efe8;
-  --shell-hover: #dfe7de;
-  --shell-active: #d4dfd3;
-  --surface: #f1f5f0;
-  --paper: #f7faf6;
-  --surface-subtle: #e7ede6;
+  --canvas: #dce6e1;
+  --shell: #ebf1ed;
+  --shell-hover: #dce9e3;
+  --shell-active: #d3e3db;
+  --surface: #f5f9f5;
+  --paper: #eff6f0;
+  --surface-subtle: #e4eee7;
   --elevated: #fbfdfb;
-  --ink: #1e241f;
-  --ink-anchor: #131915;
-  --ink-secondary: #3f4841;
-  --ink-muted: #646f66;
-  --ink-faint: #869288;
-  --border: #d6dfd4;
-  --border-strong: #beccb9;
-  --accent: #245446;
-  --accent-hover: #1b4236;
-  --accent-soft: color-mix(in oklab, #245446 11%, transparent);
-  --accent-ring: color-mix(in oklab, #245446 34%, transparent);
+  --ink: #293c35;
+  --ink-anchor: #21332e;
+  --ink-secondary: #42584e;
+  --ink-muted: #566d62;
+  --ink-faint: #64766d;
+  --border: #d2e1d7;
+  --border-strong: #b6cdbf;
+  --accent: #1c5c50;
+  --accent-hover: #164b40;
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
+  --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
   --accent-contrast: #f7faf6;
   --cite-ink: #27516e;
   --hl-amber: rgba(228, 192, 92, 0.30);
@@ -144,29 +148,30 @@
 }
 
 /* 4. Graphite Studio Dark: matte obsidian desk with lifted warm-charcoal paper sheet */
-:root[data-theme="graphite"] {
+:root[data-theme="graphite"],
+.lede-tones [data-tone="graphite"] {
   color-scheme: dark;
-  --canvas: #151615;
-  --shell: #1b1c1a;
-  --shell-hover: #242623;
-  --shell-active: #2d2f2b;
-  --surface: #1f201e;
-  --paper: #242522;
-  --surface-subtle: #2b2d29;
-  --elevated: #30322e;
-  --ink: #d7d4cc;
-  --ink-anchor: #e8e5dd;
-  --ink-secondary: #b9b5ab;
-  --ink-muted: #949086;
-  --ink-faint: #706d64;
-  --border: #363833;
-  --border-strong: #4a4d46;
-  --accent: #82b5a4;
-  --accent-hover: #96c5b5;
-  --accent-soft: color-mix(in oklab, #82b5a4 15%, transparent);
-  --accent-ring: color-mix(in oklab, #82b5a4 38%, transparent);
+  --canvas: #171b1d;
+  --shell: #1d2224;
+  --shell-hover: #2b3335;
+  --shell-active: #313e3e;
+  --surface: #222829;
+  --paper: #242a2b;
+  --surface-subtle: #2d3334;
+  --elevated: #2d3536;
+  --ink: #d8dbd5;
+  --ink-anchor: #e3e5df;
+  --ink-secondary: #c1c9c2;
+  --ink-muted: #a7b3ae;
+  --ink-faint: #94a49d;
+  --border: #374143;
+  --border-strong: #4e5b5b;
+  --accent: #97cebc;
+  --accent-hover: #aadbc9;
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
+  --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
   --accent-contrast: #161816;
-  --cite-ink: #8cb4dc;
+  --cite-ink: #99c5df;
   --danger: #df7b71;
   --danger-soft: color-mix(in oklab, #df7b71 14%, transparent);
   --warn: #d6a95e;
@@ -180,7 +185,7 @@
   --hl-rose: rgba(208, 136, 148, 0.23);
   --hl-rose-bar: #d08894;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
-  --shadow-paper: 0 1px 2px rgba(0, 0, 0, 0.28), 0 20px 48px -16px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.055);
+  --shadow-paper: 0 0 0 1px #f5fff50a, 0 10px 30px -14px #0004;
   --shadow-popover: 0 14px 36px -6px rgba(0, 0, 0, 0.50), 0 0 0 1px var(--border);
   --shadow-dialog: 0 28px 68px -12px rgba(0, 0, 0, 0.62), 0 0 0 1px var(--border);
   --backdrop: rgba(10, 11, 10, 0.56);
@@ -188,6 +193,11 @@
   --scrollbar-thumb-hover: rgba(182, 177, 168, 0.38);
   accent-color: var(--accent);
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.lede-tones [data-tone="editorial"] {
+  --paper: var(--white-paper);
+  --ink: var(--white-ink);
 }
 
 @media (forced-colors: active) {

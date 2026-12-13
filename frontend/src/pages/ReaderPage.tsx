@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Search,
   Settings,
-  Sparkles,
   Trash2,
   Volume2,
   X,
@@ -59,6 +58,7 @@ import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { PaperPreview } from '../components/reader/PaperPreview';
 import { readerLayout, type Panel } from '../components/reader/readerLayout';
 import { readingPosition } from '../components/reader/readingPosition';
+import { readerSize, wheelSteps, zoomAnchor } from '../components/reader/readerZoom';
 import { ReaderTopBar } from '../components/reader/ReaderTopBar';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { ResizableHandle } from '../components/ui/ResizableHandle';
@@ -82,10 +82,10 @@ interface ReaderPageProps {
   onTitleLoaded?: (title: string) => void;
   onPaperDeleted?: () => void;
   showLlmGuide?: boolean;
-  onDismissLlmGuide?: () => void;
 }
 
 const PRESET_ORDER: readonly BionicPreset[] = ['off', 'light', 'medium', 'heavy'];
+const READING_ANCHOR = '.lede-word, .lede-spread-item, .lede-abstract, h1, h2, figure';
 const NO_HIGHLIGHTS: readonly HighlightRange[] = [];
 const NO_VOCAB: readonly VocabRange[] = [];
 const NEXT_STATUS: Record<ReadingStatus, ReadingStatus> = {
@@ -141,7 +141,6 @@ export function ReaderPage({
   onTitleLoaded,
   onPaperDeleted,
   showLlmGuide = false,
-  onDismissLlmGuide,
 }: ReaderPageProps) {
   const { t, lang } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -184,6 +183,8 @@ export function ReaderPage({
     const loaded = loadBionicPrefs();
     return { ...loaded, fontFamily: resolveReadingFont(loaded.fontFamily).id };
   });
+  const prefsRef = useRef(prefs);
+  const restoreZoom = useRef<(() => void) | undefined>(undefined);
   const [peeking, setPeeking] = useState(false);
   const [isSelecting, setIsSelecting] = useState(false);
   const [wantToc, setTocOpen] = useState(() => localStorage.getItem('lede.tocOpen') !== 'false');
@@ -222,14 +223,20 @@ export function ReaderPage({
     return () => window.removeEventListener('resize', resize);
   }, []);
 
+  const rememberLine = useCallback((wheel?: WheelEvent) => {
+    const area = scrollRef.current;
+    if (area && area.scrollTop > 2) restoreZoom.current = zoomAnchor(area, READING_ANCHOR, wheel);
+  }, []);
+
   const changePanel = useCallback((panel: Panel, open: boolean, persist = false) => {
+    rememberLine();
     setFocusMode(false);
     setLastPanel((prev) => open ? panel : prev === panel ? null : prev);
     if (panel === 'toc') setTocOpen(open);
     if (panel === 'notes') setNotesOpen(open);
     if (panel === 'pdf') setPdfOpen(open);
     if (persist && panel !== 'pdf') localStorage.setItem('lede.' + panel + 'Open', String(open));
-  }, []);
+  }, [rememberLine]);
   const [zoomOsd, setZoomOsd] = useState('');
   const zoomOsdTimerRef = useRef<number | null>(null);
   const [readerGuideOpen, setReaderGuideOpen] = useState(
@@ -314,16 +321,75 @@ export function ReaderPage({
   const [metaDrawerOpen, setMetaDrawerOpen] = useState(false);
   const [extractedModal, setExtractedModal] = useState<{ open: boolean; text: string }>({ open: false, text: '' });
 
-  const updatePrefs = (next: BionicPrefs) => {
+  // A hidden tab stays mounted. Read the latest settings when it becomes visible
+  // so an old tab never overwrites another paper's typography on the next wheel event.
+  const applyPrefs = useCallback((next: BionicPrefs, wheel?: WheelEvent) => {
+    if (JSON.stringify(next) === JSON.stringify(prefsRef.current)) return;
+    rememberLine(wheel);
+    prefsRef.current = next;
     setPrefs(next);
+  }, [rememberLine]);
+
+  useLayoutEffect(() => {
+    if (!isActive) return;
+    const sync = () => {
+      applyPrefs(loadBionicPrefs());
+      setReaderGuideOpen(localStorage.getItem('lede.readerGuideDismissed') !== 'true');
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'lede.bionicPrefs' || e.key === 'lede.readerGuideDismissed') sync();
+    };
+    sync();
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [isActive, applyPrefs]);
+
+  useLayoutEffect(() => {
+    restoreZoom.current?.();
+    restoreZoom.current = undefined;
+  }, [prefs, layout.toc, layout.notes, layout.pdf, focusMode]);
+
+  const updatePrefs = useCallback((next: BionicPrefs, wheel?: WheelEvent) => {
+    applyPrefs(next, wheel);
     localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
-  };
+  }, [applyPrefs]);
 
   const showZoomOsd = useCallback((label: string) => {
+    const stage = scrollRef.current;
+    if (stage) {
+      const { left, width } = stage.getBoundingClientRect();
+      stage.style.setProperty('--notice-left', `${left + width / 2}px`);
+    }
     setZoomOsd(label);
     if (zoomOsdTimerRef.current) window.clearTimeout(zoomOsdTimerRef.current);
     zoomOsdTimerRef.current = window.setTimeout(() => setZoomOsd(''), 1200);
   }, []);
+
+  const resizeText = useCallback((step: number, wheel?: WheelEvent) => {
+    const current = prefsRef.current;
+    const fontSize = step ? readerSize(current.fontSize + step) : DEFAULT_BIONIC_PREFS.fontSize;
+    if (fontSize !== current.fontSize) updatePrefs({ ...current, fontSize }, wheel);
+    showZoomOsd(`${t.reader.fontSize} ${fontSize} px`);
+  }, [showZoomOsd, t.reader.fontSize, updatePrefs]);
+
+  const figureRef = useRef<HTMLDivElement>(null);
+  const figureVisible = Boolean(lightbox);
+  useLayoutEffect(() => {
+    const el = figureRef.current;
+    if (!el || !figureVisible || !isActive) return;
+    const step = wheelSteps();
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const delta = step(event);
+      if (delta) setLightboxZoom(z => Math.max(0.75, Math.min(3.5, Math.round((z + delta * 0.2) * 100) / 100)));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [figureVisible, isActive]);
+
+  useEffect(() => {
+    if (lightboxZoom <= 1) setLightboxPan({ x: 0, y: 0 });
+  }, [lightboxZoom]);
 
   const openLightbox = useCallback((url: string, caption: string) => {
     setLightboxZoom(1);
@@ -332,8 +398,9 @@ export function ReaderPage({
   }, []);
 
   const toggleFocusMode = useCallback(() => {
+    rememberLine();
     setFocusMode((prev) => !prev);
-  }, []);
+  }, [rememberLine]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -504,7 +571,7 @@ export function ReaderPage({
           // Use the same probe as the scroll handler when resuming, so repeated
           // close/reopen cycles do not drift back a paragraph each time.
           const nextTop = Math.max(0, container.scrollTop + eRect.top - cRect.top - (instant ? 138 : cRect.height * 0.28));
-          container.scrollTo({ top: nextTop, behavior: instant ? 'auto' : 'smooth' });
+          container.scrollTo({ top: nextTop, behavior: instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
           setFlashedBlockId('');
           window.requestAnimationFrame(() => setFlashedBlockId(blockId));
           window.setTimeout(() => setFlashedBlockId((cur) => (cur === blockId ? '' : cur)), 1500);
@@ -553,7 +620,7 @@ export function ReaderPage({
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!isActive || preview) return;
+      if (!isActive || preview || document.querySelector('dialog[open]')) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setFindOpen(true);
@@ -566,16 +633,7 @@ export function ReaderPage({
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) {
         if (!isTypingTarget(e.target)) {
           e.preventDefault();
-          setPrefs((prev) => {
-            const nextSize =
-              e.key === '0'
-                ? DEFAULT_BIONIC_PREFS.fontSize
-                : Math.max(13, Math.min(26, prev.fontSize + (e.key === '-' ? -1 : 1)));
-            const next = { ...prev, fontSize: nextSize };
-            localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
-            showZoomOsd(`${t.reader.fontSize} ${nextSize}px`);
-            return next;
-          });
+          resizeText(e.key === '0' ? 0 : e.key === '-' ? -1 : 1);
           return;
         }
       }
@@ -600,29 +658,16 @@ export function ReaderPage({
       }
       if (keyLow === 'b' && !e.repeat) {
         e.preventDefault();
-        setPrefs((prev) => {
-          const next: BionicPrefs =
-            prev.preset === 'off' ? { ...prev, preset: prev.lastActivePreset } : { ...prev, preset: 'off' };
-          localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
-          return next;
-        });
+        const prev = prefsRef.current;
+        updatePrefs({ ...prev, preset: prev.preset === 'off' ? prev.lastActivePreset : 'off' });
       } else if ((e.key === '[' || e.key === ']') && !e.repeat) {
         e.preventDefault();
-        setPrefs((prev) => {
-          const idx = PRESET_ORDER.indexOf(prev.preset);
-          const nextPreset = PRESET_ORDER[Math.max(0, Math.min(PRESET_ORDER.length - 1, idx + (e.key === ']' ? 1 : -1)))];
-          const next: BionicPrefs =
-            nextPreset === 'off'
-              ? { ...prev, preset: 'off' }
-              : {
-                  ...prev,
-                  preset: nextPreset,
-                  lastActivePreset: nextPreset,
-                  ratio: PRESET_RATIOS[nextPreset].ratio,
-                  tailOpacity: PRESET_RATIOS[nextPreset].tailOpacity,
-                };
-          localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
-          return next;
+        const prev = prefsRef.current;
+        const idx = PRESET_ORDER.indexOf(prev.preset);
+        const preset = PRESET_ORDER[Math.max(0, Math.min(PRESET_ORDER.length - 1, idx + (e.key === ']' ? 1 : -1)))];
+        updatePrefs(preset === 'off' ? { ...prev, preset } : {
+          ...prev, preset, lastActivePreset: preset,
+          ratio: PRESET_RATIOS[preset].ratio, tailOpacity: PRESET_RATIOS[preset].tailOpacity,
         });
       } else if (keyLow === 'f' && !e.repeat) {
         e.preventDefault();
@@ -633,7 +678,7 @@ export function ReaderPage({
       } else if (keyLow === 'n' && !e.repeat) {
         e.preventDefault();
         changePanel('notes', !notesOpen, true);
-      } else if (e.code === 'Space' && !e.repeat) {
+      } else if (e.code === 'Space' && !e.repeat && !(e.target instanceof Element && e.target.closest('button, a'))) {
         e.preventDefault();
         setPeeking(true);
       }
@@ -651,28 +696,24 @@ export function ReaderPage({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releasePeek);
     };
-  }, [dismissFloating, findOpen, isActive, preview, showZoomOsd, t.reader.fontSize, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel]);
+  }, [dismissFloating, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel]);
 
-  // Smooth Ctrl + mouse-wheel reading font zoom directly over the prose canvas
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !isActive) return;
+  // Listen on the active reader, including its toolbar and margins. The PDF
+  // and the enlarged figure each own a separate, non-passive wheel listener.
+  useLayoutEffect(() => {
+    const root = scrollRef.current?.closest<HTMLElement>('.lede-reader-shell');
+    if (!root || !isActive || preview) return;
+    const step = wheelSteps();
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if ((!e.ctrlKey && !e.metaKey) || e.altKey || !e.deltaY || !(e.target instanceof Element)) return;
+      if (e.target.closest('.lede-reader-pdf, .lede-lightbox, dialog')) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 1 : -1;
-      setPrefs((prev) => {
-        const nextSize = Math.max(13, Math.min(26, prev.fontSize + delta));
-        if (nextSize === prev.fontSize) return prev;
-        const next = { ...prev, fontSize: nextSize };
-        localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
-        showZoomOsd(`${t.reader.fontSize} ${nextSize}px`);
-        return next;
-      });
+      const delta = step(e);
+      if (delta) resizeText(delta, e);
     };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [isActive, preview, showZoomOsd, t.reader.fontSize]);
+    root.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => root.removeEventListener('wheel', onWheel, true);
+  }, [isActive, preview, resizeText]);
 
   const blockIndex = useMemo(() => new Map((content?.blocks ?? []).map((b) => [b.id, b])), [content]);
   const blockSetters = useMemo(() => new Map((content?.blocks ?? []).map(({ id }) => [
@@ -759,6 +800,8 @@ export function ReaderPage({
       flush();
       if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
       if (zoomOsdTimerRef.current) window.clearTimeout(zoomOsdTimerRef.current);
+      setZoomOsd('');
+      setPeeking(false);
     };
   }, [position, isActive]);
 
@@ -1256,7 +1299,7 @@ export function ReaderPage({
     prefs.preset === 'off' ? 400 : PRESET_RATIOS[prefs.preset]?.weight ?? 585;
   const proseStyle = {
     '--reader-font': resolveReadingFont(prefs.fontFamily).cssVar,
-    '--reader-size': `${isTwoCol ? Math.max(13, prefs.fontSize - 1) : prefs.fontSize}px`,
+    '--reader-size': `${prefs.fontSize}px`,
     '--reader-leading': String(isTwoCol ? Math.max(1.52, Number((prefs.lineHeight - 0.08).toFixed(2))) : prefs.lineHeight),
     '--reader-measure': `${prefs.measure}ch`,
     '--bionic-weight': String(bionicWeight),
@@ -1364,7 +1407,7 @@ export function ReaderPage({
         {tocOpen && (
           <>
             <aside style={{ width: layout.toc }} className="lede-reader-toc lede-scroll h-full shrink-0 overflow-y-auto bg-[var(--shell)] px-3 py-5">
-              <div className="mb-2.5 px-2 text-[11px] font-semibold tracking-[0.06em] uppercase text-[var(--ink-faint)]">
+              <div className="mb-2.5 px-2 text-[12px] font-semibold tracking-[0.05em] uppercase text-[var(--ink-muted)]">
                 {t.reader.toc}
               </div>
               {content && content.toc.length > 0 ? (
@@ -1375,6 +1418,8 @@ export function ReaderPage({
                       <button
                         key={item.block_id}
                         type="button"
+                        title={item.text}
+                        aria-current={active ? 'location' : undefined}
                         onClick={() => {
                           if (layout.overlay) changePanel('toc', false);
                           jumpToBlock(item.block_id);
@@ -1387,7 +1432,7 @@ export function ReaderPage({
                         }`}
                       >
                         <span className="truncate">{item.text}</span>
-                        <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--ink-faint)]">
+                        <span className="shrink-0 text-[11px] tabular-nums text-[var(--ink-muted)]">
                           {item.page_idx + 1}
                         </span>
                       </button>
@@ -1404,7 +1449,7 @@ export function ReaderPage({
               min={180}
               max={320}
               defaultWidth={228}
-              onChange={setTocWidth}
+              onChange={(w) => { rememberLine(); setTocWidth(w); }}
               onCommit={(w) => localStorage.setItem('lede.tocW', String(w))}
             />
           </>
@@ -1473,78 +1518,14 @@ export function ReaderPage({
                 data-selecting={isSelecting ? 'true' : 'false'}
               >
                 {/* Editorial masthead */}
-                <header className="lede-ui-reset mb-9 border-b border-[var(--border)] pb-7">
+                <header className="lede-masthead lede-ui-reset">
                   {paper.parse_error_code && (
                     <p role="status" className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-[12.5px]">
                       {lang === 'zh' ? '重新解析未完成，已保留上次的正文和批注。' : 'Reparse incomplete. The previous text and annotations are preserved.'}
                       {' '}{paper.parse_error}
                     </p>
                   )}
-                  {paper.is_sample && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = blockRefs.current.get('p1-b2')?.querySelector<HTMLElement>('[data-sample-word="true"]');
-                        if (!target) return;
-                        window.getSelection()?.removeAllRanges();
-                        target.scrollIntoView({ block: 'center', behavior: 'instant' });
-                        target.click();
-                      }}
-                      className="mb-3 inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] px-3 py-1.5 text-[13px] text-[var(--accent)] hover:underline"
-                    >
-                      <Languages className="h-4 w-4" />
-                      {lang === 'zh' ? '试点 prosody，无需配置' : 'Try “prosody” without setup'}
-                    </button>
-                  )}
-                  {readerGuideOpen && (
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/80 px-3.5 py-2 text-[11.5px] text-[var(--ink-secondary)]">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                        <span>{t.reader.guideBarClickWord}</span>
-                        <span className="text-[var(--border-strong)]">·</span>
-                        <span>{t.reader.guideBarDragSent}</span>
-                        <span className="text-[var(--border-strong)]">·</span>
-                        <span>{t.reader.guideBarHoldSpace}</span>
-                        <span className="text-[var(--border-strong)]">·</span>
-                        <span>{t.reader.guideBarCtrlWheel}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReaderGuideOpen(false);
-                          localStorage.setItem('lede.readerGuideDismissed', 'true');
-                        }}
-                        className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
-                      >
-                        {t.reader.guideBarDismiss}
-                      </button>
-                    </div>
-                  )}
-                  {showLlmGuide && !paper.is_sample && (
-                    <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-[12px] text-[var(--ink-secondary)]">
-                      <span>{t.library.llmGuideText}</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSettings(true)}
-                          className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
-                        >
-                          {t.library.llmGuideBtn}
-                        </button>
-                        {onDismissLlmGuide && (
-                          <button
-                            type="button"
-                            onClick={onDismissLlmGuide}
-                            aria-label="Dismiss"
-                            className="rounded p-0.5 text-[var(--ink-faint)] hover:text-[var(--ink)]"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
+                  <div className="lede-journal flex flex-wrap items-center gap-2 text-[12px] empty:hidden">
                     {paper.venue_short && (
                       <span
                         title={paper.venue}
@@ -1567,37 +1548,32 @@ export function ReaderPage({
                     {paper.doi && <span className="truncate text-[var(--ink-faint)]">DOI {paper.doi}</span>}
                   </div>
                   <h1
-                    className="text-[28px] leading-[1.26] font-semibold tracking-[-0.022em] text-[var(--ink)] sm:text-[32px]"
+                    className="font-semibold tracking-[-0.018em] text-[var(--ink)]"
                     style={{ fontFamily: 'var(--font-reading-serif)' }}
                   >
                     {paper.title}
                   </h1>
                   {paper.authors.length > 0 && (
-                    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13.5px] text-[var(--ink-secondary)]">
+                    <div className="lede-authors flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[var(--ink-secondary)]">
                       {paper.authors.map((author, idx) => (
                         <span key={`${author}-${idx}`} className="inline-flex items-center gap-1">
-                          <span className={idx === 0 ? 'font-medium text-[var(--ink)]' : ''}>{author}</span>
-                          {idx === 0 && (
-                            <span className="rounded bg-[var(--shell)] px-1 py-0 text-[10px] text-[var(--ink-faint)]">
-                              {t.reader.firstAuthorTag}
-                            </span>
-                          )}
+                          <span title={idx === 0 ? t.reader.firstAuthorTag : undefined}>{author}</span>
                         </span>
                       ))}
                     </div>
                   )}
                   {paper.one_liner && (
-                    <p className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                    <p className="lede-summary">
                       {paper.one_liner}
                     </p>
                   )}
                   {paper.abstract && !bodyBlocks.some((b) => b.type === 'abstract') && (
-                    <div className="mt-6 rounded-xl border-l-2 border-[var(--accent)] bg-[var(--surface-subtle)] px-5 py-4">
+                    <div className="lede-abstract">
                       <div className="mb-1.5 text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--accent)]">
                         {t.reader.abstract}
                       </div>
                       <p
-                        className="text-[15px] leading-[1.75] text-[var(--ink-secondary)]"
+                        className="m-0"
                         style={{ fontFamily: 'var(--reader-font)' }}
                       >
                         {paper.abstract}
@@ -1605,6 +1581,45 @@ export function ReaderPage({
                     </div>
                   )}
                 </header>
+
+                {readerGuideOpen && !focusMode && (
+                  <aside className="lede-reading-hint lede-ui-reset">
+                    {paper.is_sample ? (
+                      <button
+                        type="button"
+                        className="lede-inline-action"
+                        onClick={() => {
+                          const target = blockRefs.current.get('p1-b2')?.querySelector<HTMLElement>('[data-sample-word="true"]');
+                          if (!target) return;
+                          window.getSelection()?.removeAllRanges();
+                          target.scrollIntoView({ block: 'center', behavior: 'instant' });
+                          target.click();
+                        }}
+                      >
+                        <Languages className="h-3.5 w-3.5" />
+                        {lang === 'zh' ? '查看 prosody 的释义' : 'Look up “prosody”'}
+                      </button>
+                    ) : showLlmGuide ? (
+                      <button type="button" className="lede-inline-action" onClick={() => onOpenSettings(true)}>
+                        {t.library.llmGuideBtn}
+                      </button>
+                    ) : <span>{t.reader.guideBarClickWord}</span>}
+                    <span>{lang === 'zh' ? '选中句子可高亮或批注' : 'Select text to highlight or annotate'}</span>
+                    <span>{t.reader.guideBarCtrlWheel}</span>
+                    <button
+                      type="button"
+                      className="lede-hide-hint lede-tb-btn"
+                      title={t.reader.guideBarDismiss}
+                      aria-label={t.reader.guideBarDismiss}
+                      onClick={() => {
+                        setReaderGuideOpen(false);
+                        localStorage.setItem('lede.readerGuideDismissed', 'true');
+                      }}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </aside>
+                )}
 
                 {/* Body blocks grouped by source page so two-column mode reads cleanly spread by spread */}
                 <div className={isTwoCol ? 'space-y-10' : 'space-y-5'}>
@@ -1735,7 +1750,7 @@ export function ReaderPage({
 
                     const wrapCls =
                       blk.type === 'abstract'
-                        ? 'rounded-xl border-l-2 border-[var(--accent)] bg-[var(--surface-subtle)] px-5 py-4 text-[0.94em]'
+                        ? 'lede-abstract'
                         : blk.type === 'footnote'
                           ? 'border-t border-[var(--border)] pt-2 text-[0.82em] leading-[1.6] text-[var(--ink-muted)]'
                           : '';
@@ -1941,7 +1956,7 @@ export function ReaderPage({
           )}
 
           {zoomOsd && (
-            <div className="pointer-events-none fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)]/95 px-3.5 py-1.5 text-[12px] font-medium tabular-nums text-[var(--ink)] shadow-[var(--shadow-popover)] backdrop-blur-sm">
+            <div role="status" className="lede-zoom-notice pointer-events-none fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)]/95 px-3.5 py-1.5 text-[12px] font-medium tabular-nums text-[var(--ink)] shadow-[var(--shadow-popover)] backdrop-blur-sm">
               <span>{zoomOsd}</span>
               <span className="text-[11px] font-normal text-[var(--ink-faint)]">· {t.reader.zoomOsdReset}</span>
             </div>
@@ -1957,7 +1972,7 @@ export function ReaderPage({
               min={320}
               max={680}
               defaultWidth={460}
-              onChange={setPdfWidth}
+              onChange={(w) => { rememberLine(); setPdfWidth(w); }}
               onCommit={(w) => localStorage.setItem('lede.pdfW', String(w))}
             />
             <PdfComparePane
@@ -1980,7 +1995,7 @@ export function ReaderPage({
               min={280}
               max={680}
               defaultWidth={360}
-              onChange={setNotesWidth}
+              onChange={(w) => { rememberLine(); setNotesWidth(w); }}
               onCommit={(w) => localStorage.setItem('lede.notesW', String(w))}
             />
             <NotesSidebar
@@ -1988,6 +2003,7 @@ export function ReaderPage({
               isWide={notesWidth >= 500}
               onToggleWide={() => {
                 const next = notesWidth >= 500 ? 360 : 540;
+                rememberLine();
                 setNotesWidth(next);
                 localStorage.setItem('lede.notesW', String(next));
               }}
@@ -2571,22 +2587,14 @@ export function ReaderPage({
       {lightbox && (
         <div
           onClick={() => setLightbox(null)}
-          onWheel={(e) => {
-            e.preventDefault();
-            const step = e.deltaY < 0 ? 0.2 : -0.2;
-            setLightboxZoom((z) => {
-              const next = Math.max(0.75, Math.min(3.5, Number((z + step).toFixed(2))));
-              if (next <= 1) setLightboxPan({ x: 0, y: 0 });
-              return next;
-            });
-          }}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--backdrop)] p-6 backdrop-blur-xs"
+          ref={figureRef}
+          className="lede-lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--backdrop)] p-6 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[90vh] max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-[var(--shadow-dialog)]"
+            className="relative flex max-h-[90vh] max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-dialog)]"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-[#e5e2da] bg-[#faf9f6] px-4 py-2 text-[12px] text-[#464945]">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--shell)] px-4 py-2 text-[12px] text-[var(--ink-secondary)]">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -2701,6 +2709,8 @@ export function ReaderPage({
         onRestoreGuide={() => {
           localStorage.removeItem('lede.readerGuideDismissed');
           setReaderGuideOpen(true);
+          setFocusMode(false);
+          requestAnimationFrame(() => scrollRef.current?.querySelector('.lede-reading-hint')?.scrollIntoView({ block: 'nearest' }));
         }}
       />
 

@@ -19,6 +19,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { PaperTones } from '../ui/PaperTones';
 import { api } from '../../api/client';
 import type {
   Collection,
@@ -604,30 +605,7 @@ export function LibrarySidebar({
             <Settings className="h-4 w-4 text-[var(--ink-muted)]" />
             <span>{t.nav.settings}</span>
           </button>
-          <div className="flex items-center gap-1 pr-1.5" aria-label={t.reader.theme}>
-            {(
-              [
-                ['editorial', t.reader.themeEditorial, '#FDFCFA'],
-                ['sepia', t.reader.themeSepia, '#FAF6EC'],
-                ['mist', t.reader.themeMist, '#F7FAF6'],
-                ['graphite', t.reader.themeGraphite, '#242522'],
-              ] as const
-            ).map(([id, label, swatch]) => (
-              <button
-                key={id}
-                type="button"
-                title={label}
-                aria-label={label}
-                onClick={() => onThemeChange(id)}
-                style={{ backgroundColor: swatch }}
-                className={`h-4 w-4 rounded-full border transition-transform ${
-                  theme === id
-                    ? 'scale-110 border-[var(--accent)] ring-2 ring-[var(--accent-ring)]'
-                    : 'border-[var(--border-strong)] opacity-75 hover:opacity-100'
-                }`}
-              />
-            ))}
-          </div>
+          <PaperTones theme={theme} onChange={onThemeChange} compact />
         </div>
       </div>
 

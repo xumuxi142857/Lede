@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { wheelSteps, zoomAnchor } from './readerZoom';
 import { useI18n } from '../../i18n';
 
 interface PdfDocLike {
@@ -156,7 +157,7 @@ export function PdfComparePane({
   preview = false,
   onPageChange,
 }: PdfComparePaneProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const programmaticScrollUntilRef = useRef(0);
@@ -193,20 +194,36 @@ export function PdfComparePane({
     return () => window.clearTimeout(timer);
   }, [displayWidth]);
 
-  // Smooth Ctrl + mouse-wheel zooming directly inside the original PDF pane
-  useEffect(() => {
-    const el = bodyRef.current;
+  const zoomRef = useRef(1);
+  const restoreZoom = useRef<(() => void) | undefined>(undefined);
+  const resizePdf = useCallback((direction: number, event?: WheelEvent) => {
+    const next = direction ? Math.max(0.65, Math.min(2.4, Math.round((zoomRef.current + direction * .1) * 100) / 100)) : 1;
+    if (next === zoomRef.current) return;
+    const area = bodyRef.current;
+    if (area) restoreZoom.current = zoomAnchor(area, '[data-pdf-page]', event);
+    zoomRef.current = next;
+    setZoom(next);
+  }, []);
+
+  useLayoutEffect(() => {
+    restoreZoom.current?.();
+    restoreZoom.current = undefined;
+  }, [zoom]);
+
+  useLayoutEffect(() => {
+    const el = bodyRef.current?.parentElement;
     if (!el) return;
+    const step = wheelSteps();
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if ((!e.ctrlKey && !e.metaKey) || e.altKey || !e.deltaY) return;
       e.preventDefault();
       e.stopPropagation();
-      const step = e.deltaY < 0 ? 0.12 : -0.12;
-      setZoom((z) => Math.max(0.65, Math.min(2.4, Number((z + step).toFixed(2)))));
+      const delta = step(e);
+      if (delta) resizePdf(delta, e);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [resizePdf]);
 
   useEffect(() => {
     let cancelled = false;
@@ -268,7 +285,7 @@ export function PdfComparePane({
     const offsetInPage = yFraction * pRect.height;
     const top = Math.max(0, container.scrollTop + (pRect.top - cRect.top) + offsetInPage - cRect.height * 0.18);
     programmaticScrollUntilRef.current = performance.now() + 450;
-    container.scrollTo({ top, behavior });
+    container.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : behavior });
     setVisiblePage(pageNum);
   }, []);
 
@@ -392,24 +409,26 @@ export function PdfComparePane({
         <div className="flex items-center gap-0.5">
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.15).toFixed(2))))}
-            aria-label="Zoom out"
+            onClick={() => resizePdf(-1)}
+            disabled={zoom <= .65}
+            aria-label={lang === 'zh' ? '缩小原 PDF' : 'Zoom out'}
             className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
           >
             <ZoomOut className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => setZoom(1)}
-            title="Reset zoom"
+            onClick={() => resizePdf(0)}
+            title={lang === 'zh' ? '恢复原 PDF 大小' : 'Reset zoom'}
             className="rounded px-1.5 py-0.5 text-[11px] tabular-nums text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
           >
             {Math.round(zoom * 100)}%
           </button>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-            aria-label="Zoom in"
+            onClick={() => resizePdf(1)}
+            disabled={zoom >= 2.4}
+            aria-label={lang === 'zh' ? '放大原 PDF' : 'Zoom in'}
             className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
           >
             <ZoomIn className="h-3.5 w-3.5" />
@@ -417,7 +436,7 @@ export function PdfComparePane({
           {!preview && <button
             type="button"
             onClick={onClose}
-            aria-label="Close PDF pane"
+            aria-label={lang === 'zh' ? '关闭原 PDF' : 'Close PDF pane'}
             className="ml-1 rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
           >
             <X className="h-3.5 w-3.5" />

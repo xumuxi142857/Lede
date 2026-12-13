@@ -22,7 +22,6 @@ import {
   Plus,
   Quote,
   Redo2,
-  Sparkles,
   Undo2,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
@@ -554,12 +553,10 @@ export function RichNoteEditor({
         >
           <EditorContent editor={editor} />
 
-          {/* Zero-blank-page starter chips for effortless first-time note taking */}
           {isEmpty && (templates.length > 0 || quickActions.length > 0) && (
-            <div className="mt-5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)]/75 p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-                <Sparkles className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />
-                <span>{t.reader.noteStarterHint}</span>
+            <div className="mt-3 border-t border-[var(--border)] pt-3">
+              <div className="mb-2 text-[12px] font-medium text-[var(--ink-muted)]">
+                {t.reader.noteStarterHint}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {templates.map((tpl) => (

@@ -66,7 +66,7 @@
       <section class="hero">
         <div class="container">
           <div class="hero-copy">
-            <p class="eyebrow" data-i18n="eyebrow">Windows 桌面端 · 纯本地 · MIT 开源</p>
+            <p class="eyebrow" data-i18n="eyebrow">Windows 桌面端 · 本地解析 · MIT 开源</p>
             <h1 class="hero-title">
               <span data-i18n="heroLine1">本地读英文论文。</span>
               <span class="hero-title-muted" data-i18n="heroLine2">词首轻加粗，生词随手查。</span>
@@ -95,7 +95,7 @@
                 <span class="btn-meta" id="hero-portable-size">.zip</span>
               </a>
               <span class="hero-ver">
-                <span id="release-version">v0.5.0</span>
+                <span id="release-version">v0.5.1</span>
                 <span aria-hidden="true"> · </span>
                 <a
                   href="https://github.com/xumuxi142857/Lede/releases"
@@ -156,7 +156,7 @@
                     <span class="meta-mono">p. 1 / 2</span>
                   </div>
                   <h2 class="demo-heading">1. Introduction</h2>
-                  <p class="demo-try" data-i18n="tryWord">试点虚线词 prosody，查看本句释义</p>
+                  <p class="demo-try" data-i18n="tryWord">点击下方的 prosody 查看释义。</p>
                   <p class="demo-para" id="demo-p1"></p>
                   <p class="demo-para" id="demo-p2"></p>
                 </article>
@@ -179,7 +179,7 @@
               </div>
 
               <div class="stage-bar">
-                <span data-i18n="demoHint">可交互：切「关 / 轻 / 中 / 重」、点虚线单词、点 [1] 或 Fig. 1，也可切到左上角「主页」看专栏树。</span>
+                <span data-i18n="demoHint">试试不同的加粗程度。点击 [1] 看文献，点击 Fig. 1 看图。</span>
                 <span class="stage-stat" id="demo-vocab-count"></span>
               </div>
             </div>
@@ -234,7 +234,7 @@
                       </div>
                       <div class="tree-child">
                         <span class="tree-kind" data-i18n="treeNote">笔记</span>
-                        <span class="tree-muted" data-i18n="treeNoteSample">模态共享与私有特征拆分后，缺失视觉输入下掉点小很多</span>
+                        <span class="tree-muted" data-i18n="treeNoteSample">分开建模后，缺少视频时的准确率下降更少。</span>
                       </div>
                       <div class="tree-child">
                         <span class="tree-kind" data-i18n="treeHighlights">高亮</span>
@@ -259,7 +259,7 @@
                         <span class="tree-pill" data-i18n="treeSplit">对照原 PDF</span>
                       </div>
                       <div class="tree-child">
-                        <span class="tree-muted" data-i18n="treeEmpty">记笔记、高亮或存生词后会出现在这里</span>
+                        <span class="tree-muted" data-i18n="treeEmpty">这篇论文的笔记、高亮和生词会显示在这里。</span>
                       </div>
                     </div>
                   </div>
@@ -267,7 +267,7 @@
               </div>
 
               <div class="stage-bar">
-                <span data-i18n="libHint">支持论文拖进专栏、专题笔记、arXiv 编号拉取与重复 PDF 提醒。</span>
+                <span data-i18n="libHint">展开论文标题旁的箭头，查看笔记、高亮和生词。</span>
                 <button type="button" class="stage-link" id="back-to-reader" data-i18n="backReader">回到阅读预览 →</button>
               </div>
             </div>
@@ -283,7 +283,7 @@
             <div class="tile tile-wide">
               <div class="tile-head">
                 <h2 data-i18n="t1Title">四套纸色，六种字体</h2>
-                <p data-i18n="t1Sub">混色实墨而非半透明，久读不发虚。</p>
+                <p data-i18n="t1Sub">按阅读习惯调整字号、行距和词首加粗程度。</p>
               </div>
               <div class="paper-swatches">
                 <button type="button" class="paper-chip" data-set-theme="editorial">
@@ -321,7 +321,7 @@
             <div class="tile">
               <div class="tile-head">
                 <h2 data-i18n="t2Title">离线拆解双栏与图表</h2>
-                <p data-i18n="t2Sub">内置 67 MB 版面模型，零上传，零解析费。</p>
+                <p data-i18n="t2Sub">内置 67 MB 版面模型，在本机处理 PDF。</p>
               </div>
               <div class="pipeline-visual" aria-hidden="true">
                 <span class="pipe-node">PDF</span>
@@ -341,7 +341,7 @@
             <div class="tile">
               <div class="tile-head">
                 <h2 data-i18n="t3Title">按需查词，不翻全文</h2>
-                <p data-i18n="t3Sub">填自己的 Key 或接 Ollama，译文缓存在本地。</p>
+                <p data-i18n="t3Sub">配置翻译服务或本机 Ollama 后，点击单词查义，选中句子翻译。</p>
               </div>
               <div class="provider-chips">
                 <span>DeepSeek</span>
@@ -359,7 +359,7 @@
             <div class="tile">
               <div class="tile-head">
                 <h2 data-i18n="t4Title">文件留在你的硬盘里</h2>
-                <p data-i18n="t4Sub">无账号，目录任选，支持整库 .zip 备份。</p>
+                <p data-i18n="t4Sub">可选择保存目录，也可将书库备份为 ZIP 文件。</p>
               </div>
               <pre class="dir-tree">LedeData/
 ├── lede.db
@@ -371,7 +371,7 @@
             <div class="tile">
               <div class="tile-head">
                 <h2 data-i18n="t5Title">对照、笔记与生词</h2>
-                <p data-i18n="t5Sub">原 PDF 同步滚动，高亮一键引用到实时笔记。</p>
+                <p data-i18n="t5Sub">边读边核对原 PDF，把高亮的段落摘到笔记里。</p>
               </div>
               <div class="shortcut-chips">
                 <span><kbd>B</kbd> <em data-i18n="kBionic">仿生</em></span>
@@ -407,7 +407,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span id="card-setup-name">Lede-Setup-0.5.0-win64.exe</span>
+                <span id="card-setup-name">Lede-Setup-0.5.1-win64.exe</span>
               </a>
             </div>
 
@@ -423,7 +423,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span id="card-portable-name">Lede-Portable-0.5.0-win64.zip</span>
+                <span id="card-portable-name">Lede-Portable-0.5.1-win64.zip</span>
               </a>
             </div>
           </div>

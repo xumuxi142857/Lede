@@ -1,4 +1,5 @@
 import type { BionicPrefs, BionicPreset, ReadingFontId } from '../api/types';
+import { acronymPrefix, hyphenParts } from './wordPattern';
 
 export interface ReadingFontPreset {
   id: ReadingFontId;
@@ -9,12 +10,12 @@ export interface ReadingFontPreset {
 }
 
 export const READING_FONT_PRESETS: readonly ReadingFontPreset[] = [
-  { id: 'stix', name: 'STIX Two', subZh: 'ACL 论文原版', subEn: 'ACL / LaTeX paper', cssVar: 'var(--font-reading-stix)' },
-  { id: 'literata', name: 'Literata', subZh: '温润护眼书刊', subEn: 'Soft book serif', cssVar: 'var(--font-reading-literata)' },
-  { id: 'newsreader', name: 'Newsreader', subZh: '优雅报刊衬线', subEn: 'Editorial serif', cssVar: 'var(--font-reading-newsreader)' },
-  { id: 'source', name: 'Source Serif', subZh: '现代学术衬线', subEn: 'Academic serif', cssVar: 'var(--font-reading-source)' },
-  { id: 'palatino', name: 'Palatino', subZh: '古典学位论文', subEn: 'Classic thesis', cssVar: 'var(--font-reading-palatino)' },
-  { id: 'inter', name: 'Inter', subZh: '利落无衬线', subEn: 'Crisp UI sans', cssVar: 'var(--font-reading-sans)' },
+  { id: 'stix', name: 'STIX Two', subZh: '紧凑衬线', subEn: 'Compact serif', cssVar: 'var(--font-reading-stix)' },
+  { id: 'literata', name: 'Literata', subZh: '书籍衬线', subEn: 'Book serif', cssVar: 'var(--font-reading-literata)' },
+  { id: 'newsreader', name: 'Newsreader', subZh: '报刊衬线', subEn: 'Editorial serif', cssVar: 'var(--font-reading-newsreader)' },
+  { id: 'source', name: 'Source Serif', subZh: '现代衬线', subEn: 'Modern serif', cssVar: 'var(--font-reading-source)' },
+  { id: 'palatino', name: 'Palatino', subZh: '宽体衬线', subEn: 'Wide serif', cssVar: 'var(--font-reading-palatino)' },
+  { id: 'inter', name: 'Inter', subZh: '无衬线', subEn: 'Sans serif', cssVar: 'var(--font-reading-sans)' },
 ];
 
 const LEGACY_FONT_MAP: Record<string, ReadingFontId> = {
@@ -54,8 +55,8 @@ export const DEFAULT_BIONIC_PREFS: BionicPrefs = {
   fontFamily: 'stix',
   columns: 'single',
   textAlign: 'auto',
-  fontSize: 17,
-  lineHeight: 1.72,
+  fontSize: 18,
+  lineHeight: 1.7,
   measure: 66,
 };
 
@@ -92,10 +93,6 @@ export interface FixationOptions {
   skipAcronyms: boolean;
 }
 
-function isAcronym(part: string): boolean {
-  return /^[A-Z]{2,}s?$/.test(part);
-}
-
 function leadGraphemeCount(length: number, ratio: number): number {
   if (length <= 1) return 0;
   if (length === 2) return 1;
@@ -115,20 +112,23 @@ export function splitWordFixation(
   baseOffset: number,
   options: FixationOptions,
 ): FixationPiece[] {
-  const lower = word.toLowerCase();
-  if (options.skipStopwords && STOPWORDS.has(lower)) {
+  // Treat an initial acronym and its suffix as one unit, including in
+  // LLM-based and GPT-4. Uppercase IT and AS obey the acronym switch alone.
+  const startsWithAcronym = acronymPrefix.test(word);
+  if (options.skipAcronyms && startsWithAcronym) {
     return [{ text: word, lead: false, start: baseOffset, end: baseOffset + word.length }];
   }
 
-  const parts = word.split(/(-)/);
+  const parts = word.split(hyphenParts);
   const pieces: FixationPiece[] = [];
   let cursor = baseOffset;
 
-  for (const part of parts) {
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index];
     if (!part) continue;
-    if (part === '-') {
-      pieces.push({ text: '-', lead: false, start: cursor, end: cursor + 1 });
-      cursor += 1;
+    if (index % 2 || /^\d/.test(part)) {
+      pieces.push({ text: part, lead: false, start: cursor, end: cursor + part.length });
+      cursor += part.length;
       continue;
     }
 
@@ -137,8 +137,8 @@ export function splitWordFixation(
     const suffix = apostropheIdx > 0 ? part.slice(apostropheIdx) : '';
 
     if (
-      (options.skipAcronyms && isAcronym(stem)) ||
-      (options.skipStopwords && parts.length === 1 && STOPWORDS.has(stem.toLowerCase()))
+      (options.skipAcronyms && index > 0 && acronymPrefix.test(stem)) ||
+      (options.skipStopwords && !startsWithAcronym && parts.length === 1 && STOPWORDS.has(stem.toLowerCase()))
     ) {
       pieces.push({ text: part, lead: false, start: cursor, end: cursor + part.length });
       cursor += part.length;

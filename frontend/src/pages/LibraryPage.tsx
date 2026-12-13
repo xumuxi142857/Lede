@@ -15,7 +15,6 @@ import {
   RotateCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Star,
   StickyNote,
   Trash2,
@@ -45,6 +44,7 @@ import { applyJobs, isPending, searchTarget, type DroppedBatch } from '../compon
 import { ResizableHandle } from '../components/ui/ResizableHandle';
 import { ShortcutsModal } from '../components/ui/ShortcutsModal';
 import { useI18n } from '../i18n';
+import '../styles/libraryGuide.css';
 
 export interface OpenPaperOptions {
   panel?: 'note' | 'highlights';
@@ -164,9 +164,16 @@ export function LibraryPage({
   const [zoomOsd, setZoomOsd] = useState('');
   const zoomOsdTimerRef = useRef<number | null>(null);
   const libRootRef = useRef<HTMLDivElement | null>(null);
-  const [libGuideOpen, setLibGuideOpen] = useState(
-    () => localStorage.getItem('lede.libGuideDismissed') !== 'true',
+  const [guideDismissed, setGuideDismissed] = useState(
+    () => localStorage.getItem('lede.libGuideDismissed'),
   );
+  const libGuideOpen = guideDismissed === null
+    ? !lastRead && !counts.reading && !counts.done
+    : guideDismissed === 'false';
+  const setLibGuideOpen = (open: boolean) => {
+    setGuideDismissed(String(!open));
+    localStorage.setItem('lede.libGuideDismissed', String(!open));
+  };
   const [helpOpen, setHelpOpen] = useState(false);
 
   const applyUiZoom = useCallback(
@@ -408,6 +415,8 @@ export function LibraryPage({
       const res = await api.loadSample();
       await loadAll();
       onOpenPaper(res.paper.id, { title: res.paper.title });
+    } catch {
+      showToast(t.library.sampleUnavailable);
     } finally {
       setLoadingSample(false);
     }
@@ -530,6 +539,11 @@ export function LibraryPage({
     ? searchHits ?? []
     : papers.map((paper) => ({ paper, snippet: '', match_field: '' }));
   const pageCount = Math.ceil(total / PAGE_SIZE);
+  const libraryTip = papers.some((paper) => paper.parse_status !== 'ready' && isPending(paper))
+    ? t.library.guidePreview
+    : collections.length && papers.some((paper) => expandedIds.has(paper.id))
+      ? t.library.guideOrganize
+      : t.library.guideExpand;
 
   const statusPill = (st: ReadingStatus) => {
     if (st === 'reading') {
@@ -570,7 +584,7 @@ export function LibraryPage({
       failed: t.library.parseFailed,
     };
     const reason = cancelled ? (zh ? '已取消' : 'Cancelled')
-      : scan ? (zh ? '扫描件没有文字层，仍可阅读原 PDF' : 'No text layer. You can still read the PDF.')
+      : scan ? t.library.scannedError
       : conflict ? (zh ? '为保留已有批注，已沿用原排版' : 'Previous layout kept to protect annotations')
       : ready ? (zh ? '重新解析失败，已保留原排版' : 'Reparse failed. Previous layout kept.')
       : t.library.parseFailed + ' · ' + (paper.parse_error || 'Error');
@@ -718,7 +732,9 @@ export function LibraryPage({
                 >
                   {headingLabel()}
                 </h1>
-                <span className="text-[12.5px] tabular-nums text-[var(--ink-faint)]">{query.trim() ? displayRows.length : total}</span>
+                {counts.total > 0 && (
+                  <span className="text-[12.5px] tabular-nums text-[var(--ink-faint)]">{query.trim() ? displayRows.length : total}</span>
+                )}
                 {activeCollection && !query.trim() && (
                   <button
                     type="button"
@@ -739,22 +755,22 @@ export function LibraryPage({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <div className="relative w-60 sm:w-72">
+            <div className="flex max-w-full flex-wrap items-center gap-2.5">
+              <div className="relative min-w-40 flex-1 sm:w-72 sm:flex-auto" hidden={!counts.total && !query}>
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-faint)]" />
                 <input
                   type="search"
                   value={query}
                   maxLength={200}
                   onChange={(e) => { setSearchHits(null); setQuery(e.target.value); }}
-                  placeholder={zh ? '搜论文、笔记、高亮或批注…' : 'Search papers, notes or highlights…'}
+                  placeholder={t.library.searchPlaceholder}
                   className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] py-1.5 pr-8 pl-8.5 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:bg-[var(--elevated)] focus:outline-none"
                 />
                 {query && (
                   <button
                     type="button"
                     onClick={() => setQuery('')}
-                    aria-label="Clear search"
+                    aria-label={zh ? '清除搜索' : 'Clear search'}
                     className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -766,7 +782,8 @@ export function LibraryPage({
                 value={sort}
                 disabled={Boolean(query.trim())}
                 onChange={(e) => { setPageIndex(0); setSort(e.target.value); }}
-                aria-label="Sort papers"
+                hidden={!counts.total}
+                aria-label={zh ? '排序方式' : 'Sort papers'}
                 className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
               >
                 <option value="created_desc">{t.library.sortNewest}</option>
@@ -787,17 +804,19 @@ export function LibraryPage({
                 <HelpCircle className="h-4 w-4" aria-hidden="true" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setDroppedBatch(undefined);
-                  setImportOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-sm)] transition-colors hover:bg-[var(--accent-hover)]"
-              >
-                <Plus className="h-4 w-4" />
-                {t.library.importPdf}
-              </button>
+              {counts.total > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDroppedBatch(undefined);
+                    setImportOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-sm)] transition-colors hover:bg-[var(--accent-hover)]"
+                >
+                  <Plus className="h-4 w-4" />
+                  {t.library.importPdf}
+                </button>
+              )}
             </div>
           </div>
 
@@ -829,6 +848,39 @@ export function LibraryPage({
                   </button>
                 );
               })}
+              <button
+                type="button"
+                className="library-tip-toggle"
+                aria-expanded={libGuideOpen}
+                aria-controls="library-tip"
+                onClick={() => setLibGuideOpen(!libGuideOpen)}
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                {libGuideOpen ? t.library.guideDismiss : t.library.guideTitle}
+              </button>
+            </div>
+          )}
+          {counts.total > 0 && !query.trim() && (
+            <div id="library-tip" className="library-tip" hidden={!libGuideOpen}>
+              <p>{libraryTip}</p>
+              {showLlmGuide && (
+                <div className="inline-flex items-center gap-1">
+                  <button type="button" className="library-tip-link" onClick={() => onOpenSettings(true)}>
+                    {t.library.llmGuideBtn}
+                  </button>
+                  {onDismissLlmGuide && (
+                    <button
+                      type="button"
+                      onClick={onDismissLlmGuide}
+                      aria-label={t.library.dismissLlm}
+                      title={t.library.dismissLlm}
+                      className="rounded-md p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </header>
@@ -845,68 +897,6 @@ export function LibraryPage({
               <ChevronRight className="h-4 w-4 shrink-0 text-[var(--accent)]" />
             </button>
           )}
-          {libGuideOpen && !query.trim() && !pageIndex && counts.total > 0 && (
-            <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3.5 shadow-[var(--shadow-sm)]">
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-                {[
-                  ['1', t.library.guideStep1Title, t.library.guideStep1Desc],
-                  ['2', t.library.guideStep2Title, t.library.guideStep2Desc],
-                  ['3', t.library.guideStep3Title, t.library.guideStep3Desc],
-                ].map(([num, title, desc]) => (
-                  <div
-                    key={num}
-                    className="flex items-start gap-2.5 rounded-lg bg-[var(--surface)] px-3 py-2.5"
-                  >
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[11px] font-semibold tabular-nums text-[var(--accent)]">
-                      {num}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[12.5px] font-medium text-[var(--ink)]">{title}</div>
-                      <div className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">{desc}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLibGuideOpen(false);
-                    localStorage.setItem('lede.libGuideDismissed', 'true');
-                  }}
-                  className="rounded-md px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
-                >
-                  {t.library.guideDismiss}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {showLlmGuide && !libGuideOpen && counts.total > 0 && !query.trim() && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-[12.5px] text-[var(--ink-secondary)]">
-              <span>{t.library.llmGuideText}</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onOpenSettings(true)}
-                  className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[12px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
-                >
-                  {t.library.llmGuideBtn}
-                </button>
-                {onDismissLlmGuide && (
-                  <button
-                    type="button"
-                    onClick={onDismissLlmGuide}
-                    aria-label="Dismiss"
-                    className="rounded p-0.5 text-[var(--ink-faint)] hover:text-[var(--ink)]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
           {activeCollection && noteCardOpen && !query.trim() && (
             <CollectionNoteCard
               collectionId={activeCollection.id}
@@ -927,12 +917,9 @@ export function LibraryPage({
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
           ) : counts.total === 0 ? (
-            <div className="mx-auto flex max-w-lg flex-col items-center justify-center py-20 text-center">
-              <div
-                className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--elevated)] text-[26px] font-bold text-[var(--accent)] shadow-[var(--shadow-sm)]"
-                style={{ fontFamily: 'var(--font-reading-serif)' }}
-              >
-                L
+            <div className="library-empty">
+              <div className="library-empty-paper" aria-hidden="true">
+                <span />
               </div>
               <h2
                 className="text-[26px] leading-snug font-semibold tracking-[-0.02em] text-[var(--ink)]"
@@ -940,17 +927,17 @@ export function LibraryPage({
               >
                 {t.library.emptyTitle}
               </h2>
-              <p className="mt-3 text-[14px] leading-relaxed text-[var(--ink-muted)]">
+              <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
                 {t.library.emptyDesc}
               </p>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     setDroppedBatch(undefined);
                     setImportOpen(true);
                   }}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-[13.5px] font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
+                  className="library-empty-action library-empty-import"
                 >
                   <Plus className="h-4 w-4" />
                   {t.library.importPdf}
@@ -959,18 +946,18 @@ export function LibraryPage({
                   type="button"
                   disabled={loadingSample}
                   onClick={handleLoadSample}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-5 py-2.5 text-[13.5px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)]"
+                  className="library-empty-action"
                 >
                   {loadingSample ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+                    <BookOpen className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
                   )}
                   {loadingSample ? t.library.loadingSample : t.library.trySample}
                 </button>
               </div>
-              <p className="mt-6 text-[12px] text-[var(--ink-faint)]">
-                {modelStatus?.state === 'ready' ? t.library.modelHintReady : t.library.modelHintMissing}
+              <p className="mt-4 text-[12.5px] leading-relaxed text-[var(--ink-muted)]">
+                {modelStatus && modelStatus.state !== 'ready' ? t.library.modelHintMissing : t.library.sampleHint}
               </p>
             </div>
           ) : displayRows.length === 0 ? (
@@ -992,16 +979,16 @@ export function LibraryPage({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[740px] border-collapse text-left">
+              <table className="w-full min-w-[700px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-[var(--border)] text-[11.5px] font-medium tracking-[0.04em] uppercase text-[var(--ink-faint)]">
+                  <tr className="border-b border-[var(--border)] text-[11.5px] font-medium tracking-[0.04em] whitespace-nowrap uppercase text-[var(--ink-faint)]">
                     <th className="w-13 py-2.5 pr-1" />
                     <th className="py-2.5 pr-5">{t.library.colTitle}</th>
-                    <th className="w-40 py-2.5 pr-3">{t.library.colFirstAuthor}</th>
-                    <th className="w-28 py-2.5 pr-3">{t.library.colVenue}</th>
-                    <th className="w-16 py-2.5 pr-3">{t.library.colYear}</th>
-                    <th className="w-24 py-2.5 pr-2">{t.library.colStatus}</th>
-                    <th className="w-24 py-2.5" />
+                    <th className="w-32 py-2.5 pr-3">{t.library.colFirstAuthor}</th>
+                    <th className="w-24 py-2.5 pr-3">{t.library.colVenue}</th>
+                    <th className="w-14 py-2.5 pr-3">{t.library.colYear}</th>
+                    <th className="w-22 py-2.5 pr-2">{t.library.colStatus}</th>
+                    <th className={filter.kind === 'collection' ? 'w-22' : 'w-15'} />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -1082,7 +1069,7 @@ export function LibraryPage({
                             <div className="flex items-start gap-2">
                               <button type="button"
                                 disabled={paper.parse_error_code === 'PDF_MISSING'}
-                                className="text-left text-[15px] leading-snug font-medium text-[var(--ink)] group-hover:text-[var(--accent)]"
+                                className="min-w-0 text-left text-[15px] leading-snug font-medium wrap-anywhere text-[var(--ink)] group-hover:text-[var(--accent)]"
                                 style={{ fontFamily: 'var(--font-reading-serif)' }}
                               >
                                 {paper.title}
@@ -1340,7 +1327,7 @@ export function LibraryPage({
         )}
 
         {toast && (
-          <div className="pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-[var(--accent)] px-4 py-2 text-[12.5px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-popover)]">
+          <div role="status" className="pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-[var(--accent)] px-4 py-2 text-[12.5px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-popover)]">
             {toast}
           </div>
         )}
@@ -1385,7 +1372,6 @@ export function LibraryPage({
         onClose={() => setHelpOpen(false)}
         defaultTab="guide"
         onRestoreGuide={() => {
-          localStorage.removeItem('lede.libGuideDismissed');
           localStorage.removeItem('lede.readerGuideDismissed');
           setLibGuideOpen(true);
         }}

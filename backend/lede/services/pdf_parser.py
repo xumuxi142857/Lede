@@ -148,6 +148,11 @@ def _should_keep_hyphen(prev_token: str, next_word: str) -> bool:
     if "-" in prev_token:
         # Chained compounds like "state-of" + "the-art" keep their hyphen.
         return True
+    # A wrapped acronym compound ("LLM-\nbased") still has two distinct parts.
+    if 2 <= len(prev_token) <= 8 and prev_token.isupper() and next_word in {
+        "assisted", "based", "driven", "guided", "powered", "style",
+    }:
+        return True
     stem = prev_token.lower()
     nxt = next_word.lower()
     if stem not in KEEP_HYPHEN_PREFIXES:

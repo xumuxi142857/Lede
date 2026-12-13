@@ -1,3 +1,5 @@
+import { latinWord } from './wordPattern';
+
 export type TokenKind = 'url' | 'word' | 'number' | 'cjk' | 'space' | 'punct';
 
 export interface TextToken {
@@ -13,8 +15,14 @@ export interface SentenceSpan {
   cleanText: string;
 }
 
-const TOKEN_RE =
-  /(https?:\/\/[^\s)>,;]+|www\.[^\s)>,;]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})|(\p{Script=Latin}[\p{Script=Latin}\p{M}]*(?:[-'’]\p{Script=Latin}[\p{Script=Latin}\p{M}]*)*)|(\d+(?:[.,:/-]\d+)*%?)|([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+)|(\s+)|([^\s])/gu;
+const TOKEN_RE = new RegExp([
+  /https?:\/\/[^\s)>,;]+|www\.[^\s)>,;]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.source,
+  latinWord,
+  /\d+(?:[.,:/-]\d+)*%?/.source,
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/u.source,
+  /\s+/.source,
+  /[^\s]/.source,
+].map((pattern) => '(' + pattern + ')').join('|'), 'gu');
 
 const ABBREVIATIONS = new Set([
   'al', 'approx', 'cf', 'dr', 'ed', 'eds', 'eg', 'e.g', 'eq', 'eqs', 'etc',
