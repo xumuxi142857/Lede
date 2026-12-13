@@ -27,8 +27,25 @@ const LEGACY_FONT_MAP: Record<string, ReadingFontId> = {
   humanist: 'inter',
 };
 
+// A single local family only. Do not accept CSS lists, escapes or URLs from
+// either the text field or imported preferences. Keep legacy IDs unchanged.
+export function localFontId(input: string): `local:${string}` | null {
+  const name = input.trim().normalize('NFC');
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'&+\-]{0,109}$/u.test(name)) return null;
+  return `local:${name}`;
+}
+
 export function resolveReadingFont(id: string | undefined): ReadingFontPreset {
-  if (!id) return READING_FONT_PRESETS[0];
+  if (!id || typeof id !== 'string') return READING_FONT_PRESETS[0];
+  if (id.startsWith('local:')) {
+    const safeId = localFontId(id.slice(6));
+    if (!safeId) return READING_FONT_PRESETS[0];
+    const name = safeId.slice(6);
+    return {
+      id: safeId, name, subZh: '本机字体', subEn: 'Local font',
+      cssVar: `"${name}", var(--font-reading-stix)`,
+    };
+  }
   const mapped = LEGACY_FONT_MAP[id] ?? id;
   return READING_FONT_PRESETS.find((f) => f.id === mapped) ?? READING_FONT_PRESETS[0];
 }

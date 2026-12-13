@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.5.1"
+  #define AppVersion "0.6.0"
 #endif
 
 #define AppName "Lede"
@@ -125,6 +125,17 @@ begin
     DataDirPage.Values[0] := ExpandConstant('{localappdata}\Lede\data');
 end;
 
+function LauncherConfigPath: string;
+begin
+  Result := ExpandConstant('{localappdata}\Lede\launcher.json');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  { The app can change the data directory without updating the installer registry key. }
+  Result := (PageID = DataDirPage.ID) and FileExists(LauncherConfigPath);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   StateDir, CfgPath, ChosenDir: string;
@@ -132,6 +143,11 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
+    { Preserve the active library and pending copy_from on upgrades, including silent installs. }
+    CfgPath := LauncherConfigPath;
+    if FileExists(CfgPath) then
+      Exit;
+
     ChosenDir := RemoveBackslashUnlessRoot(Trim(DataDirPage.Values[0]));
     if ChosenDir = '' then
       ChosenDir := ExpandConstant('{localappdata}\Lede\data');
@@ -140,7 +156,6 @@ begin
     ForceDirectories(StateDir);
     ForceDirectories(ChosenDir);
 
-    CfgPath := AddBackslash(StateDir) + 'launcher.json';
     Payload := '{' + #13#10 + '  "data_dir": "' + JsonEscapeAscii(ChosenDir) + '"' + #13#10 + '}' + #13#10;
     SaveStringToFile(CfgPath, Payload, False);
     RegWriteStringValue(HKCU, 'Software\Lede', 'DataDir', ChosenDir);

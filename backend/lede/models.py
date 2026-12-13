@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 ReadingStatus = Literal["unread", "reading", "done"]
 HighlightColor = Literal["amber", "sage", "slate", "rose"]
+ThemeId = Literal["editorial", "sepia", "mist", "graphite", "frost", "blush", "midnight", "umber", "custom"]
 CollectionColor = Literal["", "sage", "amber", "slate", "rose", "violet", "teal"]
 
 
@@ -144,7 +145,7 @@ class SettingsUpdateRequest(BaseModel):
     custom_model_path: str | None = Field(default=None, max_length=1000)
     panel_confidence: float | None = Field(default=None, ge=0.15, le=0.55)
     language: Literal["zh", "en"] | None = None
-    theme: Literal["editorial", "sepia", "mist", "graphite"] | None = None
+    theme: ThemeId | None = None
 
 
 class TestLLMRequest(BaseModel):

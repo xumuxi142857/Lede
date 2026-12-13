@@ -9,6 +9,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          // Keep the unchanged runtime cacheable across reader UI updates.
+          react: ['react', 'react-dom/client'],
           pdfjs: ['pdfjs-dist'],
         },
       },

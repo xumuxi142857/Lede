@@ -38,9 +38,9 @@
   --accent-contrast: #fcfbf9;
   --cite-ink: #335f79;
   --danger: #a63d33;
-  --danger-soft: color-mix(in oklab, #a63d33 10%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 10%, transparent);
   --warn: #8a6020;
-  --warn-soft: color-mix(in oklab, #8a6020 11%, transparent);
+  --warn-soft: color-mix(in oklab, var(--warn) 11%, transparent);
 
   /* Soft archival highlighter inks — legible & serene */
   --hl-amber: rgba(242, 206, 108, 0.34);
@@ -76,8 +76,7 @@
 }
 
 /* 2. Warm Book Paper: soft archival cream sheet on muted parchment desk */
-:root[data-theme="sepia"],
-.lede-tones [data-tone="sepia"] {
+:root[data-theme="sepia"] {
   color-scheme: light;
   --canvas: #e6dfd1;
   --shell: #f1ece2;
@@ -112,8 +111,7 @@
 }
 
 /* 3. Mist Celadon Paper: whisper-cool botanical white sheet on soft sage-stone desk */
-:root[data-theme="mist"],
-.lede-tones [data-tone="mist"] {
+:root[data-theme="mist"] {
   color-scheme: light;
   --canvas: #dce6e1;
   --shell: #ebf1ed;
@@ -149,7 +147,7 @@
 
 /* 4. Graphite Studio Dark: matte obsidian desk with lifted warm-charcoal paper sheet */
 :root[data-theme="graphite"],
-.lede-tones [data-tone="graphite"] {
+:root[data-tone-mode="dark"] {
   color-scheme: dark;
   --canvas: #171b1d;
   --shell: #1d2224;
@@ -173,9 +171,9 @@
   --accent-contrast: #161816;
   --cite-ink: #99c5df;
   --danger: #df7b71;
-  --danger-soft: color-mix(in oklab, #df7b71 14%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 14%, transparent);
   --warn: #d6a95e;
-  --warn-soft: color-mix(in oklab, #d6a95e 14%, transparent);
+  --warn-soft: color-mix(in oklab, var(--warn) 14%, transparent);
   --hl-amber: rgba(224, 182, 82, 0.24);
   --hl-amber-bar: #d8ae4e;
   --hl-sage: rgba(120, 180, 144, 0.22);
@@ -195,25 +193,23 @@
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-.lede-tones [data-tone="editorial"] {
-  --paper: var(--white-paper);
-  --ink: var(--white-ink);
-}
-
 @media (forced-colors: active) {
+  /* Override inline values derived from a custom paper in high contrast mode. */
   :root {
-    --canvas: Canvas;
-    --shell: Canvas;
-    --surface: Canvas;
-    --paper: Canvas;
-    --elevated: Canvas;
-    --ink: CanvasText;
-    --ink-anchor: CanvasText;
-    --ink-secondary: CanvasText;
-    --ink-muted: GrayText;
-    --border: CanvasText;
-    --border-strong: CanvasText;
-    --accent: Highlight;
-    --cite-ink: LinkText;
+    --canvas: Canvas !important;
+    --shell: Canvas !important;
+    --surface: Canvas !important;
+    --paper: Canvas !important;
+    --elevated: Canvas !important;
+    --ink: CanvasText !important;
+    --ink-anchor: CanvasText !important;
+    --ink-secondary: CanvasText !important;
+    --ink-muted: GrayText !important;
+    --ink-faint: GrayText !important;
+    --border: CanvasText !important;
+    --border-strong: CanvasText !important;
+    --accent: Highlight !important;
+    --accent-contrast: HighlightText !important;
+    --cite-ink: LinkText !important;
   }
 }

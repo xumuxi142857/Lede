@@ -18,7 +18,7 @@
       (function () {
         try {
           var t = localStorage.getItem('lede.site.theme');
-          if (t === 'editorial' || t === 'sepia' || t === 'mist' || t === 'graphite') {
+          if (['editorial', 'sepia', 'mist', 'graphite', 'frost', 'blush', 'midnight', 'umber'].includes(t)) {
             document.documentElement.setAttribute('data-theme', t);
           }
           var l = localStorage.getItem('lede.site.lang');
@@ -48,6 +48,10 @@
             <button type="button" class="theme-dot" data-set-theme="sepia" title="暖纸" aria-label="暖纸"></button>
             <button type="button" class="theme-dot" data-set-theme="mist" title="青纸" aria-label="青纸"></button>
             <button type="button" class="theme-dot" data-set-theme="graphite" title="深灰" aria-label="深灰"></button>
+            <button type="button" class="theme-dot" data-set-theme="frost" title="霜蓝" aria-label="霜蓝"></button>
+            <button type="button" class="theme-dot" data-set-theme="blush" title="浅绯" aria-label="浅绯"></button>
+            <button type="button" class="theme-dot" data-set-theme="midnight" title="深海" aria-label="深海"></button>
+            <button type="button" class="theme-dot" data-set-theme="umber" title="褐墨" aria-label="褐墨"></button>
           </div>
           <button type="button" id="lang-toggle" class="tool-btn">EN</button>
           <a
@@ -95,7 +99,7 @@
                 <span class="btn-meta" id="hero-portable-size">.zip</span>
               </a>
               <span class="hero-ver">
-                <span id="release-version">v0.5.1</span>
+                <span id="release-version">v0.6.0</span>
                 <span aria-hidden="true"> · </span>
                 <a
                   href="https://github.com/xumuxi142857/Lede/releases"
@@ -282,29 +286,49 @@
             <!-- Tile 1: Paper & Typography tactile card -->
             <div class="tile tile-wide">
               <div class="tile-head">
-                <h2 data-i18n="t1Title">四套纸色，六种字体</h2>
-                <p data-i18n="t1Sub">按阅读习惯调整字号、行距和词首加粗程度。</p>
+                <h2 data-i18n="t1Title">八套纸色，六种字体预设</h2>
+                <p data-i18n="t1Sub">点下方色卡和字体试读。桌面端还可自选纸张、文字和强调色，检查对比度，并在「Aa → 字体」里预览本机字体。</p>
               </div>
               <div class="paper-swatches">
                 <button type="button" class="paper-chip" data-set-theme="editorial">
-                  <span class="chip-sample" style="background: #f8f7f2; color: #181917; border-color: #e2dfd6">Aa</span>
+                  <span class="chip-sample" style="background: #fcfbf7; color: #2e3432; border-color: #dfdfdb">Aa</span>
                   <span class="chip-name" data-i18n="thEditorial">白纸</span>
-                  <span class="chip-hex">#F8F7F2</span>
+                  <span class="chip-hex">#FCFBF7</span>
                 </button>
                 <button type="button" class="paper-chip" data-set-theme="sepia">
-                  <span class="chip-sample" style="background: #f4efe4; color: #1f1a14; border-color: #ddd4c2">Aa</span>
+                  <span class="chip-sample" style="background: #f8f1e2; color: #3b342b; border-color: #ded7c8">Aa</span>
                   <span class="chip-name" data-i18n="thSepia">暖纸</span>
-                  <span class="chip-hex">#F4EFE4</span>
+                  <span class="chip-hex">#F8F1E2</span>
                 </button>
                 <button type="button" class="paper-chip" data-set-theme="mist">
-                  <span class="chip-sample" style="background: #eef2ec; color: #151a16; border-color: #d4ddd1">Aa</span>
+                  <span class="chip-sample" style="background: #eff6f0; color: #293c35; border-color: #d3dcd6">Aa</span>
                   <span class="chip-name" data-i18n="thMist">青纸</span>
-                  <span class="chip-hex">#EEF2EC</span>
+                  <span class="chip-hex">#EFF6F0</span>
                 </button>
                 <button type="button" class="paper-chip" data-set-theme="graphite">
-                  <span class="chip-sample" style="background: #242522; color: #e3dfd7; border-color: #383a35">Aa</span>
+                  <span class="chip-sample" style="background: #242a2b; color: #d8dbd5; border-color: #414646">Aa</span>
                   <span class="chip-name" data-i18n="thGraphite">深灰</span>
-                  <span class="chip-hex">#242522</span>
+                  <span class="chip-hex">#242A2B</span>
+                </button>
+                <button type="button" class="paper-chip" data-set-theme="frost">
+                  <span class="chip-sample" style="background: #edf4fb; color: #25374b; border-color: #d1dae2">Aa</span>
+                  <span class="chip-name" data-i18n="thFrost">霜蓝</span>
+                  <span class="chip-hex">#EDF4FB</span>
+                </button>
+                <button type="button" class="paper-chip" data-set-theme="blush">
+                  <span class="chip-sample" style="background: #fcf1ef; color: #403033; border-color: #e2d6d5">Aa</span>
+                  <span class="chip-name" data-i18n="thBlush">浅绯</span>
+                  <span class="chip-hex">#FCF1EF</span>
+                </button>
+                <button type="button" class="paper-chip" data-set-theme="midnight">
+                  <span class="chip-sample" style="background: #172334; color: #d7e2f2; border-color: #364252">Aa</span>
+                  <span class="chip-name" data-i18n="thMidnight">深海</span>
+                  <span class="chip-hex">#172334</span>
+                </button>
+                <button type="button" class="paper-chip" data-set-theme="umber">
+                  <span class="chip-sample" style="background: #302822; color: #f0dfc6; border-color: #4f453c">Aa</span>
+                  <span class="chip-name" data-i18n="thUmber">褐墨</span>
+                  <span class="chip-hex">#302822</span>
                 </button>
               </div>
               <div class="font-strip" role="group" aria-label="Font sample">
@@ -321,7 +345,7 @@
             <div class="tile">
               <div class="tile-head">
                 <h2 data-i18n="t2Title">离线拆解双栏与图表</h2>
-                <p data-i18n="t2Sub">内置 67 MB 版面模型，在本机处理 PDF。</p>
+                <p data-i18n="t2Sub">内置约 67 MB 的版面模型。可折叠目录定位章节，单独放大图表，也能对照原 PDF。</p>
               </div>
               <div class="pipeline-visual" aria-hidden="true">
                 <span class="pipe-node">PDF</span>
@@ -370,12 +394,13 @@
             <!-- Tile 5: Reading tools -->
             <div class="tile">
               <div class="tile-head">
-                <h2 data-i18n="t5Title">对照、笔记与生词</h2>
-                <p data-i18n="t5Sub">边读边核对原 PDF，把高亮的段落摘到笔记里。</p>
+                <h2 data-i18n="t5Title">调页宽，专注阅读</h2>
+                <p data-i18n="t5Sub">在纸张两侧滚动调页宽，双击留白还原。单栏、双栏分别记忆。按 F 隐藏工具栏和标签页，鼠标移到顶部可临时查看。</p>
               </div>
               <div class="shortcut-chips">
-                <span><kbd>B</kbd> <em data-i18n="kBionic">仿生</em></span>
-                <span><kbd>Space</kbd> <em data-i18n="kSpace">看原文</em></span>
+                <span><kbd>B</kbd> <em data-i18n="kBionic">词首加粗</em></span>
+                <span><kbd>Space</kbd> <em data-i18n="kSpace">按住看原文</em></span>
+                <span><kbd>F</kbd> <em data-i18n="kFocus">专注</em></span>
                 <span><kbd>P</kbd> <em data-i18n="kPdf">原 PDF</em></span>
                 <span><kbd>N</kbd> <em data-i18n="kNote">笔记</em></span>
                 <span><kbd>Ctrl+F</kbd> <em data-i18n="kFind">搜本文</em></span>
@@ -407,7 +432,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span id="card-setup-name">Lede-Setup-0.5.1-win64.exe</span>
+                <span id="card-setup-name">Lede-Setup-0.6.0-win64.exe</span>
               </a>
             </div>
 
@@ -423,7 +448,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span id="card-portable-name">Lede-Portable-0.5.1-win64.zip</span>
+                <span id="card-portable-name">Lede-Portable-0.6.0-win64.zip</span>
               </a>
             </div>
           </div>
@@ -449,7 +474,7 @@
 
           <details class="faq-item">
             <summary data-i18n="q1">完全离线也能用吗？</summary>
-            <p data-i18n="a1">解析、阅读、高亮、笔记和搜索全部离线。点词译句时填入自己的 API Key（或接本地 Ollama）即可。</p>
+            <p data-i18n="a1">PDF 解析、阅读、高亮、笔记和搜索可离线使用。题录联网查询和模型提取默认关闭。查词译句时将所选内容和语境交给你配置的模型，也可连接本机 Ollama。</p>
           </details>
 
           <details class="faq-item">
@@ -465,6 +490,11 @@
           <details class="faq-item">
             <summary data-i18n="q4">支持纯扫描件 PDF 吗？</summary>
             <p data-i18n="a4">仅支持带原生文字层的数字版 PDF，纯图片扫描件导入时会提示不支持。</p>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="q5">怎样查看更新或稍后再提醒？</summary>
+            <p data-i18n="a5">有新正式版时，书库会显示更新内容，阅读时只在顶栏提示。可选「明天提醒」或「跳过此版」。在「设置 → 版本与更新」可手动检查或关闭自动检查。下载后先从系统托盘退出 Lede，升级便携版时请保留原来的 data 文件夹。</p>
           </details>
         </div>
       </section>

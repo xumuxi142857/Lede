@@ -33,7 +33,7 @@ export function TabBar({ tabs, activeTabId, onSelect, onClose }: TabBarProps) {
     <div
       role="tablist"
       aria-label="Open tabs"
-      className="flex h-9 shrink-0 items-end gap-0.5 overflow-x-auto border-b border-[var(--border)] bg-[var(--shell)] px-2 pt-1 select-none"
+      className="lede-tabs flex h-9 shrink-0 items-end gap-0.5 overflow-x-auto border-b border-[var(--border)] bg-[var(--shell)] px-2 pt-1 select-none"
     >
       <button
         type="button"

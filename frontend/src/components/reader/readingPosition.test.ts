@@ -23,6 +23,19 @@ afterEach(() => {
 });
 
 describe('reading position', () => {
+  it('restores the point within a reflowed paragraph only for the matching position', async () => {
+    const update = vi.spyOn(api, 'updatePaper').mockResolvedValue(saved);
+    const progress = readingPosition('paper', vi.fn());
+    progress.change('long', .4242, { top: -60, height: 400 });
+    await progress.flush();
+    expect(update).toHaveBeenCalledWith('paper', { last_block_id: 'long', scroll_ratio: .424 });
+    const restored = readingPosition('paper', vi.fn());
+    expect(restored.blockTop('long', .424, 400)).toBe(-60);
+    expect(restored.blockTop('long', .424, 600)).toBe(-160);
+    expect(restored.blockTop('other', .424, 400)).toBeUndefined();
+    expect(restored.blockTop('long', .441, 400)).toBeUndefined();
+  });
+
   it('flushes the last block promptly on close and reports a reading-status change', async () => {
     const update = vi.spyOn(api, 'updatePaper').mockResolvedValue(saved);
     const onReading = vi.fn();

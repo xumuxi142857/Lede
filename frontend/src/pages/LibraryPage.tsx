@@ -31,8 +31,8 @@ import type {
   SearchHit,
   TagItem,
   ThemeId,
-  UpdateCheckResult,
 } from '../api/types';
+import { LibraryUpdateBanner } from '../components/updates/UpdateNotices';
 import { CollectionNoteCard } from '../components/library/CollectionNoteCard';
 import { collectionColorHex } from '../components/library/collectionColors';
 import { LibrarySidebar, type LibraryFilter } from '../components/library/LibrarySidebar';
@@ -63,8 +63,6 @@ interface LibraryPageProps {
   showLlmGuide?: boolean;
   onDismissLlmGuide?: () => void;
   modelStatus: ModelStatus | null;
-  updateInfo?: UpdateCheckResult | null;
-  onDismissUpdate?: (version: string) => void;
   refreshSignal: number;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
@@ -110,8 +108,6 @@ export function LibraryPage({
   showLlmGuide = false,
   onDismissLlmGuide,
   modelStatus,
-  updateInfo = null,
-  onDismissUpdate,
   refreshSignal,
   theme,
   onThemeChange,
@@ -680,8 +676,6 @@ export function LibraryPage({
         onOpenVocab={() => onOpenVocab()}
         onOpenSettings={() => onOpenSettings(false)}
         vocabCount={counts.vocab}
-        updateInfo={updateInfo}
-        onDismissUpdate={onDismissUpdate}
         theme={theme}
         onThemeChange={onThemeChange}
         uiZoom={uiZoom}
@@ -884,6 +878,7 @@ export function LibraryPage({
             </div>
           )}
         </header>
+        <LibraryUpdateBanner />
 
         <div ref={resultsRef} className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
           {lastRead && filter.kind === 'all' && statusOverlay === 'all' && !query.trim() && !pageIndex && (

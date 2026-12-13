@@ -168,6 +168,7 @@ export const BionicText = memo(function BionicText({
               height={node.height}
               alt="formula"
               loading="lazy"
+              decoding="async"
               className="asset-inline-math"
               data-os={node.start}
               data-oe={node.end}

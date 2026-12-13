@@ -56,9 +56,12 @@ import {
 import { NotesSidebar } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { PaperPreview } from '../components/reader/PaperPreview';
+import { FigureActions, useWideFigure } from '../components/reader/ReaderFigure';
+import { ReaderOutline } from '../components/reader/ReaderOutline';
 import { readerLayout, type Panel } from '../components/reader/readerLayout';
 import { readingPosition } from '../components/reader/readingPosition';
 import { readerSize, wheelSteps, zoomAnchor } from '../components/reader/readerZoom';
+import { marginGesture, MAX_WIDTH, minWidthPercent, setWidthPreference, sheetWidth, WIDTH_STEP } from '../components/reader/readerWidth';
 import { ReaderTopBar } from '../components/reader/ReaderTopBar';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { ResizableHandle } from '../components/ui/ResizableHandle';
@@ -144,6 +147,8 @@ export function ReaderPage({
 }: ReaderPageProps) {
   const { t, lang } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const [pageWidth, setPageWidth] = useState({ percent: 76, min: 50 });
   const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
   const blockTextMap = useRef<Map<string, string>>(new Map());
   const restoredScrollRef = useRef(false);
@@ -238,6 +243,7 @@ export function ReaderPage({
     if (persist && panel !== 'pdf') localStorage.setItem('lede.' + panel + 'Open', String(open));
   }, [rememberLine]);
   const [zoomOsd, setZoomOsd] = useState('');
+  const [zoomHint, setZoomHint] = useState('');
   const zoomOsdTimerRef = useRef<number | null>(null);
   const [readerGuideOpen, setReaderGuideOpen] = useState(
     () => localStorage.getItem('lede.readerGuideDismissed') !== 'true',
@@ -354,13 +360,14 @@ export function ReaderPage({
     localStorage.setItem('lede.bionicPrefs', JSON.stringify(next));
   }, [applyPrefs]);
 
-  const showZoomOsd = useCallback((label: string) => {
+  const showZoomOsd = useCallback((label: string, hint = '') => {
     const stage = scrollRef.current;
     if (stage) {
       const { left, width } = stage.getBoundingClientRect();
       stage.style.setProperty('--notice-left', `${left + width / 2}px`);
     }
     setZoomOsd(label);
+    setZoomHint(hint);
     if (zoomOsdTimerRef.current) window.clearTimeout(zoomOsdTimerRef.current);
     zoomOsdTimerRef.current = window.setTimeout(() => setZoomOsd(''), 1200);
   }, []);
@@ -369,8 +376,40 @@ export function ReaderPage({
     const current = prefsRef.current;
     const fontSize = step ? readerSize(current.fontSize + step) : DEFAULT_BIONIC_PREFS.fontSize;
     if (fontSize !== current.fontSize) updatePrefs({ ...current, fontSize }, wheel);
-    showZoomOsd(`${t.reader.fontSize} ${fontSize} px`);
-  }, [showZoomOsd, t.reader.fontSize, updatePrefs]);
+    showZoomOsd(`${t.reader.fontSize} ${fontSize} px`, t.reader.zoomOsdReset);
+  }, [showZoomOsd, t.reader.fontSize, t.reader.zoomOsdReset, updatePrefs]);
+
+  // Observe the actual sheet: in automatic single-column mode its width
+  // depends on the chosen font's ch, including late local font loads.
+  useLayoutEffect(() => {
+    const area = scrollRef.current;
+    const page = sheetRef.current;
+    if (!isActive || !area || !page) return;
+    const measure = () => {
+      if (!area.clientWidth) return;
+      const percent = Math.round(100 * page.offsetWidth / area.clientWidth);
+      const min = minWidthPercent(area.clientWidth, prefs.columns);
+      setPageWidth(prev => prev.percent === percent && prev.min === min ? prev : { percent, min });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, [isActive, preview, loading, content, prefs.columns]);
+
+  const resizePaper = useCallback((step: number, wheel?: WheelEvent) => {
+    const area = scrollRef.current;
+    const page = sheetRef.current;
+    if (!area?.clientWidth || !page) return;
+    const current = prefsRef.current;
+    const min = minWidthPercent(area.clientWidth, current.columns);
+    const visible = Math.round(100 * page.offsetWidth / area.clientWidth);
+    const next = Math.min(MAX_WIDTH, Math.max(min, visible + step * WIDTH_STEP));
+    if (!step || next !== visible) updatePrefs(setWidthPreference(current, step ? next : undefined), wheel);
+    showZoomOsd(step ? t.reader.pageWidth + ' ' + next + '%' : t.reader.widthRestored,
+      step ? t.reader.widthReset : '');
+  }, [showZoomOsd, t.reader.pageWidth, t.reader.widthRestored, t.reader.widthReset, updatePrefs]);
 
   const figureRef = useRef<HTMLDivElement>(null);
   const figureVisible = Boolean(lightbox);
@@ -397,8 +436,15 @@ export function ReaderPage({
     setLightbox({ url, caption });
   }, []);
 
+  const { wideFigureId, toggleWideFigure, collapseWideFigure } = useWideFigure(
+    scrollRef, blockRefs, isActive && !preview, READING_ANCHOR,
+  );
+
   const toggleFocusMode = useCallback(() => {
     rememberLine();
+    // A keyboard shortcut after closing a popover can leave a focus-visible
+    // toolbar button behind. Return focus to the text so the bar can hide.
+    scrollRef.current?.focus({ preventScroll: true });
     setFocusMode((prev) => !prev);
   }, [rememberLine]);
 
@@ -410,9 +456,46 @@ export function ReaderPage({
   const [figureState, setFigureState] = useState<{
     info: ClickedFigureInfo;
     block: PaperBlock;
-    fallback?: boolean;
     locked: boolean;
   } | null>(null);
+  // Switching to comparison can load new fonts and reflow the article several
+  // times. Resume automatic PDF following on the reader's next navigation.
+  const showingFigureSource = useRef(false);
+  useEffect(() => {
+    if (!pdfOpen || !isActive) return;
+    const resume = () => { showingFigureSource.current = false; };
+    const events = ['wheel', 'pointerdown', 'keydown'] as const;
+    for (const event of events) document.addEventListener(event, resume, { capture: true, passive: true });
+    return () => {
+      for (const event of events) document.removeEventListener(event, resume, true);
+      resume();
+    };
+  }, [pdfOpen, isActive]);
+  useEffect(() => {
+    if (!isActive || !figureState || figureState.locked) return;
+    const area = scrollRef.current;
+    const rect = figureState.info.rect;
+    const close = () => setFigureState(null);
+    let timer = 0;
+    const leave = (e: MouseEvent) => {
+      const overLabel = e.clientX >= rect.left && e.clientX <= rect.right &&
+        e.clientY >= rect.top && e.clientY <= rect.bottom;
+      if (overLabel || (e.target instanceof Element && e.target.closest('[data-figure-preview]'))) {
+        window.clearTimeout(timer);
+        timer = 0;
+      } else if (!timer) {
+        // Leave time to cross the gap to a short preview positioned above the label.
+        timer = window.setTimeout(close, 130);
+      }
+    };
+    document.addEventListener('mousemove', leave);
+    area?.addEventListener('scroll', close);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('mousemove', leave);
+      area?.removeEventListener('scroll', close);
+    };
+  }, [figureState, isActive]);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findIndex, setFindIndex] = useState(0);
@@ -430,6 +513,8 @@ export function ReaderPage({
     setFigureState(null);
     setActiveHl(null);
   }, []);
+
+  const floatingOpen = Boolean(wordState || selAnchor || commentComposer || sentenceState || citationState || figureState || activeHl);
 
   const wasDragged = useCallback(() => didDragRef.current, []);
 
@@ -558,7 +643,7 @@ export function ReaderPage({
   }, [isActive, paperId]);
 
   const jumpToBlock = useCallback(
-    (blockId: string, recordReturnFrom?: string, instant = false) => {
+    (blockId: string, recordReturnFrom?: string, instant = false, resumeRatio?: number) => {
       if (recordReturnFrom) setReturnBlockId(recordReturnFrom);
       const target = content?.blocks.find((b) => b.id === blockId);
       if (target?.section === 'references') setRefsExpanded(true);
@@ -570,11 +655,15 @@ export function ReaderPage({
           const eRect = el.getBoundingClientRect();
           // Use the same probe as the scroll handler when resuming, so repeated
           // close/reopen cycles do not drift back a paragraph each time.
-          const nextTop = Math.max(0, container.scrollTop + eRect.top - cRect.top - (instant ? 138 : cRect.height * 0.28));
+          const resumeOffset = resumeRatio === undefined ? undefined : position.blockTop(blockId, resumeRatio, eRect.height);
+          const offset = resumeOffset ?? (instant ? 138 : target?.type === 'heading' ? 132 : cRect.height * 0.28);
+          const nextTop = Math.max(0, container.scrollTop + eRect.top - cRect.top - offset);
           container.scrollTo({ top: nextTop, behavior: instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-          setFlashedBlockId('');
-          window.requestAnimationFrame(() => setFlashedBlockId(blockId));
-          window.setTimeout(() => setFlashedBlockId((cur) => (cur === blockId ? '' : cur)), 1500);
+          if (resumeOffset === undefined) {
+            setFlashedBlockId('');
+            window.requestAnimationFrame(() => setFlashedBlockId(blockId));
+            window.setTimeout(() => setFlashedBlockId((cur) => (cur === blockId ? '' : cur)), 1500);
+          }
           if (target) {
             setActiveBlockId(target.id);
             setActivePageIdx(target.page_idx);
@@ -586,7 +675,7 @@ export function ReaderPage({
       };
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => performScroll(10)));
     },
-    [content],
+    [content, position],
   );
 
   useEffect(() => {
@@ -605,7 +694,7 @@ export function ReaderPage({
       ? content.blocks.find((b) => b.page_idx >= page)?.id
       : pending?.last_block_id || paper?.last_block_id);
     if (targetId && content.blocks.some((b) => b.id === targetId)) {
-      jumpToBlock(targetId, undefined, true);
+      jumpToBlock(targetId, undefined, true, initialBlockId || page !== null ? undefined : ratio);
     } else if (ratio > 0 && scrollRef.current) {
       const el = scrollRef.current;
       el.scrollTop = (el.scrollHeight - el.clientHeight) * ratio;
@@ -638,15 +727,23 @@ export function ReaderPage({
         }
       }
       if (e.key === 'Escape') {
+        if (document.querySelector('[popover]:is(:popover-open, .\\:popover-open)')) {
+          if (focusMode) window.requestAnimationFrame(() => scrollRef.current?.focus({ preventScroll: true }));
+          return;
+        }
+        if (figureVisible) {
+          setLightbox(null);
+          return;
+        }
         if (findOpen) {
           setFindOpen(false);
           setFindQuery('');
           return;
         }
-        dismissFloating();
-        setLightbox(null);
-        setShortcutsOpen(false);
-        if (layout.overlay && lastPanel) changePanel(lastPanel, false);
+        if (floatingOpen) return dismissFloating();
+        if (layout.overlay && lastPanel) return changePanel(lastPanel, false);
+        if (collapseWideFigure()) return;
+        if (focusMode) toggleFocusMode();
         return;
       }
       if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -696,7 +793,7 @@ export function ReaderPage({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releasePeek);
     };
-  }, [dismissFloating, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel]);
+  }, [dismissFloating, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel, focusMode, figureVisible, floatingOpen, collapseWideFigure]);
 
   // Listen on the active reader, including its toolbar and margins. The PDF
   // and the enlarged figure each own a separate, non-passive wheel listener.
@@ -704,16 +801,46 @@ export function ReaderPage({
     const root = scrollRef.current?.closest<HTMLElement>('.lede-reader-shell');
     if (!root || !isActive || preview) return;
     const step = wheelSteps();
+    let gesture = marginGesture();
+    const isMargin = (e: MouseEvent) => {
+      if (!sheetRef.current || e.target !== scrollRef.current) return false;
+      const rect = sheetRef.current.getBoundingClientRect();
+      return e.clientX < rect.left || e.clientX > rect.right;
+    };
+    const reset = (e: MouseEvent) => {
+      if (prefsRef.current.marginWheel !== false && isMargin(e)) resizePaper(0);
+    };
+    const firstHint = (e: PointerEvent) => {
+      if (e.buttons || e.pointerType !== 'mouse' || prefsRef.current.marginWheel === false || !isMargin(e)) return;
+      showZoomOsd(t.reader.marginHint, t.reader.widthReset);
+      localStorage.setItem('lede.widthHintSeen', '1');
+      root.removeEventListener('pointerover', firstHint);
+    };
     const onWheel = (e: WheelEvent) => {
-      if ((!e.ctrlKey && !e.metaKey) || e.altKey || !e.deltaY || !(e.target instanceof Element)) return;
+      if (e.altKey || !e.deltaY || !(e.target instanceof Element)) return;
       if (e.target.closest('.lede-reader-pdf, .lede-lightbox, dialog')) return;
+      if (!e.ctrlKey && !e.metaKey) {
+        if (e.shiftKey || prefsRef.current.marginWheel === false || !scrollRef.current?.contains(e.target)) return;
+        const delta = gesture(e, isMargin(e));
+        if (delta === null) return;
+        e.preventDefault();
+        if (delta) resizePaper(delta, e);
+        return;
+      }
+      gesture = marginGesture();
       e.preventDefault();
       const delta = step(e);
       if (delta) resizeText(delta, e);
     };
     root.addEventListener('wheel', onWheel, { capture: true, passive: false });
-    return () => root.removeEventListener('wheel', onWheel, true);
-  }, [isActive, preview, resizeText]);
+    root.addEventListener('dblclick', reset);
+    if (!localStorage.getItem('lede.widthHintSeen')) root.addEventListener('pointerover', firstHint);
+    return () => {
+      root.removeEventListener('wheel', onWheel, true);
+      root.removeEventListener('dblclick', reset);
+      root.removeEventListener('pointerover', firstHint);
+    };
+  }, [isActive, preview, resizeText, resizePaper, showZoomOsd, t.reader.marginHint, t.reader.widthReset]);
 
   const blockIndex = useMemo(() => new Map((content?.blocks ?? []).map((b) => [b.id, b])), [content]);
   const blockSetters = useMemo(() => new Map((content?.blocks ?? []).map(({ id }) => [
@@ -765,6 +892,9 @@ export function ReaderPage({
         bestBlock = blk;
       }
     };
+    // After a long outline jump the observer still reports the previous
+    // viewport for one frame. The destination must participate immediately.
+    if (requestedSection.current) measure(blockIndex.get(requestedSection.current));
     for (const id of nearbyBlocks.current) measure(blockIndex.get(id));
     if (bestDist > container.clientHeight) {
       for (const blk of content.blocks) measure(blk);
@@ -772,10 +902,10 @@ export function ReaderPage({
     if (activeBlockId !== bestBlock.id) {
       setActiveBlockId(bestBlock.id);
       setActivePageIdx(bestBlock.page_idx);
-      if (!pdfOpen) pushPdfSync(bestBlock.page_idx, bestBlock.bbox);
+      if (!pdfOpen && !showingFigureSource.current) pushPdfSync(bestBlock.page_idx, bestBlock.bbox);
     }
 
-    if (pdfOpen) {
+    if (pdfOpen && !showingFigureSource.current) {
       if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
       pdfSyncTimerRef.current = window.setTimeout(() => {
         pushPdfSync(bestBlock.page_idx, bestBlock.bbox);
@@ -783,9 +913,22 @@ export function ReaderPage({
     }
 
     const maxScroll = Math.max(1, container.scrollHeight - container.clientHeight);
+    // Short final sections may never reach the reading probe. Keep the actual
+    // reading position independent of the section highlighted in the outline.
+    if (maxScroll - container.scrollTop <= 1) {
+      const chosen = blockRefs.current.get(requestedSection.current);
+      setTailSection(chosen && chosen.getBoundingClientRect().top >= probeY - 10
+        ? requestedSection.current : content.toc.at(-1)?.block_id ?? '');
+      requestedSection.current = '';
+    } else {
+      if (bestBlock.id === requestedSection.current && bestDist === 0) requestedSection.current = '';
+      if (tailSection) setTailSection('');
+    }
     const ratio = Math.max(0, Math.min(1, container.scrollTop / maxScroll));
     if (progressBar.current) progressBar.current.style.transform = `scaleX(${ratio})`;
-    position.change(container.scrollTop < 2 ? '' : bestBlock.id, ratio);
+    const rect = blockRefs.current.get(bestBlock.id)?.getBoundingClientRect();
+    position.change(container.scrollTop < 2 ? '' : bestBlock.id, ratio,
+      rect && { top: rect.top - containerTop, height: rect.height });
   };
 
   useEffect(() => {
@@ -1104,7 +1247,9 @@ export function ReaderPage({
     }
     return result;
   }, [content]);
-  const activeTocId = tocByBlock.get(activeBlockId);
+  const requestedSection = useRef('');
+  const [tailSection, setTailSection] = useState('');
+  const activeTocId = tailSection || tocByBlock.get(activeBlockId);
 
   const bodyBlocks = useMemo(
     () => (content?.blocks ?? []).filter((b) => b.section !== 'references'),
@@ -1134,6 +1279,10 @@ export function ReaderPage({
     () => (content?.blocks ?? []).filter((b) => b.section === 'references' && b.type === 'reference'),
     [content],
   );
+  const refHeading = useMemo(
+    () => content?.blocks.find(b => b.section === 'references' && b.type === 'heading'),
+    [content],
+  );
 
   const figureMap = useMemo(() => {
     const map = new Map<string, PaperBlock>();
@@ -1150,30 +1299,37 @@ export function ReaderPage({
   const captionBlocks = useMemo(() => {
     const map = new Map<string, PaperBlock>();
     for (const blk of bodyBlocks) {
-      if (!/^\s*(?:Figure|Fig\.|Table|Tab\.|Algorithm)\s*\d+[A-Za-z]?\s*[.:–—-]/i.test(blk.text)) continue;
+      if (!/^\s*(?:Figure|Fig\.|Table|Tab\.|Algorithm|Alg\.)\s*\d+[A-Za-z]?\s*(?:[.:：·–—-]|$)/i.test(blk.text)) continue;
       const key = extractCaptionFigureKey(blk.text);
       if (key && !map.has(key)) map.set(key, blk);
     }
     return map;
   }, [bodyBlocks]);
 
+  const captionIds = useMemo(() => new Set(Array.from(captionBlocks.values(), b => b.id)), [captionBlocks]);
+  const showFigureSource = useCallback((blk: PaperBlock) => {
+    setFigureState(null);
+    showingFigureSource.current = true;
+    changePanel('pdf', true);
+    pushPdfSync(blk.page_idx, blk.bbox);
+  }, [changePanel, pushPdfSync]);
+
   const handleFigureInteract = useCallback(
     (info: ClickedFigureInfo, trigger: 'hover' | 'click') => {
       const figure = figureMap.get(info.figKey);
       const blk = figure ?? captionBlocks.get(info.figKey) ?? blockIndex.get(info.sourceBlockId);
       if (!blk) return;
-      if (!figure && trigger === 'click') {
-        setFigureState(null);
-        changePanel('pdf', true);
-        pushPdfSync(blk.page_idx, blk.bbox);
+      if (!figure || blk.id === info.sourceBlockId || captionBlocks.get(info.figKey)?.id === info.sourceBlockId) {
+        if (trigger === 'click') showFigureSource(blk);
+        else setFigureState(prev => prev?.locked ? prev : null);
         return;
       }
       setFigureState((prev) => {
         if (trigger === 'hover' && prev?.locked) return prev;
-        return { info, block: blk, fallback: !figure, locked: trigger === 'click' };
+        return { info, block: blk, locked: trigger === 'click' };
       });
     },
-    [figureMap, blockIndex, captionBlocks, changePanel, pushPdfSync],
+    [figureMap, blockIndex, captionBlocks, showFigureSource],
   );
 
   const handleQuoteToNote = useCallback(
@@ -1293,11 +1449,11 @@ export function ReaderPage({
   };
 
   const isTwoCol = prefs.columns === 'two';
-  const effectiveAlign =
-    prefs.textAlign === 'justify' || ((prefs.textAlign ?? 'auto') === 'auto' && isTwoCol) ? 'justify' : 'left';
+  const effectiveAlign = prefs.textAlign ?? 'auto';
   const bionicWeight =
     prefs.preset === 'off' ? 400 : PRESET_RATIOS[prefs.preset]?.weight ?? 585;
   const proseStyle = {
+    fontSynthesisWeight: prefs.fontFamily.startsWith('local:') ? 'auto' : 'none',
     '--reader-font': resolveReadingFont(prefs.fontFamily).cssVar,
     '--reader-size': `${prefs.fontSize}px`,
     '--reader-leading': String(isTwoCol ? Math.max(1.52, Number((prefs.lineHeight - 0.08).toFixed(2))) : prefs.lineHeight),
@@ -1338,6 +1494,8 @@ export function ReaderPage({
       data-toc-open={tocOpen}
       data-pdf-open={pdfOpen}
       data-notes-open={notesOpen}
+      data-active={isActive}
+      data-focus={focusMode}
     >
       <ReaderTopBar
         paperId={paperId}
@@ -1373,6 +1531,8 @@ export function ReaderPage({
         highlightCount={highlights.length}
         prefs={prefs}
         onPrefsChange={updatePrefs}
+        pageWidth={pageWidth}
+        onWidthStep={resizePaper}
         theme={theme}
         onThemeChange={onThemeChange}
         onBack={onBack}
@@ -1404,60 +1564,35 @@ export function ReaderPage({
           />
         )}
         {/* Left collapsible TOC */}
+        <ReaderOutline
+          key={paperId}
+          items={content?.toc ?? []}
+          width={layout.toc}
+          isActive={isActive}
+          activeId={activeTocId}
+          onNavigate={id => {
+            requestedSection.current = id;
+            if (tailSection) setTailSection(id);
+            if (layout.overlay) changePanel('toc', false);
+            jumpToBlock(id);
+          }}
+        />
         {tocOpen && (
-          <>
-            <aside style={{ width: layout.toc }} className="lede-reader-toc lede-scroll h-full shrink-0 overflow-y-auto bg-[var(--shell)] px-3 py-5">
-              <div className="mb-2.5 px-2 text-[12px] font-semibold tracking-[0.05em] uppercase text-[var(--ink-muted)]">
-                {t.reader.toc}
-              </div>
-              {content && content.toc.length > 0 ? (
-                <nav className="space-y-0.5">
-                  {content.toc.map((item) => {
-                    const active = item.block_id === activeTocId;
-                    return (
-                      <button
-                        key={item.block_id}
-                        type="button"
-                        title={item.text}
-                        aria-current={active ? 'location' : undefined}
-                        onClick={() => {
-                          if (layout.overlay) changePanel('toc', false);
-                          jumpToBlock(item.block_id);
-                        }}
-                        style={{ paddingLeft: `${8 + (item.level - 1) * 13}px` }}
-                        className={`flex w-full items-baseline justify-between gap-2 rounded-lg py-1.5 pr-2 text-left text-[12.5px] leading-snug transition-colors ${
-                          active
-                            ? 'bg-[var(--shell-active)] font-medium text-[var(--accent)]'
-                            : 'text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
-                        }`}
-                      >
-                        <span className="truncate">{item.text}</span>
-                        <span className="shrink-0 text-[11px] tabular-nums text-[var(--ink-muted)]">
-                          {item.page_idx + 1}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              ) : (
-                <p className="px-2 text-[12px] text-[var(--ink-faint)]">{t.reader.noToc}</p>
-              )}
-            </aside>
-            <ResizableHandle
-              side="left"
-              width={layout.toc}
-              min={180}
-              max={320}
-              defaultWidth={228}
-              onChange={(w) => { rememberLine(); setTocWidth(w); }}
-              onCommit={(w) => localStorage.setItem('lede.tocW', String(w))}
-            />
-          </>
+          <ResizableHandle
+            side="left"
+            width={layout.toc}
+            min={180}
+            max={320}
+            defaultWidth={228}
+            onChange={(w) => { rememberLine(); setTocWidth(w); }}
+            onCommit={(w) => localStorage.setItem('lede.tocW', String(w))}
+          />
         )}
 
         {/* Center interactive bionic reading surface */}
         <main
           ref={scrollRef}
+          tabIndex={-1}
           onScroll={handleCanvasScroll}
           onPointerDown={(e) => {
             if (e.button === 0) {
@@ -1474,6 +1609,9 @@ export function ReaderPage({
             }
           }}
           onMouseDown={(e) => {
+            // Double-clicking a margin must not select a nearby word and
+            // trigger the selection toolbar or the cross-paragraph warning.
+            if (e.detail > 1 && e.target === e.currentTarget) e.preventDefault();
             if (!(e.target as HTMLElement).closest('[data-floating-overlay="true"]')) {
               setSelAnchor(null);
               setWordState(null);
@@ -1483,8 +1621,10 @@ export function ReaderPage({
               setActiveHl(null);
             }
           }}
-          onMouseUp={handleProseMouseUp}
-          className="lede-reader-stage lede-scroll relative min-w-0 flex-1 overflow-y-auto px-0 py-0 sm:px-5 sm:py-6 lg:px-8"
+          onMouseUp={event => {
+            if (event.target !== event.currentTarget || didDragRef.current) handleProseMouseUp();
+          }}
+          className="lede-reader-stage lede-scroll relative min-w-0 flex-1 overflow-y-auto py-0 sm:py-6"
         >
           {loading ? (
             <div className="flex h-64 items-center justify-center text-[var(--ink-faint)]">
@@ -1501,15 +1641,14 @@ export function ReaderPage({
             paper &&
             content && (
               <article
+                ref={sheetRef}
                 lang="en"
                 className={`lede-prose lede-paper-sheet mx-auto my-0 py-9 sm:py-12 ${
                   pdfOpen || notesOpen ? 'px-6 sm:px-9' : 'px-7 sm:px-14 lg:px-16'
                 }`}
                 style={{
                   ...proseStyle,
-                  maxWidth: isTwoCol
-                    ? '1160px'
-                    : `calc(var(--reader-measure) + ${pdfOpen || notesOpen ? '5rem' : '8.5rem'})`,
+                  width: sheetWidth(prefs, pdfOpen || notesOpen),
                 }}
                 data-bionic={prefs.preset === 'off' ? 'off' : 'on'}
                 data-columns={prefs.columns}
@@ -1676,33 +1815,41 @@ export function ReaderPage({
 
                     if (blk.type === 'asset' && blk.asset_url) {
                       const isInk = blk.asset_kind === 'ink';
+                      const expanded = wideFigureId === blk.id;
+                      const isFigure = blk.asset_label !== 'display_formula' && blk.asset_label !== 'inline_formula';
                       return (
                         <figure
                           key={blk.id}
                           ref={setEl}
-                          className={`lede-spread-asset relative my-5 scroll-mt-20 ${isWideAsset ? 'lede-spread-span-all' : ''} ${flashed ? 'lede-flash' : ''}`}
+                          data-wide={expanded}
+                          className={`lede-spread-asset relative my-5 scroll-mt-20 ${isWideAsset || expanded ? 'lede-spread-span-all' : ''} ${flashed ? 'lede-flash' : ''}`}
                         >
                           {pageGutter}
-                          <div className={isInk ? 'overflow-x-auto py-2' : 'asset-figure-frame overflow-x-auto'}>
+                          <button
+                            type="button"
+                            title={t.reader.zoomFigure}
+                            aria-label={blk.caption ? t.reader.zoomFigure + ' · ' + blk.caption : t.reader.zoomFigure}
+                            className={`lede-figure-media ${isInk ? 'py-2' : 'asset-figure-frame'}`}
+                            onClick={() => openLightbox(blk.asset_url!, blk.caption || '')}
+                          >
                             <img
                               src={blk.asset_url}
                               width={blk.width}
                               height={blk.height}
                               alt={blk.caption || blk.asset_label || 'paper figure'}
                               loading="lazy"
-                              onClick={() =>
-                                openLightbox(blk.asset_url!, blk.caption || '')
-                              }
+                              decoding="async"
                               className={
                                 isInk
                                   ? 'asset-ink mx-auto cursor-zoom-in'
                                   : 'mx-auto block max-w-full cursor-zoom-in rounded-md'
                               }
                             />
-                          </div>
-                          {blk.caption && (
-                            <figcaption className="mt-2.5 text-center text-[0.83em] leading-[1.6] text-[var(--ink-muted)]">
-                              <BionicText
+                          </button>
+                          {(isFigure || blk.caption) && (
+                            <figcaption className="mt-2.5 flow-root text-left text-[0.83em] leading-[1.6] text-[var(--ink-muted)]">
+                              <FigureActions block={blk} expanded={expanded} onToggle={toggleWideFigure} onSource={showFigureSource} />
+                              {blk.caption && <BionicText
                                 paperId={paperId}
                                 blockId={blk.id}
                                 text={blk.caption}
@@ -1721,7 +1868,7 @@ export function ReaderPage({
                                 onCitationInteract={handleCitationInteract}
                                 onFigureInteract={handleFigureInteract}
                                 wasDragged={wasDragged}
-                              />
+                              />}
                             </figcaption>
                           )}
                         </figure>
@@ -1762,6 +1909,7 @@ export function ReaderPage({
                         className={`lede-spread-item relative scroll-mt-20 ${wrapCls} ${flashed ? 'lede-flash' : ''}`}
                       >
                         {pageGutter}
+                        {captionIds.has(blk.id) && <FigureActions block={blk} onSource={showFigureSource} />}
                         <p className="m-0">
                           <BionicText
                             paperId={paperId}
@@ -1893,6 +2041,7 @@ export function ReaderPage({
                   <section className="lede-ui-reset mt-14 border-t border-[var(--border)] pt-6">
                     <div className="mb-3 flex items-center justify-between">
                       <h2
+                        ref={refHeading ? blockSetters.get(refHeading.id) : undefined}
                         className="text-[18px] font-semibold text-[var(--ink)]"
                         style={{ fontFamily: 'var(--font-reading-serif)' }}
                       >
@@ -1958,7 +2107,7 @@ export function ReaderPage({
           {zoomOsd && (
             <div role="status" className="lede-zoom-notice pointer-events-none fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)]/95 px-3.5 py-1.5 text-[12px] font-medium tabular-nums text-[var(--ink)] shadow-[var(--shadow-popover)] backdrop-blur-sm">
               <span>{zoomOsd}</span>
-              <span className="text-[11px] font-normal text-[var(--ink-faint)]">· {t.reader.zoomOsdReset}</span>
+              {zoomHint && <span className="text-[11px] font-normal text-[var(--ink-muted)]">· {zoomHint}</span>}
             </div>
           )}
         </main>
@@ -2488,21 +2637,10 @@ export function ReaderPage({
       )}
 
       {/* Inline Figure / Table / Algorithm Hover & Click Preview */}
-      {figureState?.fallback && (
-        <button
-          type="button"
-          data-floating-overlay="true"
-          className="fixed z-40 w-[260px] rounded-lg border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-[13px] text-[var(--accent)] shadow-[var(--shadow-popover)]"
-          style={clampFloatingPosition(figureState.info.rect, 260, 44, true)}
-          onClick={() => handleFigureInteract(figureState.info, 'click')}
-          onMouseLeave={() => setFigureState(null)}
-        >
-          {figureState.info.label} · {lang === 'zh' ? '查看原 PDF' : 'View PDF'} p.{figureState.block.page_idx + 1}
-        </button>
-      )}
-      {figureState && !figureState.fallback && figureState.block.asset_url && (
+      {figureState && figureState.block.asset_url && (
         <div
           data-floating-overlay="true"
+          data-figure-preview=""
           onMouseLeave={() => !figureState.locked && setFigureState(null)}
           style={clampFloatingPosition(figureState.info.rect, 400, 290, true)}
           className="fixed z-40 w-[min(92vw,400px)] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3 text-[12px] shadow-[var(--shadow-popover)]"

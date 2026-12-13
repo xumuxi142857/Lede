@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { BookText, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { RichNoteEditor, type NoteTemplateItem } from '../notes/RichNoteEditor';
+import { NoteEditor, type NoteTemplateItem } from '../notes/NoteEditor';
 import { useNoteDraft } from '../notes/useNoteDraft';
 
 interface CollectionNoteCardProps {
@@ -52,7 +52,7 @@ export function CollectionNoteCard({
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-      <RichNoteEditor
+      <NoteEditor
         key={collectionId}
         draft={draft}
         compact

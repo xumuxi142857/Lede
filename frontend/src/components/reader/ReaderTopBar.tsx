@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
+  ChevronDown,
   BookMarked,
   BookOpenText,
   Columns2,
@@ -22,9 +24,12 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { BionicPrefs, BionicPreset, ReadingAlign, ReadingStatus, ThemeId } from '../../api/types';
-import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS, READING_FONT_PRESETS, resolveReadingFont, splitWordFixation } from '../../bionic/fixation';
+import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont, splitWordFixation } from '../../bionic/fixation';
 import { readerSize } from './readerZoom';
+import { MAX_WIDTH, setWidthPreference, widthPreference } from './readerWidth';
 import { PaperTones } from '../ui/PaperTones';
+import { ReadingFonts } from '../ui/ReadingFonts';
+import { ReaderUpdateBadge } from '../updates/UpdateNotices';
 import { useI18n } from '../../i18n';
 
 interface ReaderTopBarProps {
@@ -48,6 +53,8 @@ interface ReaderTopBarProps {
   highlightCount: number;
   prefs: BionicPrefs;
   onPrefsChange: (next: BionicPrefs) => void;
+  pageWidth: { percent: number; min: number };
+  onWidthStep: (step: number) => void;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
   onBack: () => void;
@@ -79,6 +86,12 @@ function placeUnderButton(btn: HTMLButtonElement | null, panel: PopoverEl | null
   panel.style.top = `${Math.round(r.bottom + 8)}px`;
   panel.style.right = `${Math.round(finalRight)}px`;
   panel.style.width = `${Math.round(w)}px`;
+  const available = Math.max(90, window.innerHeight - r.bottom - 20);
+  panel.style.setProperty('--type-space', available + 'px');
+  if (!panel.classList.contains('lede-typography')) {
+    panel.style.maxHeight = available + 'px';
+    panel.style.overflowY = 'auto';
+  }
 }
 
 export function ReaderTopBar({
@@ -102,6 +115,8 @@ export function ReaderTopBar({
   highlightCount,
   prefs,
   onPrefsChange,
+  pageWidth,
+  onWidthStep,
   theme,
   onThemeChange,
   onBack,
@@ -123,9 +138,12 @@ export function ReaderTopBar({
   const [typoOpen, setTypoOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
-  const [fontPane, setFontPane] = useState<'page' | 'bionic'>('page');
+  const [fontPane, setFontPane] = useState<'page' | 'font' | 'paper' | 'bionic'>('font');
   const zh = lang === 'zh';
-  const activeFontId = resolveReadingFont(prefs.fontFamily).id;
+  const manualWidth = widthPreference(prefs);
+  const widthPresets: [number | undefined, string][] = prefs.columns === 'two'
+    ? [[50, zh ? '紧凑' : 'Compact'], [undefined, zh ? '舒适' : 'Comfort'], [92, zh ? '宽幅' : 'Wide']]
+    : [[undefined, zh ? '按行宽' : 'Line length'], [76, '76%'], [92, '92%']];
   const currentAlign: ReadingAlign = prefs.textAlign ?? 'auto';
 
   const syncPositions = useCallback(() => {
@@ -160,16 +178,12 @@ export function ReaderTopBar({
     return () => window.removeEventListener('resize', syncPositions);
   }, [typoOpen, moreOpen, syncPositions]);
 
-  const togglePopover = (btn: HTMLButtonElement | null, panel: PopoverEl | null, width: number) => {
-    if (!panel) return;
-    placeUnderButton(btn, panel, width);
-    try {
-      panel.togglePopover?.();
-    } catch {
-      const isOpen = panel.matches(':popover-open');
-      if (isOpen) panel.hidePopover?.();
-      else panel.showPopover?.();
-    }
+  const openPane = (event: MouseEvent<HTMLButtonElement>, next: typeof fontPane) => {
+    // Native invokers handle light dismiss and return keyboard focus. When
+    // switching tabs keep the same popover open instead of toggling it shut.
+    if (typoOpen && fontPane !== next) event.preventDefault();
+    setFontPane(next);
+    placeUnderButton(typoBtnRef.current, typoRef.current, 384);
   };
 
   const closeMore = () => {
@@ -208,7 +222,8 @@ export function ReaderTopBar({
         : t.library.statusUnread;
 
   const previewWeight = prefs.preset === 'off' ? 400 : PRESET_RATIOS[prefs.preset].weight;
-  const previewInk = prefs.preset === 'off' ? 'var(--ink)' :
+  const previewInk = prefs.preset === 'off' ? 'var(--ink)' : theme === 'custom' ?
+    `color-mix(in srgb, var(--ink-anchor) max(var(--tone-tail-min), ${prefs.tailOpacity * 100}%), var(--paper))` :
     `color-mix(in oklab, var(--ink-anchor) ${prefs.tailOpacity * 100}%, var(--paper))`;
   const presets = (
     <div
@@ -248,7 +263,7 @@ export function ReaderTopBar({
   return (
     <header className="lede-reader-tools z-20 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--shell)]/95 px-3 py-1.5 backdrop-blur-sm select-none">
       {/* Left: home, TOC, title, status pill, page badge */}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="lede-document-label flex min-w-0 flex-1 items-center gap-1.5">
         <button
           type="button"
           onClick={onBack}
@@ -295,7 +310,34 @@ export function ReaderTopBar({
 
       {/* Right: grouped reading toolbar */}
       <div role="toolbar" aria-label={zh ? '阅读工具栏' : 'Reader controls'} className="flex shrink-0 items-center gap-1">
-        {presets}
+        <div className="lede-top-presets">{presets}</div>
+
+        <div className="lede-top-tones flex items-center" role="group" aria-label={t.reader.theme}>
+          <PaperTones compact theme={theme} onChange={onThemeChange} />
+          <button type="button" className="lede-tb-btn min-h-8 gap-1 px-1" aria-controls={typoId}
+            popoverTarget={typoId} aria-expanded={typoOpen && fontPane === 'paper'} onClick={event => openPane(event, 'paper')}
+            title={zh ? '更多纸色与自定义配色' : 'More and custom colors'} aria-label={zh ? '更多纸色与自定义配色' : 'More and custom colors'}>
+            <span className="lede-current-tone" />
+            <ChevronDown className="h-3 w-3" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="lede-top-width flex items-center" role="group" aria-label={t.reader.pageWidth}>
+          <button type="button" className="lede-tb-btn min-h-8 px-1.5" aria-label={zh ? '收窄纸面' : 'Narrow page'}
+            disabled={pageWidth.min >= MAX_WIDTH || pageWidth.percent <= pageWidth.min} onClick={() => onWidthStep(-1)}>
+            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button type="button" className="lede-tb-btn min-h-8 gap-1 px-1 text-[12px] tabular-nums"
+            aria-label={t.reader.pageWidth + ' ' + pageWidth.percent + '%'} title={t.reader.pageWidth}
+            popoverTarget={typoId} aria-controls={typoId} aria-expanded={typoOpen && fontPane === 'page'} onClick={event => openPane(event, 'page')}>
+            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+            {pageWidth.percent}%
+          </button>
+          <button type="button" className="lede-tb-btn min-h-8 px-1.5" aria-label={zh ? '加宽纸面' : 'Widen page'}
+            disabled={pageWidth.percent >= MAX_WIDTH} onClick={() => onWidthStep(1)}>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
 
         {/* Group 2: Layout (1-col / 2-col), Typography popover (Aa), Find */}
         <div role="group" aria-label={zh ? '排版和搜索' : 'Reading layout and search'} className="flex items-center gap-0.5">
@@ -322,10 +364,11 @@ export function ReaderTopBar({
           <button
             ref={typoBtnRef}
             type="button"
-            onClick={() => togglePopover(typoBtnRef.current, typoRef.current, 384)}
+            popoverTarget={typoId}
+            onClick={event => openPane(event, 'font')}
             aria-controls={typoId}
-            aria-expanded={typoOpen}
-            title={t.reader.typography}
+            aria-expanded={typoOpen && fontPane === 'font'}
+            title={t.reader.typography + ' · ' + t.reader.appearance}
             aria-label={t.reader.typography}
             className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[12.5px] font-medium transition-colors ${
               typoOpen
@@ -360,23 +403,40 @@ export function ReaderTopBar({
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 pt-2">
             <div className="lede-pane-switch" role="group" aria-label={t.reader.typography}>
               <button type="button" aria-pressed={fontPane === 'page'} onClick={() => setFontPane('page')}>
-                {zh ? '页面排版' : 'Page layout'}
+                {zh ? '排版' : 'Layout'}
+              </button>
+              <button type="button" aria-pressed={fontPane === 'font'} onClick={() => setFontPane('font')}>
+                {zh ? '字体' : 'Font'}
+              </button>
+              <button type="button" aria-pressed={fontPane === 'paper'} onClick={() => setFontPane('paper')}>
+                {t.reader.theme}
               </button>
               <button type="button" aria-pressed={fontPane === 'bionic'} onClick={() => setFontPane('bionic')}>
-                {zh ? '词首加粗' : 'Word emphasis'}
+                {zh ? '词首加粗' : 'Emphasis'}
               </button>
             </div>
             <button
               type="button"
-              onClick={() => onPrefsChange({ ...DEFAULT_BIONIC_PREFS })}
+              onClick={() => {
+                const defaults = DEFAULT_BIONIC_PREFS;
+                if (fontPane === 'paper') onThemeChange('editorial');
+                else if (fontPane === 'font') onPrefsChange({ ...prefs, fontFamily: defaults.fontFamily, fontSize: defaults.fontSize });
+                else if (fontPane === 'bionic') onPrefsChange({ ...prefs, preset: defaults.preset, lastActivePreset: defaults.lastActivePreset,
+                  ratio: defaults.ratio, tailOpacity: defaults.tailOpacity, skipStopwords: defaults.skipStopwords, skipAcronyms: defaults.skipAcronyms });
+                else onPrefsChange({ ...prefs, columns: defaults.columns, lineHeight: defaults.lineHeight, textAlign: defaults.textAlign,
+                  measure: defaults.measure, pageWidths: undefined, marginWheel: true });
+              }}
               className="rounded-md px-1.5 py-1 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--accent)]"
             >
               {t.reader.resetPrefs}
             </button>
           </div>
-          {fontPane === 'page' ? (
-            <div key="page" className="lede-type-body lede-scroll space-y-3.5 overflow-y-auto p-4 text-[12.5px]">
-              <PaperTones theme={theme} onChange={onThemeChange} />
+          {fontPane === 'paper' ? (
+            <div key="paper" className="lede-type-body lede-scroll overflow-y-auto p-4">
+              {typoOpen && <PaperTones theme={theme} onChange={onThemeChange} />}
+            </div>
+          ) : fontPane === 'page' || fontPane === 'font' ? (
+            <div key={fontPane} className="lede-type-body lede-scroll space-y-3.5 overflow-y-auto p-4 text-[12.5px]">
 
               {/* Quick Font Size stepper + Columns */}
               <div className="grid grid-cols-2 gap-2.5">
@@ -443,6 +503,33 @@ export function ReaderTopBar({
                 </div>
               </div>
 
+              {fontPane === 'font' ? (
+                typoOpen && <ReadingFonts prefs={prefs} onChange={onPrefsChange} />
+              ) : <>
+              <section className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                <label className="block">
+                  <span className="mb-1 flex items-center justify-between font-medium text-[var(--ink-secondary)]">
+                    {t.reader.pageWidth}
+                    <span className="tabular-nums text-[var(--accent)]">{pageWidth.percent}%</span>
+                  </span>
+                  <input className="lede-range" type="range" min={pageWidth.min} max={Math.max(pageWidth.percent, MAX_WIDTH)} step={1}
+                    disabled={pageWidth.min >= MAX_WIDTH} value={pageWidth.percent}
+                    onChange={e => onPrefsChange(setWidthPreference(prefs, Number(e.target.value)))} />
+                </label>
+                <div className="grid grid-cols-3 gap-1">
+                  {widthPresets.map(([value, label]) => (
+                    <button type="button" key={label} aria-pressed={manualWidth === value}
+                      className="lede-tb-btn min-h-8 text-[12px]" disabled={value !== undefined &&
+                        (pageWidth.min >= MAX_WIDTH || (prefs.columns === 'single' && value < pageWidth.min))}
+                      onClick={() => onPrefsChange(setWidthPreference(prefs, value))}>{label}</button>
+                  ))}
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[var(--ink-secondary)]" title={t.reader.widthReset}>
+                  <input type="checkbox" checked={prefs.marginWheel !== false}
+                    onChange={e => onPrefsChange({ ...prefs, marginWheel: e.target.checked })} />
+                  {t.reader.marginHint}
+                </label>
+              </section>
               {/* Alignment toggle */}
               <div>
                 <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
@@ -474,34 +561,6 @@ export function ReaderTopBar({
                 </div>
               </div>
 
-              {/* Bundled variable academic font presets */}
-              <div>
-                <span className="mb-2 block text-[11.5px] font-medium text-[var(--ink-muted)]">{t.reader.font}</span>
-                <div className="grid grid-cols-2 gap-2">
-                  {READING_FONT_PRESETS.map((fp) => {
-                    const active = activeFontId === fp.id;
-                    return (
-                      <button
-                        key={fp.id}
-                        aria-pressed={active}
-                        title={zh ? fp.subZh : fp.subEn}
-                        type="button"
-                        onClick={() => onPrefsChange({ ...prefs, fontFamily: fp.id })}
-                        className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
-                        }`}
-                      >
-                        <span className="truncate text-[16px] font-medium leading-tight" style={{ fontFamily: fp.cssVar }}>
-                          {fp.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               {/* Fine ergonomic sliders */}
               <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
                 <label className="block">
@@ -519,7 +578,7 @@ export function ReaderTopBar({
                     className="lede-range"
                   />
                 </label>
-                {prefs.columns === 'single' && (
+                {prefs.columns === 'single' && manualWidth === undefined && (
                   <label className="block">
                     <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">
                       <span>{t.reader.measure}</span>
@@ -537,6 +596,7 @@ export function ReaderTopBar({
                   </label>
                 )}
               </div>
+              </>}
             </div>
           ) : (
             <div key="bionic" className="lede-type-body lede-scroll space-y-4 overflow-y-auto p-4 text-[12.5px]">
@@ -672,8 +732,9 @@ export function ReaderTopBar({
 
         <span role="separator" aria-orientation="vertical" className="mx-0.5 h-4 w-px bg-[var(--border-strong)]" />
 
+        <ReaderUpdateBadge />
         {/* Group 4: Help/Guide, Settings, Overflow */}
-        <div role="group" aria-label={zh ? '更多工具' : 'Utilities'} className="flex items-center gap-0.5">
+        <div role="group" aria-label={zh ? '更多工具' : 'Utilities'} className="lede-tools-extra flex items-center gap-0.5">
           <button
             type="button"
             onClick={onOpenShortcuts}
@@ -697,7 +758,8 @@ export function ReaderTopBar({
           <button
             ref={moreBtnRef}
             type="button"
-            onClick={() => togglePopover(moreBtnRef.current, moreRef.current, 212)}
+            popoverTarget={moreId}
+            onClick={() => placeUnderButton(moreBtnRef.current, moreRef.current, 212)}
             aria-expanded={moreOpen}
             aria-haspopup="menu"
             title={t.reader.more}
@@ -719,6 +781,15 @@ export function ReaderTopBar({
           className="lede-popover"
         >
           <div className="flex flex-col p-1.5 text-[12.5px]">
+            <div className="lede-small-utilities">
+              <button type="button" onClick={() => { closeMore(); onOpenSettings(); }}>
+                <Settings className="size-3.5" />{t.nav.settings}
+              </button>
+              <button type="button" onClick={() => { closeMore(); onOpenShortcuts(); }}>
+                <HelpCircle className="size-3.5" />{t.reader.helpGuide}
+              </button>
+              <hr className="my-1 border-[var(--border)]" />
+            </div>
             <button
               type="button"
               onClick={() => {

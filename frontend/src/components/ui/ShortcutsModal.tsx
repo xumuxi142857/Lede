@@ -29,6 +29,8 @@ export function ShortcutsModal({
     [['Shift', lang === 'zh' ? '点击' : 'Click'], t.reader.scShiftClick],
     [['Ctrl', 'F'], t.reader.scFind],
     [['Ctrl', lang === 'zh' ? '滚轮' : 'Wheel'], t.reader.scZoom],
+    [[lang === 'zh' ? '两侧滚轮' : 'Margin wheel'], t.reader.pageWidth],
+    [[lang === 'zh' ? '双击留白' : 'Double-click margin'], lang === 'zh' ? '恢复页宽' : 'Reset width'],
     [['Ctrl', '+ / −'], lang === 'zh' ? '放大或缩小' : 'Zoom in or out'],
     [['Ctrl', '0'], t.reader.scZoomReset],
   ];

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./readerControls.css";
 
 @layer base {
   *,
@@ -185,13 +186,23 @@
   }
 
   .lede-paper-sheet {
+    container: paper-sheet / inline-size;
+    min-width: min(96%, 560px);
+    max-width: 96%;
     background: var(--paper);
     border-radius: 8px;
     box-shadow: var(--shadow-paper);
   }
 
-  @container reader-stage (max-width: 720px) {
+  @container reader-stage (min-width: 860px) {
+    .lede-paper-sheet[data-columns="two"] { min-width: 820px; }
+  }
+
+  @container reader-stage (max-width: 580px) {
     .lede-paper-sheet {
+      min-width: 100%;
+      max-width: 100%;
+      padding-inline: clamp(18px, 5cqw, 26px);
       border-radius: 0;
       box-shadow: none;
       margin-top: 0 !important;
@@ -205,7 +216,7 @@
     gap: 1.05rem;
   }
 
-  @container reader-stage (min-width: 820px) {
+  @container paper-sheet (min-width: 680px) {
     .lede-prose[data-columns="two"] .lede-spread-body {
       display: block;
       column-count: 2;
@@ -257,6 +268,7 @@
 
 .lede-prose p {
   text-wrap: pretty;
+  hyphenate-limit-chars: 7 3 3;
 }
 
 .lede-prose h1,
@@ -264,7 +276,14 @@
   text-wrap: balance;
 }
 
-/* Justified ACL journal alignment paired with lang="en" hyphenation to avoid whitespace rivers */
+/* Keep natural spacing when lines are short relative to the type size. */
+.lede-prose[data-align="auto"] .lede-spread-body p { hyphens: auto; }
+@container paper-sheet (min-width: 56em) {
+  .lede-prose[data-columns="two"][data-align="auto"] .lede-spread-body p {
+    text-align: justify;
+    text-justify: inter-word;
+  }
+}
 .lede-prose[data-align="justify"] p {
   text-align: justify;
   text-justify: inter-word;
@@ -381,7 +400,7 @@
   height: auto;
 }
 
-:root[data-theme="graphite"] .asset-ink {
+:root[data-tone-mode="dark"] .asset-ink {
   filter: invert(0.865) hue-rotate(180deg) contrast(1.04);
   mix-blend-mode: lighten;
 }
@@ -396,7 +415,7 @@
   mix-blend-mode: multiply;
 }
 
-:root[data-theme="graphite"] .asset-inline-math {
+:root[data-tone-mode="dark"] .asset-inline-math {
   filter: invert(0.865) hue-rotate(180deg);
   mix-blend-mode: lighten;
 }
@@ -408,13 +427,13 @@
   padding: 10px;
 }
 
-:root[data-theme="graphite"] .asset-figure-frame {
+:root[data-tone-mode="dark"] .asset-figure-frame {
   background: #f3f1eb;
   border-color: var(--border);
 }
 
 /* The lightbox keeps the original images and colors for closer inspection. */
-:root[data-theme="graphite"] :is(.asset-figure-frame, .lede-reader-pdf [data-pdf-page]) {
+:root[data-tone-mode="dark"] :is(.asset-figure-frame, .lede-reader-pdf [data-pdf-page]) {
   filter: brightness(.84);
 }
 
@@ -477,16 +496,16 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.lede-reader-tools [role="group"] > button { min-block-size: 28px; }
-.lede-reader-tools [role="toolbar"] > [role="group"]:first-child button { min-width: 32px; }
-.lede-reader-tools [role="toolbar"] > [role="group"]:first-child button[aria-pressed="true"],
+.lede-reader-tools [role="group"]:not(.lede-tones) > button { min-block-size: 28px; }
+.lede-top-presets button { min-width: 32px; }
+.lede-top-presets button[aria-pressed="true"],
 .lede-preview-presets button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-contrast);
 }
-.lede-typography { max-height: calc(100dvh - 108px); }
+.lede-typography { max-height: min(var(--type-space, 100dvh), calc(100dvh - 12px)); }
 .lede-type-body {
-  max-height: min(660px, calc(100dvh - 155px));
+  max-height: min(680px, calc(var(--type-space, 100dvh) - 54px));
   overscroll-behavior: contain;
 }
 .lede-pane-switch { display: flex; gap: 1rem; }
@@ -523,31 +542,6 @@
 }
 .lede-preview-presets > div { display: flex; }
 .lede-preview-presets button { flex: 1; }
-.lede-tones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.lede-tones button {
-  font-size: 12.5px;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid color-mix(in oklab, var(--ink) 19%, transparent);
-  border-radius: 7px;
-  padding: 8px 4px;
-}
-.lede-tones button:hover { border-color: var(--ink-muted); }
-.lede-tones[data-compact="true"] {
-  grid-template-columns: repeat(4, 18px);
-  gap: 5px;
-  margin-inline-end: 5px;
-}
-.lede-tones[data-compact="true"] button {
-  height: 18px;
-  padding: 0;
-  border-radius: 50%;
-}
-.lede-tones button[aria-pressed="true"] {
-  outline: 2px solid var(--ink-muted);
-  outline-offset: 1px;
-}
-.lede-tones button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .lede-reader-tools .lede-typography { user-select: auto; }
 
 .lede-paper-sheet .lede-reading-hint {
@@ -812,10 +806,7 @@
   }
 }
 
-/* Keep the panel budget in readerLayout.ts in sync with these 38px side margins. */
-.lede-reader-shell[data-pdf-open="true"][data-notes-open="true"] .lede-reader-stage {
-  padding-inline: 12px;
-}
+/* Keep the paper inset small when both right-hand panes are open. */
 .lede-reader-shell[data-pdf-open="true"][data-notes-open="true"] .lede-paper-sheet {
   padding-inline: 26px;
 }

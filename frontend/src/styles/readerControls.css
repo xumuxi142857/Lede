@@ -1,0 +1,76 @@
+/* Common actions stay near the document. Narrow windows share the same popover. */
+.lede-top-tones {
+  padding-inline-start: 12px;
+  margin-inline-start: 6px;
+  border-inline-start: 1px solid var(--border-strong);
+}
+.lede-top-width {
+  background: var(--surface-subtle);
+  border-radius: 8px;
+  margin-inline: 3px;
+  color: var(--ink-secondary);
+}
+.lede-top-width button:disabled { opacity: .38; }
+.lede-current-tone, .lede-small-utilities { display: none; }
+.lede-reader-tools .lede-pane-switch button { white-space: nowrap; }
+.lede-reader-tools [role="toolbar"] { min-width: 0; }
+@media (max-width: 1360px) {
+  .lede-top-width > button:is(:first-child, :last-child) { display: none; }
+  .lede-top-width > button { padding-inline: 7px; }
+}
+@media (max-width: 1190px) {
+  .lede-top-presets { display: none; }
+  .lede-top-tones { border: 0; padding: 0; margin-left: 0; }
+}
+@media (max-width: 950px) {
+  .lede-reader-tools { flex-wrap: wrap; gap: 4px; padding-inline: 8px; }
+  .lede-reader-tools [role="toolbar"] { flex-wrap: wrap; justify-content: center; }
+  .lede-document-label { flex-basis: 100%; }
+  .lede-document-label + [role="toolbar"] { width: 100%; justify-content: space-between; }
+}
+@media (max-width: 600px) {
+  .lede-top-tones > .lede-tones, .lede-reader-tools [role="toolbar"] > [role="separator"],
+  .lede-top-width, .lede-tools-extra > button:not(:last-child) { display: none; }
+  .lede-small-utilities { display: block; }
+  .lede-small-utilities button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--ink-secondary);
+  }
+  .lede-small-utilities button:hover { background: var(--shell-hover); }
+  .lede-current-tone {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--paper);
+    border: 1px solid var(--ink-muted);
+  }
+  .lede-reader-tools [role="toolbar"] { gap: 2px; }
+  .lede-reader-tools .lede-pane-switch { gap: 8px; }
+  .lede-typography > :first-child { padding-inline: 10px; flex-wrap: wrap; }
+}
+
+/* The progress line stays in the flow. Revealing the tools does not move the text. */
+#root:has(.lede-reader-shell[data-active="true"][data-focus="true"]) .lede-tabs { display: none; }
+.lede-reader-shell { position: relative; }
+.lede-reader-shell[data-focus="true"] .lede-reader-stage:focus { outline: none; }
+.lede-reader-shell[data-focus="true"] .lede-reader-tools {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  clip-path: inset(0 0 calc(100% - 14px) 0);
+  box-shadow: var(--shadow-sm);
+  transition: opacity 125ms ease;
+}
+.lede-reader-shell[data-focus="true"] .lede-reader-tools:is(:hover, :has(:focus-visible, :popover-open, .\:popover-open)) {
+  opacity: 1;
+  clip-path: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lede-reader-stage, .lede-paper-sheet, .lede-reader-toc { transition: background-color 150ms ease; }
+}

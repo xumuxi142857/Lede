@@ -1,6 +1,5 @@
 import { useEffect, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import {
-  ArrowUpCircle,
   BookMarked,
   ChevronDown,
   ChevronRight,
@@ -17,8 +16,8 @@ import {
   Settings,
   Star,
   Trash2,
-  X,
 } from 'lucide-react';
+import { ReaderUpdateBadge } from '../updates/UpdateNotices';
 import { PaperTones } from '../ui/PaperTones';
 import { api } from '../../api/client';
 import type {
@@ -27,7 +26,6 @@ import type {
   LibraryCounts,
   TagItem,
   ThemeId,
-  UpdateCheckResult,
 } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { COLLECTION_COLORS, collectionColorHex } from './collectionColors';
@@ -53,8 +51,6 @@ interface LibrarySidebarProps {
   onOpenVocab: () => void;
   onOpenSettings: () => void;
   vocabCount: number;
-  updateInfo?: UpdateCheckResult | null;
-  onDismissUpdate?: (version: string) => void;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
   uiZoom?: number;
@@ -81,8 +77,6 @@ export function LibrarySidebar({
   onOpenVocab,
   onOpenSettings,
   vocabCount,
-  updateInfo = null,
-  onDismissUpdate,
   theme,
   onThemeChange,
   uiZoom = 1,
@@ -534,31 +528,7 @@ export function LibrarySidebar({
 
       {/* Bottom utilities */}
       <div className="space-y-0.5 border-t border-[var(--border)] p-2.5">
-        {updateInfo && (
-          <div className="mb-1.5 flex items-center justify-between gap-1.5 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[12px] text-[var(--accent)]">
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-medium hover:underline"
-            >
-              <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                {t.settings.newVersionLabel} v{updateInfo.latest_version}
-              </span>
-            </button>
-            {onDismissUpdate && (
-              <button
-                type="button"
-                title={t.settings.dismissUpdate}
-                aria-label={t.settings.dismissUpdate}
-                onClick={() => onDismissUpdate(updateInfo.latest_version)}
-                className="shrink-0 rounded p-0.5 opacity-70 hover:bg-[var(--elevated)]/60 hover:opacity-100"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        )}
+        <ReaderUpdateBadge library />
         {navItem(false, <BookMarked className="h-4 w-4" />, t.nav.vocabulary, vocabCount, onOpenVocab)}
         {onUiZoomChange && (
           <div

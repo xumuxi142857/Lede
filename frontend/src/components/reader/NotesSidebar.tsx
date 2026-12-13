@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { Highlight, HighlightColor } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { RichNoteEditor, type NoteQuickAction, type NoteTemplateItem } from '../notes/RichNoteEditor';
+import { NoteEditor, type NoteQuickAction, type NoteTemplateItem } from '../notes/NoteEditor';
 import type { NoteDraftState } from '../notes/useNoteDraft';
 
 interface NotesSidebarProps {
@@ -152,7 +152,7 @@ export function NotesSidebar({
 
       {activeTab === 'note' ? (
         <div className="flex min-h-0 flex-1 flex-col p-3">
-          <RichNoteEditor
+          <NoteEditor
             draft={draft}
             placeholder={t.reader.notePlaceholder}
             templates={templates}

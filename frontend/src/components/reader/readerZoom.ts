@@ -33,7 +33,13 @@ export function zoomAnchor(area: HTMLElement, selector: string, event?: WheelEve
   // When zoom starts on a gutter or the space between paragraphs, use the
   // nearest visible line, not the top of the entire document.
   const mid = box.left + box.width / 2;
-  const target = hit(x, y) ?? hit(mid, y) ?? hit(mid, y + 24) ?? hit(mid, y - 24);
+  // In a two-column spread mid is the divider. Probe the nearest column
+  // first, then its neighbour if the spread ends part way down the page.
+  const side = x > mid ? 1 : -1;
+  const offset = box.width * 0.18 * side;
+  const near = (top: number) => (x === mid && top === y ? undefined : hit(mid, top)) ??
+    hit(mid + offset, top) ?? hit(mid - offset, top);
+  const target = hit(x, y) ?? near(y) ?? near(y + 24) ?? near(y - 24);
   if (!target) return;
   const before = target.getBoundingClientRect();
   const rx = (x - before.left) / Math.max(1, before.width);

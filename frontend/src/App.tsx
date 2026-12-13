@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import { api } from './api/client';
-import type { LangId, ModelStatus, ThemeId, UpdateCheckResult } from './api/types';
+import type { LangId, ModelStatus, ThemeId } from './api/types';
+import { UpdateProvider } from './components/updates/UpdateNotices';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { TabBar, type WorkspaceTab } from './components/ui/TabBar';
+import { usePaperTheme } from './components/ui/usePaperTheme';
 import { getMessages, I18nContext } from './i18n';
 import { LibraryPage, type OpenPaperOptions } from './pages/LibraryPage';
 import { ReaderPage } from './pages/ReaderPage';
@@ -20,7 +22,6 @@ declare global {
   }
 }
 
-const DISMISSED_UPDATE_KEY = 'lede.dismissedUpdate';
 const DISMISSED_LLM_GUIDE_KEY = 'lede.dismissedLlmGuide';
 const MAX_OPEN_PAPER_TABS = 6;
 
@@ -79,10 +80,7 @@ export function App() {
   const [lang, setLangState] = useState<LangId>(() =>
     localStorage.getItem('lede.lang') === 'en' ? 'en' : 'zh',
   );
-  const [theme, setThemeState] = useState<ThemeId>(() => {
-    const saved = localStorage.getItem('lede.theme');
-    return saved === 'sepia' || saved === 'mist' || saved === 'graphite' ? saved : 'editorial';
-  });
+  const [theme, setThemeState] = usePaperTheme();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [focusApiKey, setFocusApiKey] = useState(false);
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
@@ -90,8 +88,6 @@ export function App() {
   const [llmGuideDismissed, setLlmGuideDismissed] = useState(
     () => localStorage.getItem(DISMISSED_LLM_GUIDE_KEY) === '1',
   );
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
-  const [dismissedVersion, setDismissedVersion] = useState(() => localStorage.getItem(DISMISSED_UPDATE_KEY) || '');
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [libraryGeneration, setLibraryGeneration] = useState(0);
   const [readyToast, setReadyToast] = useState<{ paperId: string; title: string } | null>(null);
@@ -139,11 +135,6 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('lede.theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
     document.documentElement.setAttribute('lang', lang === 'en' ? 'en' : 'zh-CN');
     localStorage.setItem('lede.lang', lang);
   }, [lang]);
@@ -162,19 +153,6 @@ export function App() {
   useEffect(() => {
     syncSettingsStatus();
   }, [syncSettingsStatus]);
-
-  // Quiet cached release check shortly after mount; fails silently offline.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      api
-        .checkUpdate(false)
-        .then((res) => {
-          if (res.ok) setUpdateInfo(res);
-        })
-        .catch(() => {});
-    }, 2200);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   const pushUrl = useCallback((url: string) => {
     if (`${window.location.pathname}${window.location.search}` !== url) {
@@ -333,7 +311,7 @@ export function App() {
   // Desktop-friendly tab shortcuts: Ctrl+W closes active tab, Ctrl+Tab cycles tabs.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (settingsOpen) return;
+      if (settingsOpen || document.querySelector('dialog[open]')) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'w') {
         if (activeTabId !== 'home') {
           e.preventDefault();
@@ -361,11 +339,6 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [readyToast]);
 
-  const dismissUpdate = useCallback((version: string) => {
-    setDismissedVersion(version);
-    localStorage.setItem(DISMISSED_UPDATE_KEY, version);
-  }, []);
-
   const dismissLlmGuide = useCallback(() => {
     setLlmGuideDismissed(true);
     localStorage.setItem(DISMISSED_LLM_GUIDE_KEY, '1');
@@ -381,14 +354,13 @@ export function App() {
     api.updateSettings({ theme: next }).catch(() => {});
   }, []);
 
-  const visibleUpdate =
-    updateInfo?.ok && updateInfo.has_update && updateInfo.latest_version !== dismissedVersion ? updateInfo : null;
   const showLlmGuide = !llmConfigured && !llmGuideDismissed;
 
   const messages = getMessages(lang);
 
   return (
     <I18nContext.Provider value={{ lang, t: messages, setLang }}>
+      <UpdateProvider libraryActive={activeTabId === 'home' && !settingsOpen}>
       <div className="flex h-full flex-col overflow-hidden bg-[var(--surface)]">
         <TabBar tabs={tabs} activeTabId={activeTabId} onSelect={selectTab} onClose={closeTab} />
 
@@ -412,8 +384,6 @@ export function App() {
               showLlmGuide={showLlmGuide}
               onDismissLlmGuide={dismissLlmGuide}
               modelStatus={modelStatus}
-              updateInfo={visibleUpdate}
-              onDismissUpdate={dismissUpdate}
               refreshSignal={refreshSignal}
               theme={theme}
               onThemeChange={setTheme}
@@ -501,14 +471,6 @@ export function App() {
         theme={theme}
         onThemeChange={setTheme}
         onModelStatusChange={setModelStatus}
-        updateInfo={updateInfo}
-        onUpdateInfoChange={(next) => {
-          setUpdateInfo(next);
-          if (next.ok && next.has_update) {
-            setDismissedVersion('');
-            localStorage.removeItem(DISMISSED_UPDATE_KEY);
-          }
-        }}
         onRestored={() => {
           setLibraryGeneration((n) => n + 1);
           setReadyToast(null);
@@ -519,6 +481,7 @@ export function App() {
           syncSettingsStatus();
         }}
       />
+      </UpdateProvider>
     </I18nContext.Provider>
   );
 }

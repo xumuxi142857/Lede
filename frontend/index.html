@@ -10,8 +10,11 @@
       (function () {
         try {
           var saved = localStorage.getItem('lede.theme');
-          if (saved === 'editorial' || saved === 'sepia' || saved === 'mist' || saved === 'graphite') {
+          if (['editorial', 'sepia', 'mist', 'graphite', 'frost', 'blush', 'midnight', 'umber', 'custom'].includes(saved)) {
             document.documentElement.setAttribute('data-theme', saved);
+            var dark = ['graphite', 'midnight', 'umber'].includes(saved) ||
+              (saved === 'custom' && localStorage.getItem('lede.toneMode') === 'dark');
+            document.documentElement.setAttribute('data-tone-mode', dark ? 'dark' : 'light');
           }
           var lang = localStorage.getItem('lede.lang');
           if (lang === 'en') document.documentElement.setAttribute('lang', 'en');

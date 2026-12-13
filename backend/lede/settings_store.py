@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .models import ThemeId
+
 PROVIDER_PRESETS: tuple[dict, ...] = (
     {
         "id": "deepseek",
@@ -142,7 +144,7 @@ class ParserSettings(BaseModel):
 
 class PreferencesSettings(BaseModel):
     language: Literal["zh", "en"] = "zh"
-    theme: Literal["editorial", "sepia", "mist", "graphite"] = "editorial"
+    theme: ThemeId = "editorial"
 
 
 class AppSettings(BaseModel):
@@ -309,7 +311,7 @@ class SettingsStore:
         custom_model_path: str | None = None,
         panel_confidence: float | None = None,
         language: Literal["zh", "en"] | None = None,
-        theme: Literal["editorial", "sepia", "mist", "graphite"] | None = None,
+        theme: ThemeId | None = None,
     ) -> AppSettings:
         current = self.load()
         if active_provider is not None and active_provider in PRESET_BY_ID:

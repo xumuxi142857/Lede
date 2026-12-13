@@ -1,10 +1,11 @@
-export type ThemeId = 'editorial' | 'sepia' | 'mist' | 'graphite';
+export type ThemeId = 'editorial' | 'sepia' | 'mist' | 'graphite' | 'frost' | 'blush' | 'midnight' | 'umber' | 'custom';
 export type LangId = 'zh' | 'en';
 export type ReadingStatus = 'unread' | 'reading' | 'done';
 export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
 export type CollectionColor = '' | 'sage' | 'amber' | 'slate' | 'rose' | 'violet' | 'teal';
 export type BionicPreset = 'off' | 'light' | 'medium' | 'heavy';
 export type ReadingFontId =
+  | `local:${string}`
   | 'stix'
   | 'literata'
   | 'newsreader'
@@ -34,6 +35,9 @@ export interface BionicPrefs {
   fontSize: number;
   lineHeight: number;
   measure: number;
+  /** Unset uses the preferred line length (single) or adaptive desktop width (two). */
+  pageWidths?: Partial<Record<ReadingLayout, number>>;
+  marginWheel?: boolean;
 }
 
 export interface Paper {
@@ -307,6 +311,8 @@ export interface UpdateCheckResult {
   release_url: string;
   download_url: string;
   asset_name: string;
+  asset_size?: number;
+  package_pending?: boolean;
   published_at: string;
   notes: string;
   error: string;

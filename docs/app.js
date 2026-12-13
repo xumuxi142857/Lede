@@ -116,6 +116,7 @@
       downloadSetup: '下载安装版',
       downloadPortable: '绿色版',
       allReleases: '全部版本',
+      releasePage: '查看最新发布页',
       tabHome: '主页',
       presetOff: '关',
       presetLight: '轻',
@@ -151,23 +152,28 @@
       treeHighlights: '高亮',
       treeVocab: '生词',
       treeEmpty: '这篇论文的笔记、高亮和生词会显示在这里。',
-      t1Title: '四套纸色，六种字体',
-      t1Sub: '按阅读习惯调整字号、行距和词首加粗程度。',
+      t1Title: '八套纸色，六种字体预设',
+      t1Sub: '点下方色卡和字体试读。桌面端还可自选纸张、文字和强调色，检查对比度，并在「Aa → 字体」里预览本机字体。',
       thEditorial: '白纸',
       thSepia: '暖纸',
       thMist: '青纸',
       thGraphite: '深灰',
+      thFrost: '霜蓝',
+      thBlush: '浅绯',
+      thMidnight: '深海',
+      thUmber: '褐墨',
       t2Title: '离线拆解双栏与图表',
-      t2Sub: '内置 67 MB 版面模型，在本机处理 PDF。',
+      t2Sub: '内置约 67 MB 的版面模型。可折叠目录定位章节，单独放大图表，也能对照原 PDF。',
       pipeOut: '正文 · 公式 · 图表',
       t3Title: '按需查词，不翻全文',
       t3Sub: '配置翻译服务或本机 Ollama 后，点击单词查义，选中句子翻译。',
       t4Title: '文件留在你的硬盘里',
       t4Sub: '可选择保存目录，也可将书库备份为 ZIP 文件。',
-      t5Title: '对照、笔记与生词',
-      t5Sub: '边读边核对原 PDF，把高亮的段落摘到笔记里。',
-      kBionic: '仿生',
-      kSpace: '看原文',
+      t5Title: '调页宽，专注阅读',
+      t5Sub: '在纸张两侧滚动调页宽，双击留白还原。单栏、双栏分别记忆。按 F 隐藏工具栏和标签页，鼠标移到顶部可临时查看。',
+      kBionic: '词首加粗',
+      kSpace: '按住看原文',
+      kFocus: '专注',
       kPdf: '原 PDF',
       kNote: '笔记',
       kFind: '搜本文',
@@ -188,8 +194,9 @@
       a3: '点 × 会收到右下角系统托盘，单击恢复窗口，右键可打开数据目录、重启或退出。',
       q4: '支持纯扫描件 PDF 吗？',
       a4: '仅支持带原生文字层的数字版 PDF，纯图片扫描件导入时会提示不支持。',
+      q5: '怎样查看更新或稍后再提醒？',
+      a5: '有新正式版时，书库会显示更新内容，阅读时只在顶栏提示。可选「明天提醒」或「跳过此版」。在「设置 → 版本与更新」可手动检查或关闭自动检查。下载后先从系统托盘退出 Lede，升级便携版时请保留原来的 data 文件夹。',
       issues: '反馈',
-      themes: { editorial: '白纸', sepia: '暖纸', mist: '青纸', graphite: '深灰' },
     },
     en: {
       title: 'Lede — Local Bionic Paper Reader',
@@ -204,6 +211,7 @@
       downloadSetup: 'Installer',
       downloadPortable: 'Portable',
       allReleases: 'All releases',
+      releasePage: 'View latest release',
       tabHome: 'Home',
       presetOff: 'Off',
       presetLight: 'Light',
@@ -239,23 +247,28 @@
       treeHighlights: 'Highlights',
       treeVocab: 'Vocabulary',
       treeEmpty: 'Notes, highlights, and saved words show up here',
-      t1Title: 'Four paper tones, six fonts',
-      t1Sub: 'Choose the text size, line spacing, and word emphasis.',
+      t1Title: 'Eight paper tones, six font presets',
+      t1Sub: 'Try the colors and fonts below. In the desktop app, choose your own paper, text and accent colors, check contrast, and preview installed fonts under Aa → Font.',
       thEditorial: 'Paper',
       thSepia: 'Warm',
       thMist: 'Mist',
       thGraphite: 'Graphite',
+      thFrost: 'Frost',
+      thBlush: 'Blush',
+      thMidnight: 'Midnight',
+      thUmber: 'Umber',
       t2Title: 'Offline layout & figure crops',
-      t2Sub: 'The built-in 67 MB model processes PDFs on your computer.',
+      t2Sub: 'A built-in 67 MB model processes PDFs locally. Navigate the collapsible outline, enlarge figures and tables, or compare with the original PDF.',
       pipeOut: 'Text · Math · Figures',
       t3Title: 'On-demand lookup only',
       t3Sub: 'Connect a translation service or local Ollama to look up words and translate selections.',
       t4Title: 'Files stay on your drive',
       t4Sub: 'No accounts, custom folder path, .zip library backup.',
-      t5Title: 'Split PDF, notes & vocab',
-      t5Sub: 'Follow along in the PDF and add highlighted passages to your notes.',
-      kBionic: 'Bionic',
-      kSpace: 'Peek',
+      t5Title: 'Set the page width and focus',
+      t5Sub: 'Scroll over either margin to resize the page. Double-click to reset. Lede remembers each column layout separately. Press F to hide tabs and tools, then move to the top to reveal them.',
+      kBionic: 'Emphasis',
+      kSpace: 'Hold to peek',
+      kFocus: 'Focus',
       kPdf: 'PDF',
       kNote: 'Notes',
       kFind: 'Find',
@@ -276,8 +289,9 @@
       a3: 'Closing hides Lede to the system tray. Click the icon to reopen, or right-click to open data folder or quit.',
       q4: 'Are scanned PDFs supported?',
       a4: 'Only digital PDFs with a text layer are supported right now.',
+      q5: 'How do I check for updates or defer a reminder?',
+      a5: 'The library shows release notes for new stable versions. While reading, you only see a toolbar notice. Choose “Remind me tomorrow” or “Skip this version”. In Settings you can check manually or turn off automatic checks. Quit Lede from the system tray before upgrading. For portable installs, keep your existing data folder.',
       issues: 'Issues',
-      themes: { editorial: 'Paper', sepia: 'Warm', mist: 'Mist', graphite: 'Graphite' },
     },
   };
 
@@ -557,6 +571,7 @@
     } catch (e) {}
     document.querySelectorAll('[data-set-theme]').forEach(function (el) {
       el.classList.toggle('is-active', el.dataset.setTheme === next);
+      el.setAttribute('aria-pressed', String(el.dataset.setTheme === next));
     });
   }
 
@@ -580,7 +595,8 @@
       }
     });
     document.querySelectorAll('.theme-dot').forEach(function (dot) {
-      var label = dict.themes[dot.dataset.setTheme];
+      var id = dot.dataset.setTheme;
+      var label = dict['th' + id[0].toUpperCase() + id.slice(1)];
       if (label) {
         dot.title = label;
         dot.setAttribute('aria-label', label);
@@ -600,10 +616,13 @@
   });
 
   document.querySelectorAll('[data-demo-font]').forEach(function (btn) {
+    btn.style.fontFamily = FONT_VARS[btn.dataset.demoFont];
+    btn.setAttribute('aria-pressed', String(btn.dataset.demoFont === state.font));
     btn.addEventListener('click', function () {
       state.font = btn.dataset.demoFont;
       document.querySelectorAll('[data-demo-font]').forEach(function (b) {
         b.classList.toggle('is-active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
       });
       renderDemo();
     });
@@ -656,25 +675,43 @@
   wireTreeToggle('tree-p1-btn', 'tree-p1-children');
   wireTreeToggle('tree-p2-btn', 'tree-p2-children');
 
-  function safeHttps(url) {
-    return typeof url === 'string' && url.indexOf('https://') === 0 ? url : '';
+  function publishedAsset(asset) {
+    return asset && (!asset.state || asset.state === 'uploaded') && asset.size !== 0 &&
+      typeof asset.browser_download_url === 'string' && asset.browser_download_url.startsWith('https://');
   }
 
   function formatMb(bytes) {
-    return typeof bytes === 'number' && bytes > 0 ? Math.round(bytes / (1024 * 1024)) + ' MB' : '';
+    return Number.isFinite(bytes) && bytes >= 1024 * 1024 ? Math.round(bytes / (1024 * 1024)) + ' MB' : '';
+  }
+
+  function setDownload(kind, asset) {
+    var cardName = document.getElementById('card-' + kind + '-name');
+    // GitHub can expose the tag while its uploads are still in progress.
+    // Leave both links on /latest instead of guessing a file URL or size.
+    if (!asset) {
+      cardName.dataset.i18n = 'releasePage';
+      cardName.textContent = COPY[state.lang].releasePage;
+      return;
+    }
+    document.getElementById('hero-' + kind + '-link').href = asset.browser_download_url;
+    document.getElementById('card-' + kind + '-link').href = asset.browser_download_url;
+    cardName.textContent = asset.name;
+    var size = formatMb(asset.size);
+    if (size) document.getElementById('hero-' + kind + '-size').textContent = size;
   }
 
   function hydrateLatestRelease() {
     fetch('https://api.github.com/repos/' + REPO + '/releases/latest', {
       headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
     })
       .then(function (resp) {
         return resp.ok ? resp.json() : null;
       })
       .then(function (data) {
-        if (!data || !data.tag_name) return;
+        if (!data || !data.tag_name || data.draft || data.prerelease) return;
         document.getElementById('release-version').textContent = data.tag_name;
-        var assets = Array.isArray(data.assets) ? data.assets : [];
+        var assets = Array.isArray(data.assets) ? data.assets.filter(publishedAsset) : [];
         var setup = assets.find(function (a) {
           var n = String(a.name || '').toLowerCase();
           return n.indexOf('setup') !== -1 && n.endsWith('.exe');
@@ -686,21 +723,9 @@
         var sums = assets.find(function (a) {
           return String(a.name || '') === 'SHA256SUMS.txt';
         });
-        if (setup && safeHttps(setup.browser_download_url)) {
-          document.getElementById('hero-setup-link').href = setup.browser_download_url;
-          document.getElementById('card-setup-link').href = setup.browser_download_url;
-          document.getElementById('card-setup-name').textContent = setup.name;
-          var sSize = formatMb(setup.size);
-          if (sSize) document.getElementById('hero-setup-size').textContent = sSize;
-        }
-        if (portable && safeHttps(portable.browser_download_url)) {
-          document.getElementById('hero-portable-link').href = portable.browser_download_url;
-          document.getElementById('card-portable-link').href = portable.browser_download_url;
-          document.getElementById('card-portable-name').textContent = portable.name;
-          var pSize = formatMb(portable.size);
-          if (pSize) document.getElementById('hero-portable-size').textContent = pSize;
-        }
-        if (sums && safeHttps(sums.browser_download_url)) {
+        setDownload('setup', setup);
+        setDownload('portable', portable);
+        if (sums) {
           document.getElementById('checksum-link').href = sums.browser_download_url;
         }
       })
