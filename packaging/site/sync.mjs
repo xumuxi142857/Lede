@@ -18,6 +18,7 @@ export async function createUploader() {
     const json = key === 'latest.json';
     const text = key === 'SHA256SUMS.txt';
     try {
+      console.log('Uploading ' + key + ' (' + bytes.length + ' bytes)');
       // One PUT, including the object ACL. No bucket-wide or delete privileges.
       await client.putObject({
         Bucket: 'lede-download-1308654574', Region: 'ap-shanghai',
@@ -73,12 +74,11 @@ export async function syncRelease(release, downloads, cache, put, request = fetc
     }
   }
 
-  // Complete both versioned packages before replacing either shared file.
-  // Re-runs skip assets already verified against the public GitHub digests.
-  for (const [index, kind] of kinds.entries()) {
+  async function syncFile(kind) {
     const item = downloads[kind];
-    if (item.china) continue;
-    const asset = assets[index];
+    if (item.china) return;
+    const asset = assets.find(a => a.name === item.name);
+    console.log('Retrieving ' + asset.name + ' from GitHub');
     const response = await request(item.github, { signal: AbortSignal.timeout(180000) });
     if (!response.ok) throw Error('GitHub download failed: ' + asset.name + ' HTTP ' + response.status);
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -90,6 +90,13 @@ export async function syncRelease(release, downloads, cache, put, request = fetc
     item.china = await verifyMirror(asset, cache, request);
     if (!item.china) throw Error('Cannot verify public download: ' + asset.name);
   }
+
+  // Independent transfers can overlap on a slow route to Shanghai. Wait for
+  // both even on failure, so a retry only needs to fill the remaining gap.
+  const packages = await Promise.allSettled([syncFile('setup'), syncFile('portable')]);
+  const failed = packages.find(p => p.status === 'rejected');
+  if (failed) throw failed.reason;
+  await syncFile('checksum');
 
   if (previous !== manifest) {
     await assertLatest();

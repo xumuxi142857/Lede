@@ -112,6 +112,18 @@ test('a missing GitHub checksum digest blocks every write', async () => {
   assert.deepEqual(writes, []);
 });
 
+test('both uploads can progress independently but shared files wait for both', async () => {
+  const { run, put, writes } = fixture();
+  let finishSetup;
+  const waiting = new Promise(resolve => { finishSetup = resolve; });
+  await run({ upload: async (name, bytes) => {
+    if (name === setup) await waiting;
+    await put(name, bytes);
+    if (name === portable) finishSetup();
+  } });
+  assert.deepEqual(writes, [portable, setup, checksum, latest]);
+});
+
 test('rejects a same-length GitHub substitution before uploading it', async () => {
   const { run, source, writes } = fixture();
   source.get(portable).fill(0);

@@ -60,7 +60,7 @@ jobs:
 
       - name: Sync latest Windows release to COS and verify public downloads
         id: sync
-        timeout-minutes: 25
+        timeout-minutes: 55
         env:
           GH_TOKEN: ${{ github.token }}
           SYNC_LEDE_COS: ${{ github.repository == 'xumuxi142857/Lede' }}
