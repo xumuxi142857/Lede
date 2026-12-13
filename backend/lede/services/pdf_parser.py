@@ -235,7 +235,33 @@ def join_lines_with_dehyphenation(lines: list[str]) -> str:
     return normalize_typography_spaces(out)
 
 
-def compose_region_text(spans: list[TextSpan]) -> str:
+def _raised_marker(line: list[TextSpan], index: int) -> str | None:
+    """Build a local match for a superscript without changing the searchable text."""
+    marker = line[index]
+    if not re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{1,3})*", marker.text):
+        return None
+
+    def higher_than(neighbor: NormBox, gap: float) -> bool:
+        return (
+            marker.box.height < neighbor.height * 0.87
+            and neighbor.y2 - marker.box.y2 > neighbor.height * 0.3
+            and -0.1 * neighbor.height <= gap < 0.45 * neighbor.height
+        )
+
+    digits = "(" + marker.text + r")(?!\d)"
+    if index > 0:
+        left = line[index - 1]
+        if left.text.strip() and higher_than(left.box, marker.box.x1 - left.box.x2):
+            return re.escape(left.text.split()[-1]) + r" ?" + digits
+    # Affiliations and footnote bodies can have a leading raised marker.
+    if index + 1 < len(line):
+        right = line[index + 1]
+        if right.text.strip() and higher_than(right.box, right.box.x1 - marker.box.x2):
+            return r"(?<![\d,])" + digits + r" ?" + re.escape(right.text.split()[0])
+    return None
+
+
+def compose_region_text(spans: list[TextSpan], *, raised_offsets: list[int] | None = None) -> str:
     if not spans:
         return ""
     # Group spans into horizontal visual lines by vertical center tolerance.
@@ -247,6 +273,11 @@ def compose_region_text(spans: list[TextSpan]) -> str:
         for line in reversed(lines[-4:]):
             line_cy = sum((x.box.y1 + x.box.y2) * 0.5 for x in line) / len(line)
             line_h = max(0.008, sum(x.box.height for x in line) / len(line))
+            # A raised digit sorts before its baseline. In that case the
+            # smaller rectangle alone can put it on a separate line.
+            if (len(line) == 1 and line[0].box.height < sp.box.height * 0.87
+                    and re.fullmatch(r"\d{1,3}(?:,\d{1,3})*", line[0].text)):
+                line_h = max(line_h, sp.box.height)
             if abs(cy - line_cy) <= line_h * 0.62:
                 line.append(sp)
                 placed = True
@@ -256,12 +287,16 @@ def compose_region_text(spans: list[TextSpan]) -> str:
 
     lines.sort(key=lambda ln: min(x.box.y1 for x in ln))
     rendered_lines: list[str] = []
+    raised: list[str] = []
     for ln in lines:
         ln.sort(key=lambda x: x.box.x1)
         avg_h = max(0.008, sum(x.box.height for x in ln) / len(ln))
         buf = ""
         prev_box: NormBox | None = None
-        for sp in ln:
+        for index, sp in enumerate(ln):
+            if raised_offsets is not None and sp.text[:1].isdigit():
+                if pattern := _raised_marker(ln, index):
+                    raised.append(pattern)
             if not sp.text:
                 continue
             if not buf or prev_box is None:
@@ -284,7 +319,15 @@ def compose_region_text(spans: list[TextSpan]) -> str:
                     buf += " " + sp.text
             prev_box = sp.box
         rendered_lines.append(buf)
-    return join_lines_with_dehyphenation(rendered_lines)
+    text = join_lines_with_dehyphenation(rendered_lines)
+    # Locate the marker after whitespace normalization and dehyphenation.
+    # Ambiguous matches are safer left alone. JS offsets count UTF-16 units.
+    if raised_offsets is not None:
+        for pattern in raised:
+            matches = list(re.finditer(pattern, text))
+            if len(matches) == 1:
+                raised_offsets.append(len(text[:matches[0].start(1)].encode("utf-16-le")) // 2)
+    return text
 
 
 def infer_heading_level(text: str, label: str) -> int:
@@ -488,6 +531,10 @@ def rejoin_known_upper_wraps(blocks: list[dict]) -> None:
         for field in ("text", "caption"):
             s = blk.get(field) or ""
             if s:
+                if field == "text" and blk.get("raised_offsets"):
+                    # Each repaired wrap removes one hyphen before later markers.
+                    removed = [len(s[:m.start()].encode("utf-16-le")) // 2 for m in pattern.finditer(s)]
+                    blk["raised_offsets"] = [n - sum(pos < n for pos in removed) for n in blk["raised_offsets"]]
                 blk[field] = pattern.sub(lambda m: replacements[m.group(0)], s)
 
 
@@ -727,7 +774,8 @@ def build_page_blocks(
             )
             continue
 
-        text = compose_region_text(region_spans[ri])
+        raised_offsets: list[int] = []
+        text = compose_region_text(region_spans[ri], raised_offsets=raised_offsets)
         if not text or is_page_decoration(label, text, reg.box):
             continue
 
@@ -764,6 +812,8 @@ def build_page_blocks(
         }
         if level is not None:
             entry["level"] = level
+        if raised_offsets:
+            entry["raised_offsets"] = raised_offsets
         blocks.append(entry)
 
     paired = pair_captions(blocks)
@@ -795,6 +845,9 @@ def merge_split_paragraphs(blocks: list[dict]) -> list[dict]:
             starts_cont = bool(ntxt) and ntxt[0].islower()
             if (same_page_next_col or next_page) and ends_open and starts_cont:
                 prev["text"] = join_lines_with_dehyphenation([ptxt, ntxt])
+                if blk.get("raised_offsets"):
+                    shift = len(prev["text"].encode("utf-16-le")) // 2 - len(ntxt.encode("utf-16-le")) // 2
+                    prev.setdefault("raised_offsets", []).extend(shift + n for n in blk["raised_offsets"])
                 continue
         merged.append(blk)
     return merged

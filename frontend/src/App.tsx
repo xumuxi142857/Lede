@@ -189,6 +189,7 @@ export function App() {
           const updated: WorkspaceTab = {
             ...cur,
             title: opts?.title || cur.title,
+            vocabId: opts?.vocabId,
             blockId,
             panel,
             openPdf,
@@ -203,6 +204,7 @@ export function App() {
           kind: 'paper',
           paperId,
           title: opts?.title || '',
+          vocabId: opts?.vocabId,
           blockId,
           panel,
           openPdf,
@@ -228,14 +230,16 @@ export function App() {
   );
 
   const openVocab = useCallback(
-    (paperId?: string) => {
+    (paperId?: string, vocabId?: string) => {
       const nextPaperId = paperId ?? null;
       setTabs((prev) => {
         const exists = prev.some((tb) => tb.id === 'vocab');
         if (exists) {
-          return prev.map((tb) => (tb.id === 'vocab' ? { id: 'vocab', kind: 'vocab', paperId: nextPaperId } : tb));
+          return prev.map((tb) => (tb.kind === 'vocab' ? {
+            ...tb, paperId: nextPaperId, vocabId, navSeq: (tb.navSeq ?? 0) + 1,
+          } : tb));
         }
-        return [...prev, { id: 'vocab', kind: 'vocab', paperId: nextPaperId }];
+        return [...prev, { id: 'vocab', kind: 'vocab', paperId: nextPaperId, vocabId }];
       });
       setActiveTabId('vocab');
       pushUrl(nextPaperId ? `/vocab?paper=${encodeURIComponent(nextPaperId)}` : '/vocab');
@@ -393,14 +397,18 @@ export function App() {
           {tabs.map((tab) => {
             const visible = activeTabId === tab.id;
             if (tab.kind === 'vocab') {
+              const fromPaper = tabs.find(t => t.id === 'paper:' + tab.paperId);
               return (
                 <div key={tab.id} className={visible ? 'h-full' : 'hidden'}>
                   <VocabPage
                     isActive={visible}
                     initialPaperId={tab.paperId}
-                    onBack={() => selectTab('home')}
-                    onJumpToPaper={(paperId, blockId, _vocabId) =>
-                      openPaper(paperId, { blockId })
+                    initialVocabId={tab.vocabId}
+                    navSeq={tab.navSeq}
+                    backToPaper={Boolean(fromPaper)}
+                    onBack={() => selectTab(fromPaper?.id ?? 'home')}
+                    onJumpToPaper={(paperId, blockId, vocabId) =>
+                      openPaper(paperId, { blockId, vocabId })
                     }
                   />
                 </div>
@@ -412,13 +420,14 @@ export function App() {
                   paperId={tab.paperId}
                   isActive={visible}
                   initialBlockId={tab.blockId}
+                  initialVocabId={tab.vocabId}
                   initialPanel={tab.panel}
                   initialPdfOpen={tab.openPdf}
                   navSeq={tab.navSeq}
                   theme={theme}
                   onThemeChange={setTheme}
                   onBack={() => selectTab('home')}
-                  onOpenVocab={() => openVocab()}
+                  onOpenVocab={(id) => openVocab(tab.paperId, id)}
                   onOpenSettings={(focusKey = false) => {
                     setFocusApiKey(focusKey);
                     setSettingsOpen(true);

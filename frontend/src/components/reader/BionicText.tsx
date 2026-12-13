@@ -52,6 +52,7 @@ interface BionicTextProps {
   text: string;
   isSample?: boolean;
   bionicEnabled: boolean;
+  raisedOffsets?: ReadonlySet<number>;
   fixation: FixationOptions;
   knownRefs: ReadonlySet<string>;
   knownFigures?: ReadonlySet<string>;
@@ -93,6 +94,7 @@ export const BionicText = memo(function BionicText({
   text,
   isSample,
   bionicEnabled,
+  raisedOffsets,
   fixation,
   knownRefs,
   knownFigures,
@@ -127,7 +129,7 @@ export const BionicText = memo(function BionicText({
     if (sel && !sel.isCollapsed && sel.toString().trim().length >= 1) return;
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
-    const sentenceSpan = findSentenceAtOffset(text, start);
+    const sentenceSpan = findSentenceAtOffset(text, start, raisedOffsets);
     if (e.shiftKey) {
       onSentenceShiftClick({
         blockId,
@@ -315,6 +317,7 @@ export const BionicText = memo(function BionicText({
             );
           }
 
+          const Tag = tok.kind === 'number' && raisedOffsets?.has(tok.start) ? 'sup' : 'span';
           const slices = mergeRangeDecorations(tok.text, tok.start, highlights, vocabs);
           return slices.map((sl) => {
             const cls = [
@@ -326,7 +329,7 @@ export const BionicText = memo(function BionicText({
               .filter(Boolean)
               .join(' ');
             return (
-              <span
+              <Tag
                 key={sl.start}
                 className={cls || undefined}
                 data-os={sl.start}
@@ -334,7 +337,7 @@ export const BionicText = memo(function BionicText({
                 data-hl-id={sl.highlightId}
               >
                 {sl.text}
-              </span>
+              </Tag>
             );
           });
         });

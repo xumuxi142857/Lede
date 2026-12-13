@@ -120,6 +120,17 @@ class VocabCreateRequest(BaseModel):
     source_sentence: str = Field(min_length=1, max_length=1600)
 
 
+class VocabMeaningUpdate(BaseModel):
+    meaning: str = Field(min_length=1, max_length=600)
+
+    @field_validator("meaning")
+    @classmethod
+    def strip_meaning(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A meaning is required.")
+        return value.strip()
+
+
 class PinnedTranslationCreateRequest(BaseModel):
     block_id: str = Field(min_length=1, max_length=80)
     start_offset: int = Field(ge=0)

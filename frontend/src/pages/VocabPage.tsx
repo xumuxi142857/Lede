@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookMarked, Download, Search, Trash2, Volume2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft, ArrowUpRight, BookMarked, ChevronLeft, ChevronRight, Download, Eye,
+  EyeOff, FileText, PencilLine, Search, Trash2, Volume2, X,
+} from 'lucide-react';
+import { ModalDialog } from '../components/ui/ModalDialog';
+import { contextParts } from './vocabContext';
+import '../styles/vocabulary.css';
 import { api } from '../api/client';
 import type { Collection, Paper, VocabEntry } from '../api/types';
 import { useI18n } from '../i18n';
@@ -7,13 +13,28 @@ import { speakEnglish } from '../utils/safeMarkdown';
 
 interface VocabPageProps {
   isActive: boolean;
+  initialVocabId?: string;
+  navSeq?: number;
+  backToPaper?: boolean;
   initialPaperId?: string | null;
   onBack: () => void;
   onJumpToPaper: (paperId: string, blockId: string, vocabId: string) => void;
 }
 
-export function VocabPage({ initialPaperId = null, isActive, onBack, onJumpToPaper }: VocabPageProps) {
-  const { t, lang } = useI18n();
+export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backToPaper, isActive, onBack, onJumpToPaper }: VocabPageProps) {
+  const { t } = useI18n();
+  const v = t.vocab;
+  const backLabel = backToPaper ? v.backToPaper : t.reader.back;
+  const input = useRef<HTMLInputElement>(null);
+  const currentRow = useRef<HTMLButtonElement>(null);
+  const [selected, setSelected] = useState(initialVocabId);
+  const [sort, setSort] = useState<'recent' | 'alpha'>('recent');
+  const [hidden, setHidden] = useState(false);
+  const [revealed, setRevealed] = useState('');
+  const [action, setAction] = useState<{ kind: 'delete' | 'edit'; entry: VocabEntry } | null>(null);
+  const [draft, setDraft] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [entries, setEntries] = useState<VocabEntry[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [papers, setPapers] = useState<Pick<Paper, 'id' | 'title'>[]>([]);
@@ -28,7 +49,9 @@ export function VocabPage({ initialPaperId = null, isActive, onBack, onJumpToPap
     setPaperId(initialPaperId ?? '');
     setQ('');
     setCollectionId('');
-  }, [initialPaperId]);
+    setSelected(initialVocabId);
+    setRevealed('');
+  }, [initialPaperId, initialVocabId, navSeq]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -50,11 +73,12 @@ export function VocabPage({ initialPaperId = null, isActive, onBack, onJumpToPap
           collection_id: collectionId || undefined,
           paper_id: paperId || undefined,
           q: q.trim() || undefined,
+          sort,
         });
         if (cancelled) return;
         setEntries(res.items);
         setPapers(res.papers);
-        if (paperId && !res.papers.some((p) => p.id === paperId)) setPaperId('');
+        setSelected(id => res.items.some(e => e.id === id) ? id : res.items[0]?.id);
         setError('');
       } catch (err) {
         if (!cancelled) setError(String(err));
@@ -63,200 +87,242 @@ export function VocabPage({ initialPaperId = null, isActive, onBack, onJumpToPap
       }
     }, q ? 120 : 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [collectionId, paperId, q, isActive, refresh]);
-
-  const handleDelete = async (id: string) => {
-    try {
-      await api.deleteVocab(id);
-      setEntries((prev) => prev.filter((e) => e.id !== id));
-      setRefresh((n) => n + 1);
-    } catch (err) {
-      setError(String(err));
-    }
-  };
+  }, [collectionId, paperId, q, sort, isActive, refresh, navSeq]);
 
   const exportUrl = (format: 'md' | 'csv') => {
-    const qs = new URLSearchParams({ format });
+    const qs = new URLSearchParams({ format, sort });
     if (collectionId) qs.set('collection_id', collectionId);
     if (paperId) qs.set('paper_id', paperId);
     if (q.trim()) qs.set('q', q.trim());
     return `/api/vocab/export?${qs.toString()}`;
   };
 
-  return (
-    <div className="lede-shell flex h-full flex-col bg-[var(--surface)]">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--shell)] px-6 py-3.5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {t.reader.back}
-          </button>
-          <span className="h-4 w-px bg-[var(--border-strong)]" />
-          <div className="flex items-baseline gap-2">
-            <h1
-              className="text-[18px] font-semibold tracking-[-0.015em] text-[var(--ink)]"
-              style={{ fontFamily: 'var(--font-reading-serif)' }}
-            >
-              {t.vocab.title}
-            </h1>
-            <span className="text-[12px] tabular-nums text-[var(--ink-faint)]">
-              {entries.length} {t.vocab.countSuffix}
-            </span>
-          </div>
-        </div>
+  const index = Math.max(0, entries.findIndex(e => e.id === selected));
+  const current = entries[index];
+  const filtered = Boolean(q.trim() || collectionId || paperId);
+  const showMeaning = !hidden || revealed === current?.id;
+  const choose = (id: string) => {
+    setSelected(id);
+    setRevealed('');
+  };
 
-        <div className="flex items-center gap-2">
-          <a
-            href={exportUrl('md')}
-            download
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--elevated)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)] no-underline hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {t.vocab.exportMd}
-          </a>
-          <a
-            href={exportUrl('csv')}
-            download
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--elevated)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)] no-underline hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {t.vocab.exportCsv}
-          </a>
+  useEffect(() => {
+    if (!isActive) return;
+    const row = currentRow.current;
+    if (!row) return;
+    const reveal = () => row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [isActive, current?.id, index, sort]);
+
+  useEffect(() => {
+    if (!isActive || action) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing || document.querySelector('dialog[open]')) return;
+      const el = event.target;
+      if (!(el instanceof HTMLElement) || el.closest('select, textarea, [contenteditable]')) return;
+      if (event.key === '/' && el.tagName !== 'INPUT') {
+        event.preventDefault();
+        input.current?.select();
+        return;
+      }
+      if (el.tagName === 'INPUT' && el !== input.current) return;
+      if (event.code === 'Space' && hidden && current && (el === document.body || el.closest('.vocab-rows'))) {
+        event.preventDefault();
+        if (!event.repeat) setRevealed(id => id === current.id ? '' : current.id);
+        return;
+      }
+      const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+      if (direction && entries[index + direction]) {
+        event.preventDefault();
+        const focusList = el.closest('.vocab-rows');
+        choose(entries[index + direction].id);
+        if (focusList) requestAnimationFrame(() => currentRow.current?.focus({ preventScroll: true }));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isActive, entries, index, action, hidden, current]);
+
+  const startAction = (kind: 'edit' | 'delete') => {
+    setDraft(current.meaning);
+    setActionError('');
+    setAction({ kind, entry: current });
+  };
+
+  const submit = async () => {
+    if (!action || saving) return;
+    const { kind, entry } = action;
+    setSaving(true);
+    try {
+      if (kind === 'delete') {
+        await api.deleteVocab(entry.id);
+        setEntries(prev => prev.filter(e => e.id !== entry.id));
+        setSelected((entries[index + 1] ?? entries[index - 1])?.id);
+      } else {
+        await api.updateMeaning(entry.id, draft.trim());
+        setEntries(prev => prev.map(e => e.id === entry.id ? { ...e, meaning: draft.trim() } : e));
+      }
+      setAction(null);
+      setRefresh(n => n + 1);
+    } catch (err) {
+      setActionError(String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="lede-shell vocab">
+      <header className="vocab-bar">
+        <button onClick={onBack} title={backLabel} aria-label={backLabel}>
+          <ArrowLeft size={16} /><span className="vocab-wide">{backLabel}</span>
+        </button>
+        <h1>{v.title}</h1>
+        <span className="vocab-count" aria-live="polite">{entries.length} {v.countSuffix}</span>
+        <button className="vocab-hide" aria-pressed={hidden} onClick={() => {
+          if (!hidden) currentRow.current?.focus();
+          setHidden(h => !h);
+          setRevealed('');
+        }} title={hidden ? v.showAll : v.hide}>
+          {hidden ? <Eye size={16} /> : <EyeOff size={16} />}
+          {hidden ? v.showAll : v.hide}
+        </button>
+        <div className="vocab-export" role="group" aria-label={v.export}>
+          <Download size={14} />
+          <a href={exportUrl('md')} download title={v.exportMd} aria-label={v.exportMd}>MD</a>
+          <a href={exportUrl('csv')} download title={v.exportCsv} aria-label={v.exportCsv}>CSV</a>
         </div>
       </header>
 
-      <div className="lede-scroll flex-1 overflow-y-auto bg-[var(--surface)]">
-        <div className="mx-auto max-w-4xl px-6 py-7">
-          <p className="mb-5 text-[13.5px] text-[var(--ink-muted)]">{t.vocab.subtitle}</p>
-
-          <div className="mb-6 flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-faint)]" />
-              <input
-                type="search"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder={t.vocab.searchPlaceholder}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--elevated)] py-2 pr-3 pl-8.5 text-[13px]"
-              />
-            </div>
-            <select
-              value={collectionId}
-              onChange={(e) => setCollectionId(e.target.value)}
-              className="rounded-lg border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-[13px] text-[var(--ink-secondary)]"
-            >
-              <option value="">{t.vocab.allCollections}</option>
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={paperId}
-              onChange={(e) => setPaperId(e.target.value)}
-              className="max-w-[240px] rounded-lg border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-[13px] text-[var(--ink-secondary)]"
-            >
-              <option value="">{t.vocab.allPapers}</option>
-              {papers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
+      <div className="vocab-workspace">
+        <div className="vocab-filters">
+          <div className="vocab-search">
+            <Search size={16} />
+            <input ref={input} type="text" role="searchbox" value={q}
+              aria-label={v.searchPlaceholder} placeholder={v.searchPlaceholder}
+              onChange={e => setQ(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') setQ(''); }} />
+            {q ? <button aria-label={t.library.clearFilter} onClick={() => { setQ(''); input.current?.focus(); }}>
+              <X size={14} />
+            </button> : <kbd>/</kbd>}
           </div>
-
-          {error && (
-            <p role="alert" className="my-4 text-[13px] text-[var(--danger)]">
-              {error} <button className="underline" onClick={() => setRefresh((n) => n + 1)}>{t.library.retry}</button>
-            </p>
-          )}
-          {!error && !loading && entries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)] px-6 py-16 text-center">
-              <BookMarked className="mb-3 h-8 w-8 text-[var(--ink-faint)]" />
-              <p className="max-w-md text-[13.5px] leading-relaxed text-[var(--ink-muted)]">
-                {q || collectionId || paperId ? (lang === 'zh' ? '没有匹配的生词' : 'No words match these filters') : t.vocab.empty}
-              </p>
-              {(q || collectionId || paperId) && (
-                <button className="mt-2 text-[13px] text-[var(--accent)]" onClick={() => { setQ(''); setCollectionId(''); setPaperId(''); }}>
-                  {t.library.clearFilter}
-                </button>
-              )}
-            </div>
-          ) : (
-            <ul className="divide-y divide-[var(--border)] border-t border-b border-[var(--border)]">
-              {entries.map((entry) => (
-                <li key={entry.id} className="group py-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span
-                          className="text-[18px] font-semibold tracking-[-0.01em] text-[var(--ink)]"
-                          style={{ fontFamily: 'var(--font-reading-serif)' }}
-                        >
-                          {entry.term}
-                        </span>
-                        {entry.phonetic && (
-                          <span className="text-[12.5px] text-[var(--ink-faint)]" style={{ fontFamily: 'var(--font-mono)' }}>
-                            {entry.phonetic}
-                          </span>
-                        )}
-                        {entry.pos && (
-                          <span className="text-[12px] italic text-[var(--accent)]">{entry.pos}</span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => speakEnglish(entry.term)}
-                          title={t.reader.pronounce}
-                          className="rounded p-1 text-[var(--ink-faint)] hover:bg-[var(--shell-hover)] hover:text-[var(--accent)]"
-                        >
-                          <Volume2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <p className="mt-1 text-[14px] text-[var(--ink)]">{entry.meaning}</p>
-                      {entry.source_sentence && (
-                        <button
-                          type="button"
-                          onClick={() => onJumpToPaper(entry.paper_id, entry.block_id, entry.id)}
-                          className="mt-2 block w-full rounded-lg border border-transparent bg-[var(--surface-subtle)] px-3 py-2 text-left transition-colors hover:border-[var(--border-strong)]"
-                        >
-                          <p
-                            className="text-[13px] leading-relaxed text-[var(--ink-secondary)]"
-                            style={{ fontFamily: 'var(--font-reading-serif)' }}
-                          >
-                            “{entry.source_sentence}”
-                          </p>
-                          <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[var(--ink-faint)]">
-                            <span className="truncate">{entry.paper_title}</span>
-                            {entry.paper_venue_short && <span>· {entry.paper_venue_short}</span>}
-                            {entry.paper_year && <span>{entry.paper_year}</span>}
-                            <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 font-medium text-[var(--accent)]">
-                              {t.vocab.jumpBack}
-                              <ArrowUpRight className="h-3 w-3" />
-                            </span>
-                          </div>
-                        </button>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(entry.id)}
-                      aria-label={t.nav.delete}
-                      className="mt-1 rounded-lg p-1.5 text-[var(--ink-faint)] opacity-0 transition-opacity hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] group-hover:opacity-100 focus:opacity-100"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+          <select aria-label={v.allCollections} value={collectionId} onChange={e => { setCollectionId(e.target.value); setPaperId(''); }}>
+            <option value="">{v.allCollections}</option>
+            {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select aria-label={v.allPapers} value={paperId} onChange={e => setPaperId(e.target.value)}>
+            <option value="">{v.allPapers}</option>
+            {paperId && !papers.some(p => p.id === paperId) && <option value={paperId}>{v.thisPaper}</option>}
+            {papers.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+          </select>
+          <select aria-label={v.order} value={sort} onChange={e => setSort(e.target.value === 'alpha' ? 'alpha' : 'recent')}>
+            <option value="recent">{v.recent}</option>
+            <option value="alpha">{v.alpha}</option>
+          </select>
         </div>
+        {error && <p role="alert" className="text-[var(--danger)]">
+          {error} <button onClick={() => setRefresh(n => n + 1)}>{t.library.retry}</button>
+        </p>}
+
+        {!current ? (
+          <div className="vocab-empty" role="status">
+            <BookMarked size={30} strokeWidth={1.5} />
+            {!error && <h2>{loading ? v.loading : filtered ? v.noMatches : v.noWords}</h2>}
+            {!loading && (filtered
+              ? <button onClick={() => { setQ(''); setCollectionId(''); setPaperId(''); }}>{t.library.clearFilter}</button>
+              : <p>{v.empty}</p>)}
+          </div>
+        ) : (
+          <div className="vocab-panes">
+            <nav className="vocab-rows lede-scroll" aria-label={v.title}>
+              {entries.map(entry => (
+                <button key={entry.id} ref={current.id === entry.id ? currentRow : undefined}
+                  aria-current={current.id === entry.id ? 'true' : undefined} onClick={() => choose(entry.id)}>
+                  <span className="vocab-term">{entry.term}</span>
+                  {entry.pos && <i>{entry.pos}</i>}
+                  {!hidden && <span className="vocab-line">{entry.meaning}</span>}
+                  {hidden && !paperId && papers.length > 1 && <span className="vocab-line">{entry.paper_title}</span>}
+                </button>
+              ))}
+            </nav>
+
+            <article className="vocab-sheet">
+              <div key={current.id} className="vocab-detail lede-scroll">
+                <div className="vocab-title">
+                  <h2 lang="en">{current.term}</h2>
+                  <button className="vocab-speak" title={t.reader.pronounce} aria-label={t.reader.pronounce}
+                    onClick={() => speakEnglish(current.term)}><Volume2 size={19} /></button>
+                </div>
+                <div className="vocab-meta">
+                  {current.phonetic && <span>{current.phonetic}</span>}
+                  {current.pos && <i>{current.pos}</i>}
+                  {current.lemma && current.lemma.toLowerCase() !== current.term.toLowerCase() && <span>{current.lemma}</span>}
+                </div>
+
+                <div className="vocab-meaning">
+                  {showMeaning ? <>
+                    <p>{current.meaning}</p>
+                    <button title={v.edit} aria-label={v.edit} onClick={() => startAction('edit')}>
+                      <PencilLine size={16} />
+                    </button>
+                  </> : <button className="vocab-primary" aria-label={v.reveal} aria-keyshortcuts="Space"
+                    onClick={() => setRevealed(current.id)}>
+                    <Eye size={16} />{v.reveal}<kbd className="vocab-wide">{v.space}</kbd>
+                  </button>}
+                </div>
+
+                <h3>{v.origin}</h3>
+                <button className="vocab-source" onClick={() => onJumpToPaper(current.paper_id, current.block_id, current.id)}>
+                  {current.source_sentence && <span className="vocab-sentence" lang="en">
+                    {contextParts(current.source_sentence, current.term, current.lemma).map((part, i) =>
+                      i % 2 ? <mark key={i}>{part}</mark> : part)}
+                  </span>}
+                  <span className="vocab-citation">
+                    <FileText size={15} />
+                    <span>{current.paper_title}
+                      {(current.paper_venue_short || current.paper_year) && <small>
+                        {[current.paper_venue_short, current.paper_year].filter(Boolean).join(' · ')}
+                      </small>}
+                    </span>
+                    <span>{v.jumpBack}<ArrowUpRight size={14} /></span>
+                  </span>
+                </button>
+              </div>
+              <footer>
+                <button title={v.remove} aria-label={v.remove} className="vocab-remove" onClick={() => startAction('delete')}>
+                  <Trash2 size={16} />
+                </button>
+                <span className="vocab-wide">{v.shortcut}</span>
+                <button title={v.prev} aria-label={v.prev} disabled={index === 0}
+                  onClick={() => choose(entries[index - 1].id)}><ChevronLeft size={17} /></button>
+                <span className="vocab-index">{index + 1} / {entries.length}</span>
+                <button title={v.next} aria-label={v.next} disabled={index + 1 >= entries.length}
+                  onClick={() => choose(entries[index + 1].id)}><ChevronRight size={17} /></button>
+              </footer>
+            </article>
+          </div>
+        )}
       </div>
+
+      {action && <ModalDialog open locked={saving} title={action.kind === 'edit' ? v.edit : v.remove}
+        onClose={() => setAction(null)}
+        footer={<>
+          <button disabled={saving} onClick={() => setAction(null)}>{t.reader.cancel}</button>
+          <button disabled={saving || (action.kind === 'edit' && !draft.trim())}
+            className={action.kind === 'edit' ? 'vocab-primary' : 'vocab-danger'} onClick={submit}>
+            {action.kind === 'edit' ? t.meta.save : t.reader.removeVocab}
+          </button>
+        </>}>
+        <strong className="vocab-modal-term">{action.entry.term}</strong>
+        {action.kind === 'edit' ? <textarea autoFocus rows={4} maxLength={600}
+          aria-label={v.edit} value={draft} onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && draft.trim()) void submit(); }} />
+          : <p>{v.removeHint}</p>}
+        {actionError && <p role="alert" className="text-[var(--danger)]">{actionError}</p>}
+      </ModalDialog>}
     </div>
   );
 }

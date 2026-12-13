@@ -186,11 +186,18 @@ def test_end_to_end_api_collections_translate_cache_vocab_search_and_backup(tmp_
             },
         ).json()
         assert "mastered" not in v  # intentionally omitted from Lede's minimal vocab model
+        endpoint = "/api/vocab/" + v["id"]
+        assert client.patch(endpoint, json={"meaning": "  "}).status_code == 422
+        assert client.patch(endpoint, json={"meaning": " 语音韵律 "}).status_code == 200
+        edited = client.get("/api/vocab", params={"q": "语音", "sort": "alpha"}).json()["items"]
+        assert edited == [{**v, "meaning": "语音韵律"}]
+        assert client.get("/api/vocab", params={"q": "%"}).json()["total"] == 0
+        assert client.patch("/api/vocab/missing", json={"meaning": "x"}).status_code == 404
 
         csv_resp = client.get("/api/vocab/export?format=csv")
         assert csv_resp.status_code == 200
         assert csv_resp.content.startswith(b"\xef\xbb\xbf")  # UTF-8 BOM for Windows Excel
-        assert "韵律".encode("utf-8") in csv_resp.content
+        assert "语音韵律".encode("utf-8") in csv_resp.content
 
         md_resp = client.get(f"/api/papers/{pid}/export")
         assert md_resp.status_code == 200

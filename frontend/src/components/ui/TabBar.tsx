@@ -8,6 +8,7 @@ export type WorkspaceTab =
       paperId: string;
       title: string;
       blockId: string | null;
+      vocabId?: string;
       panel: 'note' | 'highlights' | null;
       openPdf: boolean;
       navSeq: number;
@@ -16,6 +17,8 @@ export type WorkspaceTab =
       id: 'vocab';
       kind: 'vocab';
       paperId: string | null;
+      vocabId?: string;
+      navSeq?: number;
     };
 
 interface TabBarProps {

@@ -136,6 +136,7 @@ export interface TagItem {
 
 export interface PaperBlock {
   id: string;
+  raised_offsets?: number[];
   type: 'title' | 'abstract' | 'heading' | 'paragraph' | 'asset' | 'footnote' | 'reference';
   level?: number;
   text: string;

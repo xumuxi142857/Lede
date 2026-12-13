@@ -56,7 +56,7 @@ export function stripInlinePlaceholders(text: string): string {
     .trim();
 }
 
-export function splitSentenceSpans(blockText: string): SentenceSpan[] {
+export function splitSentenceSpans(blockText: string, raisedOffsets?: ReadonlySet<number>): SentenceSpan[] {
   if (!blockText.trim()) return [];
   const spans: SentenceSpan[] = [];
   const len = blockText.length;
@@ -70,7 +70,12 @@ export function splitSentenceSpans(blockText: string): SentenceSpan[] {
     if (ch !== '.' && ch !== '?' && ch !== '!' && ch !== '。' && ch !== '？' && ch !== '！') {
       continue;
     }
-    if (ch === '.') {
+    // A confirmed footnote belongs to neither sentence. Skip the marker
+    // without changing the start/end indices used for saved annotations.
+    const marker = raisedOffsets?.has(i + 1)
+      ? blockText.slice(i + 1).match(/^\d+(?:,\d+)*(?=\s|$)/)?.[0]
+      : undefined;
+    if (ch === '.' && !marker) {
       const prev = i > 0 ? blockText[i - 1] : '';
       const next = i + 1 < len ? blockText[i + 1] : '';
       // Avoid breaking decimals (0.871) or dotted initials/abbreviations (e.g., et al., Fig. 1).
@@ -87,13 +92,13 @@ export function splitSentenceSpans(blockText: string): SentenceSpan[] {
     let end = i + 1;
     while (end < len && /["'”’)\]]/.test(blockText[end])) end++;
     // Include trailing space-delimited citation only if sentence closed before a space.
-    if (end < len && !/\s/.test(blockText[end]) && ch !== '。' && ch !== '？' && ch !== '！') {
+    if (!marker && end < len && !/\s/.test(blockText[end]) && ch !== '。' && ch !== '？' && ch !== '！') {
       continue;
     }
     const raw = blockText.slice(segStart, end);
     const cleanText = stripInlinePlaceholders(raw);
     if (cleanText) spans.push({ start: segStart, end, cleanText });
-    segStart = end;
+    segStart = end + (marker?.length ?? 0);
     while (segStart < len && /\s/.test(blockText[segStart])) segStart++;
     i = segStart - 1;
   }
@@ -106,8 +111,8 @@ export function splitSentenceSpans(blockText: string): SentenceSpan[] {
   return spans;
 }
 
-export function findSentenceAtOffset(blockText: string, offset: number): SentenceSpan {
-  const spans = splitSentenceSpans(blockText);
+export function findSentenceAtOffset(blockText: string, offset: number, raisedOffsets?: ReadonlySet<number>): SentenceSpan {
+  const spans = splitSentenceSpans(blockText, raisedOffsets);
   for (const sp of spans) {
     if (offset >= sp.start && offset <= sp.end) return sp;
   }

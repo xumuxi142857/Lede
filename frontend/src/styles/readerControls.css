@@ -1,4 +1,66 @@
 /* Common actions stay near the document. Narrow windows share the same popover. */
+.lede-page-turn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-secondary);
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lede-page-turn button { width: 30px; height: 30px; }
+.lede-page-turn button:disabled { opacity: .32; cursor: default; background: none; }
+.lede-page-turn button:not(:disabled):hover { background: var(--accent-soft); color: var(--accent); }
+.lede-pages > .lede-spread + .lede-spread { margin-top: 2.2em; }
+.lede-ui-reset.lede-page-divider {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-block: 12px 20px;
+  color: var(--ink-muted);
+  user-select: none;
+}
+.lede-page-divider::after {
+  content: '';
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--ink-muted) 34%, var(--border));
+}
+.lede-page-divider button {
+  font: 650 12px/24px var(--font-ui);
+  letter-spacing: .065em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+.lede-page-divider button:hover { color: var(--accent); }
+.lede-prose .lede-spread-item.lede-byline {
+  column-span: all;
+  color: var(--ink-secondary);
+  font-size: .88em;
+  line-height: 1.55;
+  margin-block: 0 .55rem;
+  overflow-wrap: anywhere;
+}
+.lede-prose .lede-spread-body .lede-byline p { text-align: start; hyphens: none; }
+.lede-prose .lede-byline .b-tail { color: inherit; }
+/* A space between two raised numbers separates authors from institutions. */
+.lede-byline sup + span[data-os]:has(+ sup) { display: block; height: .3em; }
+.lede-byline sup + .lede-word { margin-left: .15em; }
+.lede-paper-sheet:has(.lede-page-divider) .lede-masthead { border-bottom: 0; margin-bottom: 0; padding-bottom: .45em; }
+.lede-prose sup[data-os] {
+  font-size: .68em;
+  font-variant-numeric: lining-nums;
+  margin-inline-start: .06em;
+  color: var(--cite-ink);
+  line-height: 0;
+  position: static;
+  vertical-align: super;
+}
 .lede-top-tones {
   padding-inline-start: 12px;
   margin-inline-start: 6px;
@@ -73,4 +135,10 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .lede-reader-stage, .lede-paper-sheet, .lede-reader-toc { transition: background-color 150ms ease; }
+}
+.lede-prose .lede-word.lede-word-destination {
+  background: var(--hl-amber);
+  outline: 2px solid var(--hl-amber-bar);
+  outline-offset: 2px;
+  border-radius: 3px;
 }

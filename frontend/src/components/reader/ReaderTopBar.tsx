@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   BookMarked,
   BookOpenText,
   Columns2,
@@ -39,6 +41,8 @@ interface ReaderTopBarProps {
   onCycleStatus?: () => void;
   currentPage: number;
   pageCount: number;
+  onPreviousPage?: () => void;
+  onNextPage?: () => void;
   isSample?: boolean;
   tocOpen: boolean;
   onToggleToc: () => void;
@@ -101,6 +105,8 @@ export function ReaderTopBar({
   onCycleStatus,
   currentPage,
   pageCount,
+  onPreviousPage,
+  onNextPage,
   isSample = false,
   tocOpen,
   onToggleToc,
@@ -302,9 +308,17 @@ export function ReaderTopBar({
           </button>
         )}
         {pageCount > 0 && (
-          <span className="ml-0.5 shrink-0 rounded-md bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] tabular-nums text-[var(--ink-faint)]">
-            {currentPage + 1}/{pageCount}
-          </span>
+          <div className="lede-page-turn" role="group" aria-label={zh ? '翻页' : 'Page navigation'}>
+            <button type="button" className="lede-tb-btn" disabled={!onPreviousPage} onClick={onPreviousPage}
+              title={zh ? '上一页' : 'Previous page'} aria-label={zh ? '上一页' : 'Previous page'}>
+              <ChevronLeft size={16} />
+            </button>
+            <span aria-live="polite" aria-atomic="true">{currentPage + 1} / {pageCount}</span>
+            <button type="button" className="lede-tb-btn" disabled={!onNextPage} onClick={onNextPage}
+              title={zh ? '下一页' : 'Next page'} aria-label={zh ? '下一页' : 'Next page'}>
+              <ChevronRight size={16} />
+            </button>
+          </div>
         )}
       </div>
 

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..db import get_descendant_collection_ids, utc_now
-from ..models import VocabCreateRequest
+from ..models import VocabCreateRequest, VocabMeaningUpdate
 from ..services.exporter import export_vocab_csv, export_vocab_markdown
 from ..state import AppServices, get_services
 
@@ -18,6 +19,7 @@ def _query_vocab(
     collection_id: str | None = None,
     paper_id: str | None = None,
     q: str | None = None,
+    sort: Literal["recent", "alpha"] = "recent",
 ) -> list[dict]:
     clauses: list[str] = []
     params: list = []
@@ -32,20 +34,23 @@ def _query_vocab(
         )
         params.extend(desc)
     if q and q.strip():
-        like = f"%{q.strip()}%"
+        term = q.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        like = f"%{term}%"
         clauses.append(
-            "(v.term LIKE ? COLLATE NOCASE OR v.lemma LIKE ? COLLATE NOCASE OR v.meaning LIKE ? COLLATE NOCASE OR v.source_sentence LIKE ? COLLATE NOCASE)"
+            "(v.term LIKE ? ESCAPE '!' OR v.lemma LIKE ? ESCAPE '!' "
+            "OR v.meaning LIKE ? ESCAPE '!' OR v.source_sentence LIKE ? ESCAPE '!')"
         )
         params.extend([like, like, like, like])
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    order = "v.term COLLATE NOCASE, " if sort == "alpha" else ""
     rows = conn.execute(
         f"""
         SELECT v.*, p.title AS paper_title, p.venue_short AS paper_venue_short, p.year AS paper_year
         FROM vocab_entries v
         JOIN papers p ON p.id = v.paper_id
         {where_sql}
-        ORDER BY v.created_at DESC
+        ORDER BY {order}v.created_at DESC, v.rowid DESC
         """,
         params,
     ).fetchall()
@@ -54,13 +59,14 @@ def _query_vocab(
 
 @router.get("")
 def list_vocab(
+    sort: Literal["recent", "alpha"] = "recent",
     collection_id: str | None = Query(default=None),
     paper_id: str | None = Query(default=None),
     q: str | None = Query(default=None),
     services: AppServices = Depends(get_services),
 ) -> dict:
     with services.db.connect() as conn:
-        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q)
+        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort)
         papers = conn.execute(
             "SELECT id, title FROM papers WHERE id IN (SELECT DISTINCT paper_id FROM vocab_entries) "
             "ORDER BY title COLLATE NOCASE"
@@ -137,6 +143,7 @@ def create_vocab(
 
 @router.get("/export")
 def export_vocab(
+    sort: Literal["recent", "alpha"] = "recent",
     format: str = Query(default="md", pattern="^(md|csv)$"),
     collection_id: str | None = Query(default=None),
     paper_id: str | None = Query(default=None),
@@ -144,7 +151,7 @@ def export_vocab(
     services: AppServices = Depends(get_services),
 ) -> Response:
     with services.db.connect() as conn:
-        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q)
+        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort)
     if format == "csv":
         return Response(
             content=export_vocab_csv(items),
@@ -156,6 +163,15 @@ def export_vocab(
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="lede-vocabulary.md"'},
     )
+
+
+@router.patch("/{vocab_id}")
+def edit_meaning(vocab_id: str, payload: VocabMeaningUpdate, services: AppServices = Depends(get_services)) -> dict:
+    with services.db.connect() as conn:
+        cur = conn.execute("UPDATE vocab_entries SET meaning = ? WHERE id = ?", (payload.meaning, vocab_id))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
+    return {"ok": True}
 
 
 @router.delete("/{vocab_id}")

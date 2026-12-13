@@ -32,6 +32,28 @@ class _StubDetector:
         ]
 
 
+def test_raised_footnote_preserves_search_text_and_utf16_offsets():
+    offsets = []
+    text = compose_region_text([
+        TextSpan("📖 privacy-aware LRMs.", NormBox(.1, .31, .4, .322)),
+        TextSpan("1", NormBox(.402, .308, .405, .314)),
+    ], raised_offsets=offsets)
+    assert text == "📖 privacy-aware LRMs.1"
+    assert offsets == [len(text)]  # astral character takes two UTF-16 units
+
+
+def test_baseline_digits_are_not_raised_and_multiple_affiliations_are_kept():
+    offsets = []
+    text = compose_region_text([
+        TextSpan("Model 3.", NormBox(.1, .31, .2, .322)),
+        TextSpan("1", NormBox(.201, .312, .205, .322)),
+        TextSpan("Alice Lin", NormBox(.21, .31, .4, .322)),
+        TextSpan("1,2", NormBox(.401, .308, .410, .315)),
+    ], raised_offsets=offsets)
+    assert text == "Model 3.1 Alice Lin1,2"
+    assert offsets == [text.index("1,2")]
+
+
 def test_dehyphenation_rejoins_broken_words_and_preserves_compounds():
     assert join_lines_with_dehyphenation(["represen-", "tation learning"]) == "representation learning"
     assert join_lines_with_dehyphenation(["multi-", "modal fusion"]) == "multi-modal fusion"

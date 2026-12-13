@@ -47,6 +47,7 @@ import { useI18n } from '../i18n';
 import '../styles/libraryGuide.css';
 
 export interface OpenPaperOptions {
+  vocabId?: string;
   panel?: 'note' | 'highlights';
   openPdf?: boolean;
   blockId?: string | null;

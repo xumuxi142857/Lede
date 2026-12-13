@@ -256,8 +256,9 @@ export const api = {
     return request<SelectionTranslationResult>('/api/translate/selection', jsonInit('POST', body));
   },
 
-  listVocab(params: { collection_id?: string; paper_id?: string; q?: string }) {
+  listVocab(params: { collection_id?: string; paper_id?: string; q?: string; sort?: 'recent' | 'alpha' }) {
     const qs = new URLSearchParams();
+    if (params.sort) qs.set('sort', params.sort);
     if (params.collection_id) qs.set('collection_id', params.collection_id);
     if (params.paper_id) qs.set('paper_id', params.paper_id);
     if (params.q) qs.set('q', params.q);
@@ -267,6 +268,10 @@ export const api = {
 
   createVocab(body: Omit<VocabEntry, 'id' | 'created_at' | 'paper_title' | 'paper_venue_short' | 'paper_year'>) {
     return request<VocabEntry>('/api/vocab', jsonInit('POST', body));
+  },
+
+  updateMeaning(id: string, meaning: string) {
+    return request<{ ok: boolean }>(`/api/vocab/${encodeURIComponent(id)}`, jsonInit('PATCH', { meaning }));
   },
 
   deleteVocab(id: string) {

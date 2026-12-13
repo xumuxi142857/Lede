@@ -70,6 +70,16 @@ describe('fixation engine', () => {
 });
 
 describe('tokenizer & segmentMerger', () => {
+  it('leaves raised footnotes out of lookup context without shifting later words', () => {
+    const text = 'Future LRMs.12 Next result is 4.1.';
+    const offsets = new Set([text.indexOf('12')]);
+    const first = findSentenceAtOffset(text, 4, offsets);
+    expect(first.cleanText).toBe('Future LRMs.');
+    const second = findSentenceAtOffset(text, text.indexOf('result'), offsets);
+    expect(second.cleanText).toBe('Next result is 4.1.');
+    expect(text.slice(second.start, second.end)).toBe(second.cleanText);
+  });
+
   it('reconstructs tokenized runs without loss and avoids breaking on abbreviations', () => {
     const line = 'See Fig. 1 and et al. [2] for 0.871 MAE results at https://example.org.';
     const tokens = tokenizeTextRun(line, 0);

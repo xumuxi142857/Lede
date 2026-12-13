@@ -56,7 +56,8 @@ import {
 import { NotesSidebar } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { PaperPreview } from '../components/reader/PaperPreview';
-import { FigureActions, useWideFigure } from '../components/reader/ReaderFigure';
+import { bylineIds, pageStarts, pageSuperscripts } from '../components/reader/paperLayout';
+import { FigureActions } from '../components/reader/ReaderFigure';
 import { ReaderOutline } from '../components/reader/ReaderOutline';
 import { readerLayout, type Panel } from '../components/reader/readerLayout';
 import { readingPosition } from '../components/reader/readingPosition';
@@ -74,13 +75,14 @@ interface ReaderPageProps {
   paperId: string;
   isActive?: boolean;
   initialBlockId?: string | null;
+  initialVocabId?: string;
   initialPanel?: 'note' | 'highlights' | null;
   initialPdfOpen?: boolean;
   navSeq?: number;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
   onBack: () => void;
-  onOpenVocab: () => void;
+  onOpenVocab: (id?: string) => void;
   onOpenSettings: (focusApiKey?: boolean) => void;
   onTitleLoaded?: (title: string) => void;
   onPaperDeleted?: () => void;
@@ -133,6 +135,7 @@ export function ReaderPage({
   paperId,
   isActive = true,
   initialBlockId,
+  initialVocabId,
   initialPanel = null,
   initialPdfOpen = false,
   navSeq = 0,
@@ -267,6 +270,7 @@ export function ReaderPage({
 
   const [activeBlockId, setActiveBlockId] = useState('');
   const [activePageIdx, setActivePageIdx] = useState(0);
+  const pageLanding = useRef<{ id: string; top: number } | null>(null);
   const [syncedPdf, setSyncedPdf] = useState<{
     pageIdx: number;
     bbox: [number, number, number, number] | null;
@@ -288,6 +292,8 @@ export function ReaderPage({
   // Floating reader overlays
   const [wordState, setWordState] = useState<{
     info: ClickedWordInfo;
+    saving?: boolean;
+    saveError?: string;
     loading: boolean;
     result: WordTranslationResult | null;
     error: string;
@@ -435,10 +441,6 @@ export function ReaderPage({
     setLightboxPan({ x: 0, y: 0 });
     setLightbox({ url, caption });
   }, []);
-
-  const { wideFigureId, toggleWideFigure, collapseWideFigure } = useWideFigure(
-    scrollRef, blockRefs, isActive && !preview, READING_ANCHOR,
-  );
 
   const toggleFocusMode = useCallback(() => {
     rememberLine();
@@ -643,7 +645,7 @@ export function ReaderPage({
   }, [isActive, paperId]);
 
   const jumpToBlock = useCallback(
-    (blockId: string, recordReturnFrom?: string, instant = false, resumeRatio?: number) => {
+    (blockId: string, recordReturnFrom?: string, instant = false, resumeRatio?: number, vocabId?: string) => {
       if (recordReturnFrom) setReturnBlockId(recordReturnFrom);
       const target = content?.blocks.find((b) => b.id === blockId);
       if (target?.section === 'references') setRefsExpanded(true);
@@ -652,14 +654,18 @@ export function ReaderPage({
         const el = blockRefs.current.get(blockId);
         if (container && el) {
           const cRect = container.getBoundingClientRect();
-          const eRect = el.getBoundingClientRect();
+          const word = vocabId && el.querySelector('[data-vocab-id="' + CSS.escape(vocabId) + '"]')?.closest<HTMLElement>('.lede-word');
+          const eRect = (word || el).getBoundingClientRect();
           // Use the same probe as the scroll handler when resuming, so repeated
           // close/reopen cycles do not drift back a paragraph each time.
           const resumeOffset = resumeRatio === undefined ? undefined : position.blockTop(blockId, resumeRatio, eRect.height);
-          const offset = resumeOffset ?? (instant ? 138 : target?.type === 'heading' ? 132 : cRect.height * 0.28);
+          const offset = resumeOffset ?? (word ? cRect.height * 0.4 : instant ? 138 : target?.type === 'heading' ? 132 : cRect.height * 0.28);
           const nextTop = Math.max(0, container.scrollTop + eRect.top - cRect.top - offset);
           container.scrollTo({ top: nextTop, behavior: instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-          if (resumeOffset === undefined) {
+          if (word) {
+            word.classList.add('lede-word-destination');
+            window.setTimeout(() => word.classList.remove('lede-word-destination'), 2200);
+          } else if (resumeOffset === undefined) {
             setFlashedBlockId('');
             window.requestAnimationFrame(() => setFlashedBlockId(blockId));
             window.setTimeout(() => setFlashedBlockId((cur) => (cur === blockId ? '' : cur)), 1500);
@@ -694,12 +700,12 @@ export function ReaderPage({
       ? content.blocks.find((b) => b.page_idx >= page)?.id
       : pending?.last_block_id || paper?.last_block_id);
     if (targetId && content.blocks.some((b) => b.id === targetId)) {
-      jumpToBlock(targetId, undefined, true, initialBlockId || page !== null ? undefined : ratio);
+      jumpToBlock(targetId, undefined, true, initialBlockId || page !== null ? undefined : ratio, initialVocabId);
     } else if (ratio > 0 && scrollRef.current) {
       const el = scrollRef.current;
       el.scrollTop = (el.scrollHeight - el.clientHeight) * ratio;
     }
-  }, [isActive, preview, loading, content, initialBlockId, navSeq, paper?.last_block_id, paper?.scroll_ratio, jumpToBlock, position]);
+  }, [isActive, preview, loading, content, initialBlockId, initialVocabId, navSeq, paper?.last_block_id, paper?.scroll_ratio, jumpToBlock, position]);
 
   // Keyboard shortcuts: B toggles bionic mode; hold Space peeks original text; Esc dismisses overlays.
   useEffect(() => {
@@ -742,7 +748,6 @@ export function ReaderPage({
         }
         if (floatingOpen) return dismissFloating();
         if (layout.overlay && lastPanel) return changePanel(lastPanel, false);
-        if (collapseWideFigure()) return;
         if (focusMode) toggleFocusMode();
         return;
       }
@@ -793,7 +798,7 @@ export function ReaderPage({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releasePeek);
     };
-  }, [dismissFloating, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel, focusMode, figureVisible, floatingOpen, collapseWideFigure]);
+  }, [dismissFloating, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel, focusMode, figureVisible, floatingOpen]);
 
   // Listen on the active reader, including its toolbar and margins. The PDF
   // and the enlarged figure each own a separate, non-passive wheel listener.
@@ -898,6 +903,14 @@ export function ReaderPage({
     for (const id of nearbyBlocks.current) measure(blockIndex.get(id));
     if (bestDist > container.clientHeight) {
       for (const blk of content.blocks) measure(blk);
+    }
+    // At the end of a paper the last page can be shorter than the viewport.
+    // Keep a clicked destination until the user actually scrolls away.
+    const landing = pageLanding.current;
+    if (landing && Math.abs(container.scrollTop - landing.top) <= 1) {
+      bestBlock = blockIndex.get(landing.id) ?? bestBlock;
+    } else {
+      pageLanding.current = null;
     }
     if (activeBlockId !== bestBlock.id) {
       setActiveBlockId(bestBlock.id);
@@ -1169,16 +1182,11 @@ export function ReaderPage({
     }
   };
 
-  const handleToggleVocabFromWord = async () => {
-    if (!wordState || !wordState.result) return;
+  const handleSaveWord = async () => {
+    if (!wordState?.result || wordState.saving) return;
     const { info, result } = wordState;
-    const existing = vocab.find(
-      (v) => v.block_id === info.blockId && v.start_offset === info.startOffset && v.end_offset === info.endOffset,
-    );
-    if (existing) {
-      await api.deleteVocab(existing.id);
-      setVocab((prev) => prev.filter((v) => v.id !== existing.id));
-    } else {
+    setWordState({ ...wordState, saving: true, saveError: '' });
+    try {
       const created = await api.createVocab({
         paper_id: paperId,
         block_id: info.blockId,
@@ -1191,7 +1199,10 @@ export function ReaderPage({
         meaning: result.meaning,
         source_sentence: info.sentence,
       });
-      setVocab((prev) => [...prev, created]);
+      setVocab(prev => [...prev.filter(v => v.id !== created.id), created]);
+      setWordState(cur => cur?.info === info ? { ...cur, saving: false } : cur);
+    } catch (err) {
+      setWordState(cur => cur?.info === info ? { ...cur, saving: false, saveError: String(err) } : cur);
     }
   };
 
@@ -1255,6 +1266,7 @@ export function ReaderPage({
     () => (content?.blocks ?? []).filter((b) => b.section !== 'references'),
     [content],
   );
+  const authorBlocks = useMemo(() => bylineIds(bodyBlocks), [bodyBlocks]);
   const bodyPages = useMemo(() => {
     const groups: Array<{ pageIdx: number; blocks: typeof bodyBlocks }> = [];
     for (const blk of bodyBlocks) {
@@ -1273,8 +1285,8 @@ export function ReaderPage({
         last.blocks.push(blk);
       }
     }
-    return groups;
-  }, [bodyBlocks, paper]);
+    return groups.map(group => ({ ...group, superscripts: pageSuperscripts(group.blocks, authorBlocks) }));
+  }, [bodyBlocks, paper?.title, authorBlocks]);
   const refBlocks = useMemo(
     () => (content?.blocks ?? []).filter((b) => b.section === 'references' && b.type === 'reference'),
     [content],
@@ -1282,6 +1294,35 @@ export function ReaderPage({
   const refHeading = useMemo(
     () => content?.blocks.find(b => b.section === 'references' && b.type === 'heading'),
     [content],
+  );
+
+  const starts = useMemo(() => pageStarts(bodyPages.map(group => group.blocks[0]), refBlocks), [bodyPages, refBlocks]);
+  const previousPage = starts.findLast(b => b.page_idx < activePageIdx);
+  const nextPage = starts.find(b => b.page_idx > activePageIdx);
+  const turnToPage = (target: PaperBlock) => {
+    dismissFloating();
+    if (target.section === 'references') setRefsExpanded(true);
+    requestAnimationFrame(() => {
+      const area = scrollRef.current;
+      const block = blockRefs.current.get(target.id);
+      if (!area || !block) return;
+      const anchor = block.closest('.lede-spread') ?? block;
+      const top = target.page_idx === 0 ? 0
+        : area.scrollTop + anchor.getBoundingClientRect().top - area.getBoundingClientRect().top - 16;
+      area.scrollTo({ top, behavior: 'instant' });
+      pageLanding.current = { id: target.id, top: area.scrollTop };
+      setActivePageIdx(target.page_idx);
+      setActiveBlockId(target.id);
+      pushPdfSync(target.page_idx, target.bbox);
+    });
+  };
+  const pageDivider = (block: PaperBlock) => (
+    <div className="lede-ui-reset lede-page-divider">
+      <button type="button" title={t.reader.comparePdf} onClick={() => {
+        pushPdfSync(block.page_idx, block.bbox);
+        changePanel('pdf', true);
+      }}>Page {block.page_idx + 1}</button>
+    </div>
   );
 
   const figureMap = useMemo(() => {
@@ -1504,6 +1545,8 @@ export function ReaderPage({
         onCycleStatus={cyclePaperStatus}
         currentPage={activePageIdx}
         pageCount={content?.page_count ?? paper?.page_count ?? 0}
+        onPreviousPage={previousPage && (() => turnToPage(previousPage))}
+        onNextPage={nextPage && (() => turnToPage(nextPage))}
         isSample={paper?.is_sample ?? false}
         tocOpen={tocOpen}
         onToggleToc={() => changePanel('toc', !tocOpen, true)}
@@ -1761,28 +1804,12 @@ export function ReaderPage({
                 )}
 
                 {/* Body blocks grouped by source page so two-column mode reads cleanly spread by spread */}
-                <div className={isTwoCol ? 'space-y-10' : 'space-y-5'}>
+                <div className="lede-pages">
                   {bodyPages.map((group) => (
                     <section key={group.pageIdx} className="lede-spread">
-                      {isTwoCol && (
-                        <div className="lede-ui-reset mb-4 flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const first = group.blocks[0];
-                              pushPdfSync(group.pageIdx, first?.bbox ?? null);
-                              changePanel('pdf', true);
-                            }}
-                            className="shrink-0 text-[11px] font-medium tracking-[0.06em] uppercase tabular-nums text-[var(--ink-faint)] hover:text-[var(--accent)]"
-                          >
-                            Page {group.pageIdx + 1}
-                          </button>
-                          <div className="h-px flex-1 bg-[var(--border)]" />
-                        </div>
-                      )}
+                      {pageDivider(group.blocks[0])}
                       <div className="lede-spread-body">
-                        {group.blocks.map((blk, blkIdx) => {
-                          const showPageBadge = !isTwoCol && blkIdx === 0;
+                        {group.blocks.map((blk) => {
                           const isWideAsset =
                             blk.type === 'asset' &&
                             (blk.bbox[2] - blk.bbox[0] >= 620 ||
@@ -1799,32 +1826,15 @@ export function ReaderPage({
 
                     const setEl = blockSetters.get(blk.id);
 
-                    const pageGutter = showPageBadge ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          pushPdfSync(blk.page_idx, blk.bbox);
-                          changePanel('pdf', true);
-                        }}
-                        title={t.reader.comparePdf}
-                        className="lede-ui-reset absolute top-1 -left-11 hidden rounded px-1 py-0.5 text-[10.5px] tabular-nums text-[var(--ink-faint)] opacity-70 transition-opacity hover:bg-[var(--shell)] hover:text-[var(--accent)] hover:opacity-100 xl:inline-block"
-                      >
-                        p.{blk.page_idx + 1}
-                      </button>
-                    ) : null;
-
                     if (blk.type === 'asset' && blk.asset_url) {
                       const isInk = blk.asset_kind === 'ink';
-                      const expanded = wideFigureId === blk.id;
                       const isFigure = blk.asset_label !== 'display_formula' && blk.asset_label !== 'inline_formula';
                       return (
                         <figure
                           key={blk.id}
                           ref={setEl}
-                          data-wide={expanded}
-                          className={`lede-spread-asset relative my-5 scroll-mt-20 ${isWideAsset || expanded ? 'lede-spread-span-all' : ''} ${flashed ? 'lede-flash' : ''}`}
+                          className={`lede-spread-asset relative my-5 scroll-mt-20 ${isWideAsset ? 'lede-spread-span-all' : ''} ${flashed ? 'lede-flash' : ''}`}
                         >
-                          {pageGutter}
                           <button
                             type="button"
                             title={t.reader.zoomFigure}
@@ -1848,7 +1858,7 @@ export function ReaderPage({
                           </button>
                           {(isFigure || blk.caption) && (
                             <figcaption className="mt-2.5 flow-root text-left text-[0.83em] leading-[1.6] text-[var(--ink-muted)]">
-                              <FigureActions block={blk} expanded={expanded} onToggle={toggleWideFigure} onSource={showFigureSource} />
+                              <FigureActions block={blk} onSource={showFigureSource} />
                               {blk.caption && <BionicText
                                 paperId={paperId}
                                 blockId={blk.id}
@@ -1889,14 +1899,15 @@ export function ReaderPage({
                           ref={setEl}
                           className={`lede-spread-heading relative scroll-mt-20 text-[var(--ink)] ${headingCls} ${flashed ? 'lede-flash' : ''}`}
                         >
-                          {pageGutter}
                           {blk.text}
                         </h2>
                       );
                     }
 
-                    const wrapCls =
-                      blk.type === 'abstract'
+                    const byline = authorBlocks.has(blk.id);
+                    const wrapCls = byline
+                      ? 'lede-byline'
+                      : blk.type === 'abstract'
                         ? 'lede-abstract'
                         : blk.type === 'footnote'
                           ? 'border-t border-[var(--border)] pt-2 text-[0.82em] leading-[1.6] text-[var(--ink-muted)]'
@@ -1908,7 +1919,6 @@ export function ReaderPage({
                         ref={setEl}
                         className={`lede-spread-item relative scroll-mt-20 ${wrapCls} ${flashed ? 'lede-flash' : ''}`}
                       >
-                        {pageGutter}
                         {captionIds.has(blk.id) && <FigureActions block={blk} onSource={showFigureSource} />}
                         <p className="m-0">
                           <BionicText
@@ -1916,7 +1926,8 @@ export function ReaderPage({
                             blockId={blk.id}
                             text={blk.text}
                             isSample={paper.is_sample}
-                            bionicEnabled={prefs.preset !== 'off'}
+                            bionicEnabled={!byline && prefs.preset !== 'off'}
+                            raisedOffsets={group.superscripts.get(blk.id)}
                             fixation={fixationOpts}
                             knownRefs={knownRefs}
                             knownFigures={knownFigures}
@@ -2058,12 +2069,13 @@ export function ReaderPage({
                     </div>
                     {refsExpanded && (
                       <ol className="space-y-2.5 pl-0 list-none text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-                        {refBlocks.map((rb) => (
+                        {refBlocks.map((rb, index) => (
                           <li
                             key={rb.id}
                             ref={blockSetters.get(rb.id)}
                             className={`scroll-mt-20 px-2 py-1 ${flashedBlockId === rb.id ? 'lede-flash' : ''}`}
                           >
+                            {rb.page_idx !== (refBlocks[index - 1]?.page_idx ?? bodyPages.at(-1)?.pageIdx) && pageDivider(rb)}
                             {rb.text}
                           </li>
                         ))}
@@ -2261,12 +2273,18 @@ export function ReaderPage({
                   </p>
                 )}
                 <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2.5">
-                  <span className="text-[11px] text-[var(--ink-faint)]">
-                    {wordState.result.cached ? t.reader.cached : wordState.result.model}
-                  </span>
+                  {wordState.saveError ? <span role="alert" className="text-[11px] text-[var(--danger)]">{wordState.saveError}</span> :
+                    <span className="text-[11px] text-[var(--ink-faint)]">
+                      {wordState.result.model === 'vocab' ? t.vocab.title : wordState.result.cached ? t.reader.cached : wordState.result.model}
+                    </span>}
                   <button
                     type="button"
-                    onClick={handleToggleVocabFromWord}
+                    disabled={wordState.saving}
+                    onClick={() => {
+                      if (!savedWordMatch) { void handleSaveWord(); return; }
+                      dismissFloating();
+                      onOpenVocab(savedWordMatch.id);
+                    }}
                     className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors ${
                       savedWordMatch
                         ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -2276,11 +2294,11 @@ export function ReaderPage({
                     {savedWordMatch ? (
                       <>
                         <BookmarkCheck className="h-3.5 w-3.5" />
-                        {t.reader.removeVocab}
+                        {t.vocab.saved}
                       </>
                     ) : (
                       <>
-                        <Bookmark className="h-3.5 w-3.5" />
+                        {wordState.saving ? <Loader2 className="size-3.5 animate-spin" /> : <Bookmark className="size-3.5" />}
                         {t.reader.saveVocab}
                       </>
                     )}
