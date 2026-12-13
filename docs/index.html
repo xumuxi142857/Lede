@@ -26,7 +26,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./styles.css?v=downloads-1" />
   </head>
   <body>
     <header class="site-header">
@@ -95,7 +95,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span data-i18n="downloadPortable">绿色版</span>
+                <span data-i18n="downloadPortable">便携版</span>
                 <span class="btn-meta" id="hero-portable-size">.zip</span>
               </a>
               <span class="hero-ver">
@@ -110,6 +110,11 @@
                   全部版本
                 </a>
               </span>
+            </div>
+            <div class="download-route" id="hero-route" hidden>
+              <span id="hero-source"></span>
+              <a id="hero-setup-alt" target="_blank" rel="noopener noreferrer" hidden></a>
+              <a id="hero-portable-alt" target="_blank" rel="noopener noreferrer" hidden></a>
             </div>
           </div>
 
@@ -434,6 +439,10 @@
               >
                 <span id="card-setup-name">Lede-Setup-0.6.0-win64.exe</span>
               </a>
+              <div class="download-route" id="card-setup-route" hidden>
+                <span id="card-setup-source"></span>
+                <a id="card-setup-alt" target="_blank" rel="noopener noreferrer" hidden></a>
+              </div>
             </div>
 
             <div class="dl-card">
@@ -450,6 +459,10 @@
               >
                 <span id="card-portable-name">Lede-Portable-0.6.0-win64.zip</span>
               </a>
+              <div class="download-route" id="card-portable-route" hidden>
+                <span id="card-portable-source"></span>
+                <a id="card-portable-alt" target="_blank" rel="noopener noreferrer" hidden></a>
+              </div>
             </div>
           </div>
 
@@ -513,6 +526,7 @@
       </div>
     </footer>
 
-    <script src="./app.js" defer></script>
+    <script type="application/json" id="site-release">null</script>
+    <script src="./app.js?v=downloads-1" defer></script>
   </body>
 </html>

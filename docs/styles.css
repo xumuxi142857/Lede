@@ -456,6 +456,27 @@ button {
   color: var(--accent);
 }
 
+.download-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-top: 12px;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.download-route a {
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-strong);
+}
+
+.download-route a:hover,
+.download-route a:focus-visible {
+  text-decoration-color: currentColor;
+}
+
 /* Interactive Desktop App Stage */
 .app-stage {
   margin-top: 48px;

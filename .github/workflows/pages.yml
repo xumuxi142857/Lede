@@ -6,7 +6,13 @@ on:
       - main
     paths:
       - "docs/**"
+      - "packaging/site/**"
       - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Release Windows"]
+    types: [completed]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +26,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -27,6 +34,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -34,6 +43,21 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
+      - name: Test download selection
+        run: node --test packaging/site/downloads.test.mjs
+
+      - name: Remember verified downloads between site builds
+        uses: actions/cache@v4
+        with:
+          path: .cache/lede-mirror.json
+          key: lede-mirror-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lede-mirror-v1-
+
+      - name: Verify Tencent COS downloads and embed release information
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packaging/site/downloads.mjs
 
       - name: Use the same variable fonts as the reader
         run: |

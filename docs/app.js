@@ -1,7 +1,8 @@
 'use strict';
 
 (function () {
-  var REPO = 'xumuxi142857/Lede';
+  var releaseInfo = document.getElementById('site-release');
+  var release = releaseInfo && JSON.parse(releaseInfo.textContent);
   var PRESETS = {
     off: { ratio: 0, tail: 100 },
     light: { ratio: 0.28, tail: 96, weight: 550 },
@@ -114,7 +115,14 @@
       heroLine2: '词首轻加粗，生词随手查。',
       heroSub: '导入后先看原 PDF，本机完成排版后切换到精读。',
       downloadSetup: '下载安装版',
-      downloadPortable: '绿色版',
+      downloadPortable: '便携版',
+      sourceGitHub: 'GitHub 下载',
+      sourceChina: '腾讯云国内下载',
+      sourceSetupOnly: '安装版由腾讯云提供，便携版由 GitHub 提供',
+      sourcePortableOnly: '安装版由 GitHub 提供，便携版由腾讯云提供',
+      alternateSetup: 'GitHub 安装版',
+      alternatePortable: 'GitHub 便携版',
+      alternateLink: 'GitHub 备用下载',
       allReleases: '全部版本',
       releasePage: '查看最新发布页',
       tabHome: '主页',
@@ -210,6 +218,10 @@
       heroSub: 'Open the original PDF while Lede prepares the reading view on your computer.',
       downloadSetup: 'Installer',
       downloadPortable: 'Portable',
+      sourceGitHub: 'Download from GitHub',
+      alternateSetup: 'China mirror · Installer',
+      alternatePortable: 'China mirror · Portable',
+      alternateLink: 'Download from China mirror',
       allReleases: 'All releases',
       releasePage: 'View latest release',
       tabHome: 'Home',
@@ -578,6 +590,7 @@
   function applyLang(next) {
     state.lang = next;
     var dict = COPY[next];
+    renderDownloads();
     document.documentElement.setAttribute('lang', next === 'en' ? 'en' : 'zh-CN');
     document.title = dict.title;
     document.getElementById('lang-toggle').textContent = dict.langBtn;
@@ -675,65 +688,56 @@
   wireTreeToggle('tree-p1-btn', 'tree-p1-children');
   wireTreeToggle('tree-p2-btn', 'tree-p2-children');
 
-  function publishedAsset(asset) {
-    return asset && (!asset.state || asset.state === 'uploaded') && asset.size !== 0 &&
-      typeof asset.browser_download_url === 'string' && asset.browser_download_url.startsWith('https://');
-  }
-
-  function formatMb(bytes) {
-    return Number.isFinite(bytes) && bytes >= 1024 * 1024 ? Math.round(bytes / (1024 * 1024)) + ' MB' : '';
-  }
-
-  function setDownload(kind, asset) {
-    var cardName = document.getElementById('card-' + kind + '-name');
-    // GitHub can expose the tag while its uploads are still in progress.
-    // Leave both links on /latest instead of guessing a file URL or size.
-    if (!asset) {
-      cardName.dataset.i18n = 'releasePage';
-      cardName.textContent = COPY[state.lang].releasePage;
-      return;
+  function renderDownloads() {
+    // Pages embeds the checked links in the HTML. No GitHub API or COS
+    // request is needed on page load, including when changing languages.
+    if (!release) return;
+    var dict = COPY[state.lang];
+    var preferChina = state.lang === 'zh';
+    document.getElementById('release-version').textContent = release.tag;
+    ['setup', 'portable'].forEach(function (kind) {
+      var asset = release[kind];
+      var card = document.getElementById('card-' + kind + '-name');
+      if (!asset) {
+        card.textContent = dict.releasePage;
+        return;
+      }
+      var china = preferChina && asset.china;
+      var primary = china || asset.github;
+      var size = (asset.size / 1048576).toFixed(1) + ' MiB';
+      document.getElementById('hero-' + kind + '-link').href = primary;
+      document.getElementById('card-' + kind + '-link').href = primary;
+      document.getElementById('hero-' + kind + '-size').textContent = size;
+      card.textContent = asset.name;
+      document.getElementById('card-' + kind + '-route').hidden = false;
+      document.getElementById('card-' + kind + '-source').textContent =
+        (china ? dict.sourceChina : dict.sourceGitHub) + ' · ' + size;
+      if (asset.china) {
+        var heroAlt = document.getElementById('hero-' + kind + '-alt');
+        var cardAlt = document.getElementById('card-' + kind + '-alt');
+        heroAlt.hidden = cardAlt.hidden = false;
+        heroAlt.href = cardAlt.href = china ? asset.github : asset.china;
+        heroAlt.textContent = kind === 'setup' ? dict.alternateSetup : dict.alternatePortable;
+        cardAlt.textContent = dict.alternateLink;
+      }
+    });
+    var source = dict.sourceGitHub;
+    if (preferChina) {
+      var setup = release.setup && release.setup.china;
+      var portable = release.portable && release.portable.china;
+      if (setup && portable) source = dict.sourceChina;
+      else if (setup) source = dict.sourceSetupOnly;
+      else if (portable) source = dict.sourcePortableOnly;
     }
-    document.getElementById('hero-' + kind + '-link').href = asset.browser_download_url;
-    document.getElementById('card-' + kind + '-link').href = asset.browser_download_url;
-    cardName.textContent = asset.name;
-    var size = formatMb(asset.size);
-    if (size) document.getElementById('hero-' + kind + '-size').textContent = size;
-  }
-
-  function hydrateLatestRelease() {
-    fetch('https://api.github.com/repos/' + REPO + '/releases/latest', {
-      headers: { Accept: 'application/vnd.github+json' },
-      cache: 'no-store',
-    })
-      .then(function (resp) {
-        return resp.ok ? resp.json() : null;
-      })
-      .then(function (data) {
-        if (!data || !data.tag_name || data.draft || data.prerelease) return;
-        document.getElementById('release-version').textContent = data.tag_name;
-        var assets = Array.isArray(data.assets) ? data.assets.filter(publishedAsset) : [];
-        var setup = assets.find(function (a) {
-          var n = String(a.name || '').toLowerCase();
-          return n.indexOf('setup') !== -1 && n.endsWith('.exe');
-        });
-        var portable = assets.find(function (a) {
-          var n = String(a.name || '').toLowerCase();
-          return n.indexOf('portable') !== -1 && n.endsWith('.zip');
-        });
-        var sums = assets.find(function (a) {
-          return String(a.name || '') === 'SHA256SUMS.txt';
-        });
-        setDownload('setup', setup);
-        setDownload('portable', portable);
-        if (sums) {
-          document.getElementById('checksum-link').href = sums.browser_download_url;
-        }
-      })
-      .catch(function () {});
+    document.getElementById('hero-route').hidden = false;
+    document.getElementById('hero-source').textContent = source;
+    if (release.checksum) {
+      document.getElementById('checksum-link').href =
+        (preferChina && release.checksum.china) || release.checksum.github;
+    }
   }
 
   applyTheme(state.theme);
   applyLang(state.lang);
   renderDemo();
-  hydrateLatestRelease();
 })();
