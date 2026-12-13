@@ -66,7 +66,7 @@ jobs:
           SYNC_LEDE_COS: ${{ github.repository == 'xumuxi142857/Lede' }}
           TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
-        run: node packaging/site/downloads.mjs
+        run: node packaging/site/build.mjs
 
       - name: Use the same variable fonts as the reader
         run: |

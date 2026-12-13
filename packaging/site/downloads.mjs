@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
 
 const repo = 'xumuxi142857/Lede';
 export const bucket = 'https://lede-download-1308654574.cos.ap-shanghai.myqcloud.com';
-const cachePath = '.cache/lede-mirror.json';
 
 // COS does not require CORS for a normal download link. Check anonymous access
 // here instead of probing the bucket from every visitor's browser.
@@ -77,31 +74,3 @@ export async function latestRelease() {
   if (!response.ok) throw Error('GitHub release lookup failed: ' + response.status);
   return response.json();
 }
-
-async function build() {
-  const cache = JSON.parse(await readFile(cachePath, 'utf8').catch(() => '{}'));
-  const release = await latestRelease();
-  const downloads = await selectDownloads(release, cache);
-  let status = 'disabled';
-  if (process.env.SYNC_LEDE_COS === 'true') {
-    try {
-      const { createUploader, syncRelease } = await import('./sync.mjs');
-      await syncRelease(release, downloads, cache, await createUploader());
-      status = 'verified';
-    } catch (error) {
-      // Keep the website available, but make the problem visible after deployment.
-      status = 'failed';
-      console.error('::error::Tencent COS sync failed: ' + error.message);
-    }
-  }
-  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'mirror=' + status + '\n');
-  const page = 'docs/index.html';
-  const html = await readFile(page, 'utf8');
-  const marker = '<script type="application/json" id="site-release">null</script>';
-  if (!html.includes(marker)) throw Error('Missing release placeholder in ' + page);
-  await writeFile(page, html.replace(marker, marker.replace('null', JSON.stringify(downloads))));
-  await mkdir('.cache', { recursive: true });
-  await writeFile(cachePath, JSON.stringify(cache));
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await build();

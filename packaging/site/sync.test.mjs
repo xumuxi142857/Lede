@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { bucket, selectDownloads } from './downloads.mjs';
 import { createUploader, syncRelease } from './sync.mjs';
@@ -12,6 +17,30 @@ const latest = 'latest.json';
 const repo = 'https://github.com/xumuxi142857/Lede/releases';
 const github = repo + '/download/' + tag + '/';
 const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+
+test('Pages entry point completes without network or credentials and embeds GitHub fallback', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lede-pages-'));
+  const script = fileURLToPath(new URL('./build.mjs', import.meta.url));
+  try {
+    const { release } = fixture();
+    mkdirSync(join(root, 'docs'));
+    const html = join(root, 'docs/index.html');
+    writeFileSync(html, '<script type="application/json" id="site-release">null</script>');
+    writeFileSync(join(root, 'stub.mjs'), `
+      globalThis.fetch = async url => url.startsWith('https://api.github.com/')
+        ? Response.json(${JSON.stringify(release)}) : new Response(null, {status: 403});
+    `);
+    execFileSync(process.execPath, ['--import', './stub.mjs', script], {
+      cwd: root, timeout: 15000, stdio: 'pipe',
+      env: { ...process.env, GH_TOKEN: '', SYNC_LEDE_COS: 'true', TENCENT_SECRET_ID: '',
+        TENCENT_SECRET_KEY: '', GITHUB_OUTPUT: join(root, 'output') },
+    });
+    assert.equal(readFileSync(join(root, 'output'), 'utf8').trim(), 'mirror=failed');
+    assert.ok(readFileSync(html, 'utf8').includes(github + setup));
+  } finally {
+    if (dirname(root) === tmpdir()) rmSync(root, { recursive: true, force: true });
+  }
+});
 
 // Fake GitHub and anonymous COS reads share no state until a successful PUT.
 function fixture() {
