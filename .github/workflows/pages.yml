@@ -77,8 +77,12 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          # A re-run after a COS permission change shares the previous run's artifacts.
+          name: github-pages-${{ github.run_attempt }}
           path: docs
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
