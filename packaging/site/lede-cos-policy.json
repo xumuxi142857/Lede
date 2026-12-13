@@ -1,0 +1,15 @@
+{
+  "version": "2.0",
+  "statement": [
+    {
+      "effect": "allow",
+      "action": ["name/cos:PutObject"],
+      "resource": [
+        "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/Lede-Setup-*",
+        "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/Lede-Portable-*",
+        "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/SHA256SUMS.txt",
+        "qcs::cos:ap-shanghai:uid/1308654574:lede-download-1308654574/latest.json"
+      ]
+    }
+  ]
+}

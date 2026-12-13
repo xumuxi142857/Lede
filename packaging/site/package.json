@@ -1,0 +1,11 @@
+{
+  "name": "lede-release-mirror",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test downloads.test.mjs sync.test.mjs"
+  },
+  "dependencies": {
+    "cos-nodejs-sdk-v5": "3.0.0"
+  }
+}

@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import { bucket, selectDownloads } from './downloads.mjs';
+import { createUploader, syncRelease } from './sync.mjs';
+
+const tag = 'v0.6.0';
+const setup = 'Lede-Setup-0.6.0-win64.exe';
+const portable = 'Lede-Portable-0.6.0-win64.zip';
+const checksum = 'SHA256SUMS.txt';
+const latest = 'latest.json';
+const repo = 'https://github.com/xumuxi142857/Lede/releases';
+const github = repo + '/download/' + tag + '/';
+const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+
+// Fake GitHub and anonymous COS reads share no state until a successful PUT.
+function fixture() {
+  const source = new Map([setup, portable, checksum].map(name => [name, Buffer.from(name)]));
+  const release = {
+    tag_name: tag, published_at: '2026-12-13T00:00:00Z', body: '新版说明'.repeat(400),
+    assets: [...source].map(([name, data]) => ({
+      name, state: 'uploaded', size: data.length, digest: digest(data),
+    })),
+  };
+  const cache = {};
+  const objects = new Map();
+  const writes = [];
+  const put = async (name, bytes) => {
+    writes.push(name);
+    objects.set(name, Buffer.from(bytes));
+  };
+  const request = async (url, { method = 'GET' }) => {
+    if (url.startsWith(github)) return new Response(source.get(url.slice(github.length)));
+    assert.ok(url.startsWith(bucket + '/'), 'unexpected URL ' + url);
+    const bytes = objects.get(url.slice(bucket.length + 1));
+    if (!bytes) return new Response(null, { status: 403 });
+    if (method === 'GET') return new Response(bytes);
+    assert.equal(method, 'HEAD');
+    return new Response(null, { headers: {
+      'content-length': String(bytes.length), etag: digest(bytes),
+      'last-modified': release.published_at, 'x-cos-hash-crc64ecma': '1234',
+    } });
+  };
+  async function run({ read = request, upload = put, current = async () => release } = {}) {
+    const downloads = await selectDownloads(release, cache, read);
+    await syncRelease(release, downloads, cache, upload, read, current);
+    return downloads;
+  }
+  return { source, release, objects, writes, put, request, run };
+}
+
+test('publishes both packages, then checksums, then the public manifest and skips a verified rerun', async () => {
+  const { run, source, objects, writes, release } = fixture();
+  const downloads = await run();
+  assert.deepEqual(writes, [setup, portable, checksum, latest]);
+  for (const [name, bytes] of source) assert.deepEqual(objects.get(name), bytes);
+  for (const key of ['setup', 'portable', 'checksum']) {
+    assert.equal(downloads[key].china, bucket + '/' + downloads[key].name);
+  }
+  assert.deepEqual(JSON.parse(objects.get(latest)), {
+    tag_name: tag, draft: false, prerelease: false, html_url: repo + '/tag/' + tag,
+    published_at: release.published_at, body: release.body.slice(0, 1200),
+    assets: release.assets.map(asset => ({ ...asset, browser_download_url: bucket + '/' + asset.name })),
+  });
+  writes.length = 0;
+  await run();
+  assert.deepEqual(writes, []);
+  objects.delete(portable);
+  await run();
+  assert.deepEqual(writes, [portable]);
+});
+
+test('a missing GitHub checksum digest blocks every write', async () => {
+  const { run, release, writes } = fixture();
+  delete release.assets[2].digest;
+  await assert.rejects(run(), /Missing complete GitHub release asset/);
+  assert.deepEqual(writes, []);
+});
+
+test('rejects a same-length GitHub substitution before uploading it', async () => {
+  const { run, source, writes } = fixture();
+  source.get(portable).fill(0);
+  await assert.rejects(run(), /digest mismatch/);
+  assert.deepEqual(writes, [setup]);
+});
+
+for (const failure of ['private', 'corrupt']) {
+  test('a ' + failure + ' COS package prevents publication of shared files', async () => {
+    const { run, objects, writes, request } = fixture();
+    const read = async (url, options) => {
+      if (url === bucket + '/' + portable && objects.has(portable) && !options.method) {
+        return failure === 'private'
+          ? new Response(null, { status: 403 })
+          : new Response(Buffer.alloc(objects.get(portable).length));
+      }
+      return request(url, options);
+    };
+    await assert.rejects(run({ read }), /Cannot verify public download/);
+    assert.deepEqual(writes, [setup, portable]);
+  });
+}
+
+test('a failed upload leaves the previous manifest intact and is resumable', async () => {
+  const { run, objects, put, writes } = fixture();
+  objects.set(latest, Buffer.from('previous'));
+  await assert.rejects(run({ upload: async (name, bytes) => {
+    if (name === checksum) throw Error('PUT denied');
+    await put(name, bytes);
+  } }), /PUT denied/);
+  assert.equal(objects.get(latest).toString(), 'previous');
+  writes.length = 0;
+  await run();
+  assert.deepEqual(writes, [checksum, latest]);
+});
+
+test('an outdated run cannot overwrite either shared file when a version or binary changes', async () => {
+  for (const change of [{ tag_name: 'v0.6.1' }, { draft: true }, { prerelease: true }, { replaced: true }]) {
+    const { run, release, objects, writes } = fixture();
+    const previous = Buffer.from('{"tag_name":"v0.6.1"}');
+    objects.set(latest, previous);
+    objects.set(checksum, Buffer.from('newer checksums'));
+    const next = structuredClone(release);
+    if (change.replaced) next.assets[0].digest = digest('new binary');
+    else Object.assign(next, change);
+    await assert.rejects(run({ current: async () => next }), /release changed/);
+    assert.deepEqual(writes, [setup, portable]);
+    assert.equal(objects.get(checksum).toString(), 'newer checksums');
+    assert.deepEqual(objects.get(latest), previous);
+  }
+});
+
+test('checks again immediately before publishing latest.json, including when checksums are current', async () => {
+  for (const alreadyUploaded of [false, true]) {
+    const { run, release, source, objects, writes } = fixture();
+    if (alreadyUploaded) objects.set(checksum, source.get(checksum));
+    const checks = [];
+    const current = async () => {
+      checks.push(writes.at(-1));
+      // A newer tag appears after the checksum PUT (or was already available).
+      return objects.has(checksum) ? { ...release, tag_name: 'v0.6.1' } : release;
+    };
+    await assert.rejects(run({ current }), /release changed/);
+    assert.deepEqual(checks, alreadyUploaded ? [portable] : [portable, checksum]);
+    assert.equal(objects.has(latest), false);
+  }
+});
+
+test('requires a matching public manifest after its PUT', async () => {
+  const { run, objects, request } = fixture();
+  await assert.rejects(run({ read: (url, options) =>
+    url === bucket + '/' + latest && objects.has(latest) ? new Response('stale') : request(url, options),
+  }), /Public latest.json did not match/);
+});
+
+test('missing credentials fail before SDK initialization', async t => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { TENCENT_SECRET_ID: 'fake', TENCENT_SECRET_KEY: ' ' };
+  await assert.rejects(createUploader(), /TENCENT_SECRET_KEY/);
+});
+
+test('SDK PUT includes public read ACL and never exposes signed error details', async t => {
+  const { default: COS } = await import('cos-nodejs-sdk-v5');
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { TENCENT_SECRET_ID: 'fake-id', TENCENT_SECRET_KEY: 'fake-key' };
+  const calls = [];
+  t.mock.method(COS.prototype, 'putObject', async params => {
+    calls.push(params);
+    if (params.Key === portable) throw Object.assign(Error('fake signed headers'), { statusCode: 403 });
+  });
+  const put = await createUploader();
+  const bytes = Buffer.from('test');
+  for (const name of [setup, checksum, latest]) await put(name, bytes);
+  await assert.rejects(put(portable, bytes), { message: 'PUT ' + portable + ' failed (HTTP 403)' });
+  assert.deepEqual(calls.map(c => c.Key), [setup, checksum, latest, portable]);
+  for (const call of calls) {
+    assert.equal(call.ACL, 'public-read');
+    assert.equal('https://' + call.Bucket + '.cos.' + call.Region + '.myqcloud.com', bucket);
+    assert.deepEqual(call.Body, bytes);
+  }
+  assert.equal(calls[1].CacheControl, 'no-store');
+  assert.equal(calls[2].CacheControl, 'no-store');
+  assert.equal(calls[2].ContentType, 'application/json');
+});

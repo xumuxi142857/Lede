@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const repo = 'xumuxi142857/Lede';
-const bucket = 'https://lede-download-1308654574.cos.ap-shanghai.myqcloud.com';
+export const bucket = 'https://lede-download-1308654574.cos.ap-shanghai.myqcloud.com';
 const cachePath = '.cache/lede-mirror.json';
 
 // COS does not require CORS for a normal download link. Check anonymous access
 // here instead of probing the bucket from every visitor's browser.
-async function verifyMirror(asset, cache, request) {
+export async function verifyMirror(asset, cache, request) {
   const url = bucket + '/' + asset.name;
   try {
     if (!/^sha256:[a-f0-9]{64}$/.test(asset.digest)) throw Error('missing GitHub digest');
@@ -38,7 +38,7 @@ async function verifyMirror(asset, cache, request) {
     console.log(asset.name + ': verified on Tencent COS');
     return url;
   } catch (err) {
-    console.warn(asset.name + ': GitHub only (' + err.message + ')');
+    console.warn(asset.name + ': not verified (' + err.message + ')');
     return null;
   }
 }
@@ -68,15 +68,33 @@ export async function selectDownloads(release, cache = {}, request = fetch) {
   return result;
 }
 
-async function build() {
+export async function latestRelease() {
   const headers = { Accept: 'application/vnd.github+json' };
   if (process.env.GH_TOKEN) headers.Authorization = 'Bearer ' + process.env.GH_TOKEN;
   const response = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
     headers, signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) throw Error('GitHub release lookup failed: ' + response.status);
+  return response.json();
+}
+
+async function build() {
   const cache = JSON.parse(await readFile(cachePath, 'utf8').catch(() => '{}'));
-  const downloads = await selectDownloads(await response.json(), cache);
+  const release = await latestRelease();
+  const downloads = await selectDownloads(release, cache);
+  let status = 'disabled';
+  if (process.env.SYNC_LEDE_COS === 'true') {
+    try {
+      const { createUploader, syncRelease } = await import('./sync.mjs');
+      await syncRelease(release, downloads, cache, await createUploader());
+      status = 'verified';
+    } catch (error) {
+      // Keep the website available, but make the problem visible after deployment.
+      status = 'failed';
+      console.error('::error::Tencent COS sync failed: ' + error.message);
+    }
+  }
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'mirror=' + status + '\n');
   const page = 'docs/index.html';
   const html = await readFile(page, 'utf8');
   const marker = '<script type="application/json" id="site-release">null</script>';
@@ -86,4 +104,4 @@ async function build() {
   await writeFile(cachePath, JSON.stringify(cache));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await build();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await build();
