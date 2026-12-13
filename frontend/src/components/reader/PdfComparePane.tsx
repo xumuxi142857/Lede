@@ -186,6 +186,21 @@ export function PdfComparePane({
     return () => window.clearTimeout(timer);
   }, [displayWidth]);
 
+  // Smooth Ctrl + mouse-wheel zooming directly inside the original PDF pane
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = e.deltaY < 0 ? 0.12 : -0.12;
+      setZoom((z) => Math.max(0.65, Math.min(2.4, Number((z + step).toFixed(2)))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     let loadedDoc: PdfDocLike | null = null;

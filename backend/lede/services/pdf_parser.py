@@ -263,7 +263,17 @@ def compose_region_text(spans: list[TextSpan]) -> str:
                 buf = sp.text
             else:
                 gap = sp.box.x1 - prev_box.x2
-                if buf.endswith(SOFT_HYPHEN_MARK) or gap < avg_h * 0.10:
+                ref_h = max(avg_h, prev_box.height, sp.box.height)
+                # Standalone soft-hyphen sentinel right after a line-end stem never takes a leading space.
+                is_trailing_hyphen = sp.text == SOFT_HYPHEN_MARK and gap < ref_h * 0.45
+                # LaTeX \textsc{} small-caps switches (e.g. "P" + "ICTURE") have tighter height and kerning gap.
+                is_small_caps_join = (
+                    bool(re.search(r"(?:^|[^A-Za-z])[A-Z]$", buf))
+                    and sp.text[0].isupper()
+                    and sp.box.height < prev_box.height * 0.94
+                    and gap < ref_h * 0.36
+                )
+                if buf.endswith(SOFT_HYPHEN_MARK) or is_trailing_hyphen or is_small_caps_join or gap < ref_h * 0.25:
                     buf += sp.text
                 else:
                     buf += " " + sp.text
@@ -429,20 +439,66 @@ def pair_captions(page_blocks: list[dict]) -> list[dict]:
     return [b for idx, b in enumerate(page_blocks) if idx not in consumed]
 
 
+def rejoin_known_upper_wraps(blocks: list[dict]) -> None:
+    """Rejoin line-wrapped all-caps/small-caps names (e.g. PIC-TURE -> PICTURE) when the unbroken form exists."""
+    unbroken_counts: dict[str, int] = {}
+    hyphen_counts: dict[str, int] = {}
+    for blk in blocks:
+        for field in ("text", "caption"):
+            s = blk.get(field) or ""
+            if not s:
+                continue
+            for m in re.findall(r"\b[A-Z]{4,}\b", s):
+                unbroken_counts[m] = unbroken_counts.get(m, 0) + 1
+            for m in re.findall(r"\b[A-Z]{2,}-[A-Z]{2,}\b", s):
+                hyphen_counts[m] = hyphen_counts.get(m, 0) + 1
+
+    if not unbroken_counts or not hyphen_counts:
+        return
+
+    replacements: dict[str, str] = {}
+    for hyph, h_cnt in hyphen_counts.items():
+        joined = hyph.replace("-", "")
+        if unbroken_counts.get(joined, 0) > h_cnt:
+            replacements[hyph] = joined
+    if not replacements:
+        return
+
+    pattern = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in replacements) + r")\b")
+    for blk in blocks:
+        for field in ("text", "caption"):
+            s = blk.get(field) or ""
+            if s:
+                blk[field] = pattern.sub(lambda m: replacements[m.group(0)], s)
+
+
 def index_references(blocks: list[dict]) -> list[dict]:
     refs: list[dict] = []
     seen_keys: set[str] = set()
     in_refs_section = False
+    passed_refs_section = False
     auto_idx = 1
 
     for blk in blocks:
-        if blk["type"] == "heading" and re.match(
-            r"^(?:\d+\.?\s+)?(?:references|bibliography)\s*$",
-            blk.get("text", "").strip(),
-            re.IGNORECASE,
-        ):
-            in_refs_section = True
-            blk["section"] = "references"
+        if blk["type"] == "heading":
+            if re.match(
+                r"^(?:\d+\.?\s+)?(?:references|bibliography)\s*$",
+                blk.get("text", "").strip(),
+                re.IGNORECASE,
+            ):
+                in_refs_section = True
+                passed_refs_section = True
+                blk["section"] = "references"
+            elif in_refs_section:
+                # Subsequent section headings (e.g. Appendix A/B/C/D, Supplementary) exit References.
+                in_refs_section = False
+            continue
+
+        if passed_refs_section and not in_refs_section:
+            # Restore any post-References appendix blocks mislabeled as bibliography entries by layout detection.
+            if blk["type"] == "reference":
+                blk["type"] = "paragraph"
+                blk["section"] = "body"
             continue
 
         if blk["type"] == "reference" or (in_refs_section and blk["type"] == "paragraph"):
@@ -498,16 +554,50 @@ def build_page_blocks(
         if has_inner:
             outer_ref_indices.add(i)
 
-    # Nest inline_formula detections inside parent textual regions.
-    text_like_labels = {"text", "abstract", "footnote", "vision_footnote", "reference_content", "reference", "content"}
+    # Suppress child detections (e.g. table-cell inline_formula / display_formula / stray text)
+    # that are already visually captured inside a larger table, figure, chart, or algorithm crop.
+    container_asset_labels = {"table", "image", "chart", "algorithm"}
+    protected_from_absorb = {"figure_title", "doc_title", "paragraph_title"}
+    absorbed_indices: set[int] = set()
+    for i, r in enumerate(merged_regions):
+        if r.box.area <= 0 or r.label in protected_from_absorb:
+            continue
+        for j, parent in enumerate(merged_regions):
+            if j == i or parent.box.area <= 0:
+                continue
+            is_asset_parent = parent.label in container_asset_labels and parent.box.area > r.box.area * 1.15
+            is_formula_parent = (
+                parent.label == "display_formula"
+                and r.label == "inline_formula"
+                and parent.box.area > r.box.area * 1.1
+            )
+            if not (is_asset_parent or is_formula_parent):
+                continue
+            if box_intersection(r.box, parent.box) / r.box.area >= 0.50:
+                absorbed_indices.add(i)
+                break
+
+    # Nest inline_formula detections inside parent textual regions (including captions and headings).
+    text_like_labels = {
+        "text",
+        "abstract",
+        "footnote",
+        "vision_footnote",
+        "reference_content",
+        "reference",
+        "content",
+        "figure_title",
+        "paragraph_title",
+        "doc_title",
+    }
     inline_parent: dict[int, int] = {}
     for i, r in enumerate(merged_regions):
-        if r.label != "inline_formula" or r.box.area <= 0:
+        if i in absorbed_indices or r.label != "inline_formula" or r.box.area <= 0:
             continue
         best_p = -1
-        best_ratio = 0.55
+        best_ratio = 0.40
         for j, parent in enumerate(merged_regions):
-            if j == i or parent.label not in text_like_labels or j in outer_ref_indices:
+            if j == i or j in absorbed_indices or parent.label not in text_like_labels or j in outer_ref_indices:
                 continue
             ratio = box_intersection(r.box, parent.box) / r.box.area
             if ratio > best_ratio:
@@ -538,7 +628,7 @@ def build_page_blocks(
         best_score = 0.22
         for pass_outer in (False, True):
             for ri, reg in enumerate(merged_regions):
-                if ri in inline_parent or reg.label in BLOCK_ASSET_LABELS:
+                if ri in absorbed_indices or ri in inline_parent or reg.label in BLOCK_ASSET_LABELS:
                     continue
                 if (ri in outer_ref_indices) != pass_outer:
                     continue
@@ -570,7 +660,9 @@ def build_page_blocks(
             region_spans[parent_idx].extend(grp)
 
     active_indices = [
-        i for i in range(len(merged_regions)) if i not in outer_ref_indices and i not in inline_parent
+        i
+        for i in range(len(merged_regions))
+        if i not in outer_ref_indices and i not in inline_parent and i not in absorbed_indices
     ]
     ordered_indices = order_page_blocks(active_indices, lambda idx: merged_regions[idx].box)
 
@@ -748,6 +840,7 @@ def parse_pdf_document(
         doc.close()
 
     all_blocks = merge_split_paragraphs(all_blocks)
+    rejoin_known_upper_wraps(all_blocks)
     references = index_references(all_blocks)
     toc = [
         {

@@ -11,10 +11,13 @@ from lede.services.pdf_parser import (
     ScannedPdfError,
     TextSpan,
     build_page_blocks,
+    compose_region_text,
+    index_references,
     join_lines_with_dehyphenation,
     merge_split_paragraphs,
     normalize_typography_spaces,
     parse_pdf_document,
+    rejoin_known_upper_wraps,
 )
 
 
@@ -147,3 +150,86 @@ def test_scanned_pdf_without_text_raises(tmp_path: Path):
             model_path=tmp_path / "unused.onnx",
             detector=_StubDetector(),  # type: ignore[arg-type]
         )
+
+
+def test_table_contained_inline_formulas_are_absorbed_and_caption_math_nests(tmp_path: Path):
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    img = Image.new("RGB", (600, 800), (255, 255, 255))
+
+    regions = [
+        DetectedRegion("table", 0.94, 0, NormBox(0.10, 0.10, 0.90, 0.42)),
+        # Cell math detections strictly inside the table must NOT spawn standalone blocks
+        DetectedRegion("inline_formula", 0.85, 0.1, NormBox(0.45, 0.15, 0.52, 0.17)),
+        DetectedRegion("inline_formula", 0.84, 0.2, NormBox(0.55, 0.15, 0.62, 0.17)),
+        DetectedRegion("figure_title", 0.88, 1, NormBox(0.10, 0.44, 0.90, 0.49)),
+        # Inline math inside the table caption (e.g. p < 0.05) should nest cleanly inside caption text
+        DetectedRegion("inline_formula", 0.82, 1.1, NormBox(0.56, 0.46, 0.63, 0.48)),
+    ]
+    spans = [
+        TextSpan("Table 1: Main results with", NormBox(0.12, 0.46, 0.55, 0.48)),
+        TextSpan("p < 0.05.", NormBox(0.565, 0.46, 0.625, 0.48)),
+    ]
+
+    blocks = build_page_blocks(
+        paper_id="p_tbl",
+        page_idx=5,
+        regions=regions,
+        spans=spans,
+        high_img=img,
+        assets_dir=assets_dir,
+    )
+    assert len(blocks) == 1
+    assert blocks[0]["type"] == "asset"
+    assert blocks[0]["asset_label"] == "table"
+    assert blocks[0]["caption"] == "Table 1: Main results with p < 0.05."
+
+
+def test_small_caps_kerning_join_and_known_upper_wrap_rejoin():
+    # Exact geometric layout from LaTeX \textsc{Picture}: tight gap + shorter small-caps height
+    spans = [
+        TextSpan("by P", NormBox(0.1191, 0.4682, 0.1494, 0.4789)),
+        TextSpan("ICTURE", NormBox(0.1508, 0.4699, 0.2028, 0.4764)),
+        TextSpan("are significant.", NormBox(0.2082, 0.4682, 0.4000, 0.4789)),
+    ]
+    assert compose_region_text(spans) == "by PICTURE are significant."
+
+    # Line-wrapped \textsc{Picture} with standalone soft-hyphen sentinel
+    wrapped_spans = [
+        TextSpan("effectiveness of", NormBox(0.5140, 0.5227, 0.8436, 0.5318)),
+        TextSpan("P", NormBox(0.8499, 0.5230, 0.8598, 0.5316)),
+        TextSpan("IC", NormBox(0.8612, 0.5246, 0.8763, 0.5317)),
+        TextSpan("\x02", NormBox(0.8785, 0.5283, 0.8831, 0.5291)),
+        TextSpan("TURE", NormBox(0.5145, 0.5408, 0.5559, 0.5478)),
+        TextSpan("using LLMs.", NormBox(0.5686, 0.5388, 0.7200, 0.5505)),
+    ]
+    joined = compose_region_text(wrapped_spans)
+    blocks = [
+        {"type": "paragraph", "text": "PICTURE outperforms baselines. PICTURE is fast."},
+        {"type": "paragraph", "text": joined},
+        {"type": "paragraph", "text": "Evaluated on CMU-MOSI."},
+    ]
+    rejoin_known_upper_wraps(blocks)
+    assert blocks[1]["text"] == "effectiveness of PICTURE using LLMs."
+    assert blocks[2]["text"] == "Evaluated on CMU-MOSI."
+
+
+def test_index_references_exits_cleanly_at_appendix_headings():
+    blocks = [
+        {"id": "p9-b1", "type": "heading", "section": "body", "text": "7 Conclusion"},
+        {"id": "p10-b1", "type": "heading", "section": "body", "text": "References"},
+        {"id": "p10-b2", "type": "paragraph", "section": "body", "text": "[1] Alex Wilf et al. 2024. Think twice."},
+        {"id": "p13-b1", "type": "heading", "section": "body", "text": "A Distinction between Event Hiding and Inhibitory Control"},
+        {"id": "p13-b2", "type": "paragraph", "section": "body", "text": "In psychology, inhibitory control refers to..."},
+        {"id": "p24-b1", "type": "reference", "section": "references", "text": "Story: {story}"},
+    ]
+    refs = index_references(blocks)
+    assert len(refs) == 1
+    assert refs[0]["key"] == "1"
+    assert blocks[2]["type"] == "reference"
+    assert blocks[2]["section"] == "references"
+    assert blocks[4]["type"] == "paragraph"
+    assert blocks[4]["section"] == "body"
+    assert blocks[5]["type"] == "paragraph"
+    assert blocks[5]["section"] == "body"
+

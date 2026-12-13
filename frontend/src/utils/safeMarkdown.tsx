@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-const INLINE_MD_RE = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
+const INLINE_MD_RE = /(\*\*[^*]+\*\*|==[^=]+==|`[^`]+`|\*[^*]+\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
 
 function renderInline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -13,6 +13,8 @@ function renderInline(text: string): ReactNode[] {
     const full = m[0];
     if (full.startsWith('**')) {
       out.push(<strong key={key++} className="font-semibold text-[var(--ink)]">{full.slice(2, -2)}</strong>);
+    } else if (full.startsWith('==')) {
+      out.push(<mark key={key++} className="rounded bg-[var(--hl-amber)] px-0.5 text-[var(--ink)]">{full.slice(2, -2)}</mark>);
     } else if (full.startsWith('`')) {
       out.push(
         <code
@@ -112,6 +114,28 @@ export function SafeMarkdown({ source }: { source: string }) {
         >
           <code>{codeLines.join('\n')}</code>
         </pre>,
+      );
+      continue;
+    }
+
+    if (/^[-*+]\s+\[([ xX])\]\s*/.test(trimmed)) {
+      const items: Array<{ checked: boolean; text: string }> = [];
+      while (i < lines.length && /^[-*+]\s+\[([ xX])\]\s*/.test(lines[i].trim())) {
+        const m = lines[i].trim().match(/^[-*+]\s+\[([ xX])\]\s*(.*)$/);
+        items.push({ checked: Boolean(m && m[1].toLowerCase() === 'x'), text: m ? m[2] : '' });
+        i++;
+      }
+      blocks.push(
+        <ul key={key++} className="my-1.5 list-none space-y-1 pl-0 text-[var(--ink-secondary)]">
+          {items.map((it, idx) => (
+            <li key={idx} className="flex items-start gap-2">
+              <span className="mt-0.5 text-[var(--accent)]">{it.checked ? '☑' : '☐'}</span>
+              <span className={it.checked ? 'text-[var(--ink-muted)] line-through' : ''}>
+                {renderInline(it.text)}
+              </span>
+            </li>
+          ))}
+        </ul>,
       );
       continue;
     }

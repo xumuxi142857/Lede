@@ -117,22 +117,37 @@ jobs:
           $ver = "${{ steps.meta.outputs.version }}"
           $tag = "${{ steps.meta.outputs.tag }}"
           $notesFile = "build/release-notes.md"
+
+          # Extract version-specific release notes from CHANGELOG.md (section "## [x.y.z] ...")
+          $changelogSection = ""
+          if (Test-Path "CHANGELOG.md") {
+            $rawLog = Get-Content "CHANGELOG.md" -Raw -Encoding UTF8
+            $escapedVer = [regex]::Escape($ver)
+            $pattern = "(?ms)^##\s+\[$escapedVer\][^\r\n]*\r?\n(.*?)(?=^##\s+\[|\z)"
+            $m = [regex]::Match($rawLog, $pattern)
+            if ($m.Success) {
+              $changelogSection = $m.Groups[1].Value.Trim()
+            }
+          }
+          if (-not $changelogSection) {
+            $changelogSection = "- 常规体验优化与问题修复。"
+          }
+
           $template = @'
           ## Lede __TAG__ (Windows x64)
 
-          纯本地运行的英文科研论文仿生阅读器，已内置 `PP-DocLayoutV3-FP16`（约 67 MB，SHA-256 已校验）版面解析模型，安装后无需配 Python / Node.js，也无需再次下载模型。
+          __CHANGELOG__
 
-          ### 下载选择
-          - **安装版**：`Lede-Setup-__VER__-win64.exe` — 安装向导中可自选数据保存目录（默认 `%LOCALAPPDATA%\Lede\data`），支持创建桌面快捷方式，覆盖升级与卸载均**不会**删除已有论文与笔记。
+          ---
+
+          ### 安装包与使用说明
+          - **安装版（推荐）**：`Lede-Setup-__VER__-win64.exe` — 安装向导支持自选数据目录（默认 `%LOCALAPPDATA%\Lede\data`），免管理员权限，覆盖升级与卸载均**不会**删除已有论文、笔记、高亮与生词本。
           - **绿色便携版**：`Lede-Portable-__VER__-win64.zip` — 解压后双击 `Lede.exe` 即可运行，数据默认保存在同级 `data\` 目录。
-
-          ### 使用说明
-          - 双击 `Lede.exe` 会以独立桌面窗口启动（基于 Windows 自带 Edge WebView2）。点窗口右上角 `×` 会最小化到右下角系统托盘，右键托盘可 **显示 Lede / 在浏览器中打开 / 打开数据目录 / 重启 / 退出**。
-          - 有新版本时会在主页左下角提示，也可在 **设置 → 版本与更新** 里手动检查更新并下载新版覆盖安装。
-          - 每个用户独立管理本地目录与模型 API Key；可在 **设置 → 备份与恢复** 中随时打开或更换数据目录。
-          - 安装包未做商业代码签名，Windows Defender SmartScreen 首次打开时可能提示“未知发布者”，点击 **更多信息 → 仍要运行** 即可（也可对照 `SHA256SUMS.txt` 或查看本仓库 Actions 构建日志）。
+          - **离线解析**：已内置 `PP-DocLayoutV3-FP16`（约 67 MB，SHA-256 已校验）版面模型，装完无需配置 Python / Node.js，也无需再次下载模型。
+          - **安全提示**：安装包未购买商业代码签名，Windows Defender SmartScreen 首次打开时可能提示“未知发布者”，点击 **更多信息 → 仍要运行** 即可（也可核对 `SHA256SUMS.txt` 与本仓库 Actions 构建日志）。
           '@
-          $template.Replace('__TAG__', $tag).Replace('__VER__', $ver) | Set-Content -Path $notesFile -Encoding UTF8
+          $body = $template.Replace('__TAG__', $tag).Replace('__VER__', $ver).Replace('__CHANGELOG__', $changelogSection)
+          $body | Set-Content -Path $notesFile -Encoding UTF8
 
           $files = @(
             "release/Lede-Setup-$ver-win64.exe",

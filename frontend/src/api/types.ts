@@ -4,9 +4,21 @@ export type ReadingStatus = 'unread' | 'reading' | 'done';
 export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
 export type CollectionColor = '' | 'sage' | 'amber' | 'slate' | 'rose' | 'violet' | 'teal';
 export type BionicPreset = 'off' | 'light' | 'medium' | 'heavy';
-export type ReadingFontId = 'paper' | 'latex' | 'palatino' | 'cambria' | 'sans' | 'humanist';
+export type ReadingFontId =
+  | 'stix'
+  | 'literata'
+  | 'newsreader'
+  | 'source'
+  | 'palatino'
+  | 'inter'
+  | 'paper'
+  | 'latex'
+  | 'cambria'
+  | 'sans'
+  | 'humanist';
 
 export type ReadingLayout = 'single' | 'two';
+export type ReadingAlign = 'auto' | 'justify' | 'left';
 
 export interface BionicPrefs {
   version?: number;
@@ -18,6 +30,7 @@ export interface BionicPrefs {
   skipAcronyms: boolean;
   fontFamily: ReadingFontId;
   columns: ReadingLayout;
+  textAlign?: ReadingAlign;
   fontSize: number;
   lineHeight: number;
   measure: number;

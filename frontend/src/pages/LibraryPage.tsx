@@ -8,6 +8,7 @@ import {
   Columns2,
   FileText,
   FolderMinus,
+  HelpCircle,
   Highlighter,
   Loader2,
   Plus,
@@ -40,6 +41,7 @@ import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
 import { ImportModal } from '../components/modals/ImportModal';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { ResizableHandle } from '../components/ui/ResizableHandle';
+import { ShortcutsModal } from '../components/ui/ShortcutsModal';
 import { useI18n } from '../i18n';
 
 export interface OpenPaperOptions {
@@ -138,6 +140,75 @@ export function LibraryPage({
     collectionId: string | null;
     items: Array<DuplicateUpload & { file?: File }>;
   } | null>(null);
+  const [uiZoom, setUiZoom] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('lede.uiZoom'));
+    return Number.isFinite(raw) && raw >= 0.85 && raw <= 1.3 ? raw : 1;
+  });
+  const [zoomOsd, setZoomOsd] = useState('');
+  const zoomOsdTimerRef = useRef<number | null>(null);
+  const libRootRef = useRef<HTMLDivElement | null>(null);
+  const [libGuideOpen, setLibGuideOpen] = useState(
+    () => localStorage.getItem('lede.libGuideDismissed') !== 'true',
+  );
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  const applyUiZoom = useCallback(
+    (next: number) => {
+      const clamped = Math.max(0.85, Math.min(1.3, Number(next.toFixed(2))));
+      setUiZoom(clamped);
+      localStorage.setItem('lede.uiZoom', String(clamped));
+      setZoomOsd(`${t.library.uiZoomLabel} ${Math.round(clamped * 100)}%`);
+      if (zoomOsdTimerRef.current) window.clearTimeout(zoomOsdTimerRef.current);
+      zoomOsdTimerRef.current = window.setTimeout(() => setZoomOsd(''), 1200);
+    },
+    [t.library.uiZoomLabel],
+  );
+
+  // Smooth Ctrl + mouse-wheel & Ctrl + +/-/0 zoom for the Library homepage
+  useEffect(() => {
+    if (!isActive) return;
+    const el = libRootRef.current;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.05 : -0.05;
+      setUiZoom((cur) => {
+        const clamped = Math.max(0.85, Math.min(1.3, Number((cur + delta).toFixed(2))));
+        if (clamped === cur) return cur;
+        localStorage.setItem('lede.uiZoom', String(clamped));
+        setZoomOsd(`${t.library.uiZoomLabel} ${Math.round(clamped * 100)}%`);
+        if (zoomOsdTimerRef.current) window.clearTimeout(zoomOsdTimerRef.current);
+        zoomOsdTimerRef.current = window.setTimeout(() => setZoomOsd(''), 1200);
+        return clamped;
+      });
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) {
+        if (typing) return;
+        e.preventDefault();
+        if (e.key === '0') applyUiZoom(1);
+        else applyUiZoom(uiZoom + (e.key === '-' ? -0.05 : 0.05));
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '?' || e.key === '？')) {
+        e.preventDefault();
+        setHelpOpen((v) => !v);
+      }
+    };
+    el?.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      el?.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [applyUiZoom, isActive, t.library.uiZoomLabel, uiZoom]);
+
+  useEffect(() => {
+    return () => {
+      if (zoomOsdTimerRef.current) window.clearTimeout(zoomOsdTimerRef.current);
+    };
+  }, []);
 
   const prevParsingRef = useRef<Map<string, string>>(new Map());
   const isActiveRef = useRef(isActive);
@@ -452,23 +523,25 @@ export function LibraryPage({
   const activeColorHex = collectionColorHex(activeCollection?.color);
 
   return (
-    <div
-      className="lede-shell flex h-full overflow-hidden"
-      onDragOver={(e) => {
-        if (
-          e.dataTransfer.types.includes('Files') &&
-          !e.dataTransfer.types.includes('application/x-lede-paper') &&
-          !e.dataTransfer.types.includes('application/x-lede-collection')
-        ) {
-          e.preventDefault();
-          setWindowDrag(true);
-        }
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setWindowDrag(false);
-      }}
-      onDrop={handleDropOnMain}
-    >
+    <div ref={libRootRef} className="lede-shell relative flex h-full overflow-hidden">
+      <div
+        style={{ zoom: uiZoom }}
+        className="flex h-full min-h-0 w-full flex-1 overflow-hidden"
+        onDragOver={(e) => {
+          if (
+            e.dataTransfer.types.includes('Files') &&
+            !e.dataTransfer.types.includes('application/x-lede-paper') &&
+            !e.dataTransfer.types.includes('application/x-lede-collection')
+          ) {
+            e.preventDefault();
+            setWindowDrag(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setWindowDrag(false);
+        }}
+        onDrop={handleDropOnMain}
+      >
       <LibrarySidebar
         width={sidebarWidth}
         filter={filter}
@@ -493,19 +566,23 @@ export function LibraryPage({
         onDismissUpdate={onDismissUpdate}
         theme={theme}
         onThemeChange={onThemeChange}
+        uiZoom={uiZoom}
+        onUiZoomChange={applyUiZoom}
       />
       <ResizableHandle
         side="left"
         width={sidebarWidth}
         min={196}
         max={340}
+        defaultWidth={246}
+        scale={uiZoom}
         onChange={setSidebarWidth}
         onCommit={(w) => localStorage.setItem('lede.libSidebarW', String(w))}
       />
 
-      {/* Primary paper surface */}
+      {/* Primary gallery surface */}
       <main className="relative flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
-        <header className="border-b border-[var(--border)] px-7 py-3.5">
+        <header className="border-b border-[var(--border)] bg-[var(--surface)]/95 px-7 py-3.5 backdrop-blur-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               {collectionBreadcrumbs.length > 1 && !query.trim() && (
@@ -596,11 +673,21 @@ export function LibraryPage({
 
               <button
                 type="button"
+                onClick={() => setHelpOpen(true)}
+                title={t.library.helpBtn}
+                aria-label={t.library.helpBtn}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--elevated)] text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+              >
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   setDroppedFiles(undefined);
                   setImportOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-sm)] transition-colors hover:bg-[var(--accent-hover)]"
               >
                 <Plus className="h-4 w-4" />
                 {t.library.importPdf}
@@ -641,6 +728,43 @@ export function LibraryPage({
         </header>
 
         <div className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
+          {libGuideOpen && !query.trim() && counts.total > 0 && (
+            <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3.5 shadow-[var(--shadow-sm)]">
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                {[
+                  ['1', t.library.guideStep1Title, t.library.guideStep1Desc],
+                  ['2', t.library.guideStep2Title, t.library.guideStep2Desc],
+                  ['3', t.library.guideStep3Title, t.library.guideStep3Desc],
+                ].map(([num, title, desc]) => (
+                  <div
+                    key={num}
+                    className="flex items-start gap-2.5 rounded-lg bg-[var(--surface)] px-3 py-2.5"
+                  >
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[11px] font-semibold tabular-nums text-[var(--accent)]">
+                      {num}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-[var(--ink)]">{title}</div>
+                      <div className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">{desc}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLibGuideOpen(false);
+                    localStorage.setItem('lede.libGuideDismissed', 'true');
+                  }}
+                  className="rounded-md px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                >
+                  {t.library.guideDismiss}
+                </button>
+              </div>
+            </div>
+          )}
+
           {showLlmGuide && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-[12.5px] text-[var(--ink-secondary)]">
               <span>{t.library.llmGuideText}</span>
@@ -1162,6 +1286,25 @@ export function LibraryPage({
           </div>
         )}
       </ModalDialog>
+      </div>
+
+      {zoomOsd && (
+        <div className="pointer-events-none fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)]/95 px-3.5 py-1.5 text-[12px] font-medium tabular-nums text-[var(--ink)] shadow-[var(--shadow-popover)] backdrop-blur-sm">
+          <span>{zoomOsd}</span>
+          <span className="text-[11px] font-normal text-[var(--ink-faint)]">· {t.reader.zoomOsdReset}</span>
+        </div>
+      )}
+
+      <ShortcutsModal
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        defaultTab="guide"
+        onRestoreGuide={() => {
+          localStorage.removeItem('lede.libGuideDismissed');
+          localStorage.removeItem('lede.readerGuideDismissed');
+          setLibGuideOpen(true);
+        }}
+      />
     </div>
   );
 }

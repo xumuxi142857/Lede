@@ -10,6 +10,7 @@ import {
   Hash,
   Inbox,
   Library,
+  Minus,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -55,6 +56,8 @@ interface LibrarySidebarProps {
   onDismissUpdate?: (version: string) => void;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
+  uiZoom?: number;
+  onUiZoomChange?: (next: number) => void;
 }
 
 interface MenuState {
@@ -81,6 +84,8 @@ export function LibrarySidebar({
   onDismissUpdate,
   theme,
   onThemeChange,
+  uiZoom = 1,
+  onUiZoomChange,
 }: LibrarySidebarProps) {
   const { t, lang, setLang } = useI18n();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -180,10 +185,13 @@ export function LibrarySidebar({
   const openMenuAt = (e: MouseEvent, c: Collection) => {
     e.preventDefault();
     e.stopPropagation();
+    const z = uiZoom || 1;
     const menuW = 204;
     const menuH = 236;
-    const x = Math.min(Math.max(8, e.clientX), Math.max(8, window.innerWidth - menuW - 8));
-    const y = Math.min(Math.max(8, e.clientY), Math.max(8, window.innerHeight - menuH - 8));
+    const vw = window.innerWidth / z;
+    const vh = window.innerHeight / z;
+    const x = Math.min(Math.max(8, e.clientX / z), Math.max(8, vw - menuW - 8));
+    const y = Math.min(Math.max(8, e.clientY / z), Math.max(8, vh - menuH - 8));
     setMenu({ collection: c, x, y });
   };
 
@@ -551,6 +559,42 @@ export function LibrarySidebar({
           </div>
         )}
         {navItem(false, <BookMarked className="h-4 w-4" />, t.nav.vocabulary, vocabCount, onOpenVocab)}
+        {onUiZoomChange && (
+          <div
+            title={t.library.uiZoomHint}
+            className="flex items-center justify-between rounded-lg px-2.5 py-1 text-[12px] text-[var(--ink-muted)]"
+          >
+            <span>{t.library.uiZoomLabel}</span>
+            <div className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border)] bg-[var(--surface)] p-0.5">
+              <button
+                type="button"
+                aria-label="Zoom out UI"
+                disabled={uiZoom <= 0.85}
+                onClick={() => onUiZoomChange(Math.max(0.85, Number((uiZoom - 0.05).toFixed(2))))}
+                className="flex h-5 w-5 items-center justify-center rounded text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                title={t.library.uiZoomReset}
+                onClick={() => onUiZoomChange(1)}
+                className="min-w-[38px] rounded px-1 text-center text-[11px] font-medium tabular-nums text-[var(--ink)] hover:bg-[var(--shell-hover)]"
+              >
+                {Math.round(uiZoom * 100)}%
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in UI"
+                disabled={uiZoom >= 1.3}
+                onClick={() => onUiZoomChange(Math.min(1.3, Number((uiZoom + 0.05).toFixed(2))))}
+                className="flex h-5 w-5 items-center justify-center rounded text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-1">
           <button
             type="button"
@@ -563,10 +607,10 @@ export function LibrarySidebar({
           <div className="flex items-center gap-1 pr-1.5" aria-label={t.reader.theme}>
             {(
               [
-                ['editorial', t.reader.themeEditorial, '#F8F7F2'],
-                ['sepia', t.reader.themeSepia, '#F0E8D7'],
-                ['mist', t.reader.themeMist, '#E5ECE2'],
-                ['graphite', t.reader.themeGraphite, '#272925'],
+                ['editorial', t.reader.themeEditorial, '#FDFCFA'],
+                ['sepia', t.reader.themeSepia, '#FAF6EC'],
+                ['mist', t.reader.themeMist, '#F7FAF6'],
+                ['graphite', t.reader.themeGraphite, '#242522'],
               ] as const
             ).map(([id, label, swatch]) => (
               <button

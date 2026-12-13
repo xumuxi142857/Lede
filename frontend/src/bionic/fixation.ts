@@ -9,39 +9,53 @@ export interface ReadingFontPreset {
 }
 
 export const READING_FONT_PRESETS: readonly ReadingFontPreset[] = [
-  { id: 'paper', name: 'Georgia', subZh: '常见衬线', subEn: 'Editorial serif', cssVar: 'var(--font-reading-serif)' },
-  { id: 'latex', name: 'Times / STIX', subZh: '传统论文', subEn: 'Classic journal', cssVar: 'var(--font-reading-latex)' },
-  { id: 'palatino', name: 'Palatino', subZh: '书籍衬线', subEn: 'Book / thesis', cssVar: 'var(--font-reading-palatino)' },
-  { id: 'cambria', name: 'Cambria', subZh: '屏幕衬线', subEn: 'Screen serif', cssVar: 'var(--font-reading-cambria)' },
-  { id: 'sans', name: 'Inter / UI', subZh: '无衬线', subEn: 'Clean sans', cssVar: 'var(--font-reading-sans)' },
-  { id: 'humanist', name: 'Calibri', subZh: '轻盈无衬线', subEn: 'Humanist sans', cssVar: 'var(--font-reading-humanist)' },
+  { id: 'stix', name: 'STIX Two', subZh: 'ACL 论文原版', subEn: 'ACL / LaTeX paper', cssVar: 'var(--font-reading-stix)' },
+  { id: 'literata', name: 'Literata', subZh: '温润护眼书刊', subEn: 'Soft book serif', cssVar: 'var(--font-reading-literata)' },
+  { id: 'newsreader', name: 'Newsreader', subZh: '优雅报刊衬线', subEn: 'Editorial serif', cssVar: 'var(--font-reading-newsreader)' },
+  { id: 'source', name: 'Source Serif', subZh: '现代学术衬线', subEn: 'Academic serif', cssVar: 'var(--font-reading-source)' },
+  { id: 'palatino', name: 'Palatino', subZh: '古典学位论文', subEn: 'Classic thesis', cssVar: 'var(--font-reading-palatino)' },
+  { id: 'inter', name: 'Inter', subZh: '利落无衬线', subEn: 'Crisp UI sans', cssVar: 'var(--font-reading-sans)' },
 ];
 
+const LEGACY_FONT_MAP: Record<string, ReadingFontId> = {
+  serif: 'newsreader',
+  paper: 'stix',
+  latex: 'stix',
+  cambria: 'source',
+  sans: 'inter',
+  humanist: 'inter',
+};
+
 export function resolveReadingFont(id: string | undefined): ReadingFontPreset {
-  if (id === 'serif') return READING_FONT_PRESETS[0];
-  return READING_FONT_PRESETS.find((f) => f.id === id) ?? READING_FONT_PRESETS[0];
+  if (!id) return READING_FONT_PRESETS[0];
+  const mapped = LEGACY_FONT_MAP[id] ?? id;
+  return READING_FONT_PRESETS.find((f) => f.id === mapped) ?? READING_FONT_PRESETS[0];
 }
 
-export const BIONIC_PREFS_VERSION = 2;
+export const BIONIC_PREFS_VERSION = 3;
 
-export const PRESET_RATIOS: Record<Exclude<BionicPreset, 'off'>, { ratio: number; tailOpacity: number }> = {
-  light: { ratio: 0.30, tailOpacity: 0.96 },
-  medium: { ratio: 0.38, tailOpacity: 0.92 },
-  heavy: { ratio: 0.48, tailOpacity: 0.84 },
+export const PRESET_RATIOS: Record<
+  Exclude<BionicPreset, 'off'>,
+  { ratio: number; tailOpacity: number; weight: number }
+> = {
+  light: { ratio: 0.28, tailOpacity: 0.96, weight: 550 },
+  medium: { ratio: 0.36, tailOpacity: 0.93, weight: 585 },
+  heavy: { ratio: 0.46, tailOpacity: 0.87, weight: 645 },
 };
 
 export const DEFAULT_BIONIC_PREFS: BionicPrefs = {
   version: BIONIC_PREFS_VERSION,
   preset: 'medium',
   lastActivePreset: 'medium',
-  ratio: 0.38,
-  tailOpacity: 0.92,
+  ratio: 0.36,
+  tailOpacity: 0.93,
   skipStopwords: true,
   skipAcronyms: true,
-  fontFamily: 'paper',
+  fontFamily: 'stix',
   columns: 'single',
+  textAlign: 'auto',
   fontSize: 17,
-  lineHeight: 1.76,
+  lineHeight: 1.72,
   measure: 66,
 };
 
