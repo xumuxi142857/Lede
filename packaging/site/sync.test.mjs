@@ -25,7 +25,7 @@ test('Pages entry point completes without network or credentials and embeds GitH
     const { release } = fixture();
     mkdirSync(join(root, 'docs'));
     const html = join(root, 'docs/index.html');
-    writeFileSync(html, '<script type="application/json" id="site-release">null</script>');
+    writeFileSync(html, readFileSync(new URL('../../docs/index.html', import.meta.url)));
     writeFileSync(join(root, 'stub.mjs'), `
       globalThis.fetch = async url => url.startsWith('https://api.github.com/')
         ? Response.json(${JSON.stringify(release)}) : new Response(null, {status: 403});
@@ -36,7 +36,13 @@ test('Pages entry point completes without network or credentials and embeds GitH
         TENCENT_SECRET_KEY: '', GITHUB_OUTPUT: join(root, 'output') },
     });
     assert.equal(readFileSync(join(root, 'output'), 'utf8').trim(), 'mirror=failed');
-    assert.ok(readFileSync(html, 'utf8').includes(github + setup));
+    const result = readFileSync(html, 'utf8');
+    assert.ok(result.includes('id="release-version">' + tag + '</span>'));
+    for (const [kind, name] of [['setup', setup], ['portable', portable]]) {
+      assert.ok(result.includes('id="card-' + kind + '-name">' + name + '</span>'));
+      assert.equal(result.split('href="' + github + name + '"').length - 1, 2);
+    }
+    assert.ok(result.includes('href="' + github + checksum + '"'));
   } finally {
     if (dirname(root) === tmpdir()) rmSync(root, { recursive: true, force: true });
   }

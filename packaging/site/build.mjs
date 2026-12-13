@@ -4,6 +4,29 @@ import { createUploader, syncRelease } from './sync.mjs';
 
 const cachePath = '.cache/lede-mirror.json';
 
+// Render the default Chinese downloads before app.js loads. Use only the
+// versioned names and URLs constructed by selectDownloads, never release notes.
+function renderDownloads(html, downloads) {
+  function setLink(id, asset) {
+    if (!asset) return;
+    const href = new RegExp('(id="' + id + '"[^>]*?href=")[^"]*"');
+    html = html.replace(href, (_, prefix) => prefix + (asset.china || asset.github) + '"');
+  }
+  function setText(id, value) {
+    html = html.replace(new RegExp('(id="' + id + '">)[^<]*'), (_, prefix) => prefix + value);
+  }
+  setText('release-version', downloads.tag);
+  for (const kind of ['setup', 'portable']) {
+    const asset = downloads[kind];
+    setLink('hero-' + kind + '-link', asset);
+    setLink('card-' + kind + '-link', asset);
+    setText('card-' + kind + '-name', asset?.name ?? '查看最新发布页');
+    if (asset) setText('hero-' + kind + '-size', (asset.size / 1048576).toFixed(1) + ' MiB');
+  }
+  setLink('checksum-link', downloads.checksum);
+  return html;
+}
+
 async function build() {
   const cache = JSON.parse(await readFile(cachePath, 'utf8').catch(() => '{}'));
   const release = await latestRelease();
@@ -24,7 +47,8 @@ async function build() {
   const html = await readFile(page, 'utf8');
   const marker = '<script type="application/json" id="site-release">null</script>';
   if (!html.includes(marker)) throw Error('Missing release placeholder in ' + page);
-  await writeFile(page, html.replace(marker, marker.replace('null', JSON.stringify(downloads))));
+  const rendered = renderDownloads(html, downloads);
+  await writeFile(page, rendered.replace(marker, marker.replace('null', JSON.stringify(downloads))));
   await mkdir('.cache', { recursive: true });
   await writeFile(cachePath, JSON.stringify(cache));
 }
