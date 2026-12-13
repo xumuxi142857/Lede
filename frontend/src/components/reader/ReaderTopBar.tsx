@@ -38,6 +38,7 @@ interface ReaderTopBarProps {
   pdfOpen: boolean;
   onTogglePdf: () => void;
   notesOpen: boolean;
+  unsavedNote?: boolean;
   onToggleNotes: () => void;
   focusMode: boolean;
   onToggleFocus: () => void;
@@ -52,6 +53,7 @@ interface ReaderTopBarProps {
   onOpenSettings: () => void;
   onEditMeta: () => void;
   onReparse: () => void;
+  onExportMd: () => void;
   onViewExtractedText: () => void;
   onOpenShortcuts: () => void;
 }
@@ -90,6 +92,7 @@ export function ReaderTopBar({
   pdfOpen,
   onTogglePdf,
   notesOpen,
+  unsavedNote,
   onToggleNotes,
   focusMode,
   onToggleFocus,
@@ -104,6 +107,7 @@ export function ReaderTopBar({
   onOpenSettings,
   onEditMeta,
   onReparse,
+  onExportMd,
   onViewExtractedText,
   onOpenShortcuts,
 }: ReaderTopBarProps) {
@@ -626,7 +630,11 @@ export function ReaderTopBar({
           >
             <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden md:inline">{t.reader.notes}</span>
-            {highlightCount > 0 && (
+            {unsavedNote ? (
+              <span role="status" className="text-[11px] font-semibold text-[var(--danger)]">
+                {lang === 'zh' ? '未保存' : 'Unsaved'}
+              </span>
+            ) : highlightCount > 0 && (
               <span className="rounded-full bg-[var(--shell-active)] px-1.5 text-[10.5px] tabular-nums text-[var(--ink-secondary)]">
                 {highlightCount}
               </span>
@@ -734,15 +742,17 @@ export function ReaderTopBar({
               </button>
             )}
             <hr className="my-1 border-[var(--border)]" />
-            <a
-              href={`/api/papers/${encodeURIComponent(paperId)}/export`}
-              download
-              onClick={closeMore}
+            <button
+              type="button"
+              onClick={() => {
+                closeMore();
+                onExportMd();
+              }}
               className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[var(--ink-secondary)] no-underline hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {t.reader.exportMd}
-            </a>
+            </button>
             <button
               type="button"
               onClick={() => {

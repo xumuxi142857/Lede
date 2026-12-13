@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import os
 import shutil
@@ -36,15 +37,23 @@ def create_backup_zip(config: AppConfig, db: Database, dest_zip: Path) -> Path:
             "created_at": utc_now(),
             "excludes": ["settings.json", "models/"],
         }
+        manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
+        assets = [p for p in sorted(config.papers_dir.rglob("*")) if p.is_file()]
+        total = len(manifest_bytes) + snapshot_db.stat().st_size + sum(p.stat().st_size for p in assets)
+        if total > MAX_RESTORE_UNCOMPRESSED_BYTES:
+            raise ValueError("Library exceeds the 2 GiB restore limit. Use the data folder copy option.")
         with zipfile.ZipFile(dest_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-            zf.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
+            zf.writestr(MANIFEST_NAME, manifest_bytes)
             zf.write(snapshot_db, "lede.db")
-            if config.papers_dir.is_dir():
-                for file_path in sorted(config.papers_dir.rglob("*")):
-                    if file_path.is_file():
-                        rel = file_path.relative_to(config.data_dir).as_posix()
-                        zf.write(file_path, rel)
+            for file_path in assets:
+                rel = file_path.relative_to(config.data_dir).as_posix()
+                zf.write(file_path, rel)
+            if sum(info.file_size for info in zf.infolist()) > MAX_RESTORE_UNCOMPRESSED_BYTES:
+                raise ValueError("Library exceeds the 2 GiB restore limit. Use the data folder copy option.")
         return dest_zip
+    except Exception:
+        dest_zip.unlink(missing_ok=True)
+        raise
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -101,28 +110,51 @@ def restore_backup_zip(config: AppConfig, db: Database, archive_path: Path) -> d
         finally:
             check.close()
 
-        # Remove stale WAL/SHM sidecars so restored snapshot opens cleanly.
-        for suffix in ("-wal", "-shm"):
-            sidecar = Path(str(config.db_path) + suffix)
-            if sidecar.exists():
-                sidecar.unlink()
-        os.replace(staged_db, config.db_path)
-
-        staged_papers = staging / "papers"
-        staged_papers.mkdir(parents=True, exist_ok=True)
-        old_papers = config.backups_tmp_dir / f"old-papers-{uuid.uuid4().hex}"
-        if config.papers_dir.exists():
-            os.replace(config.papers_dir, old_papers)
+        # Migrate and validate the new database before touching the running library.
+        candidate = Database(staged_db)
         try:
-            os.replace(staged_papers, config.papers_dir)
-        except Exception:
-            if old_papers.exists() and not config.papers_dir.exists():
-                os.replace(old_papers, config.papers_dir)
+            candidate.init_schema()
+        except sqlite3.DatabaseError as exc:
+            raise ValueError("Backup has an incompatible database schema.") from exc
+        with candidate.connect() as conn:
+            # A backup is not permission to send the restored library to remote services.
+            conn.execute("UPDATE papers SET online_metadata=0, llm_metadata=0")
+        (staging / "papers").mkdir(exist_ok=True)
+        recover_interrupted_restore(config)
+        rollback = config.backups_tmp_dir / "rollback"
+        rollback.mkdir()
+        try:
+            if config.db_path.exists():
+                with closing(sqlite3.connect(str(config.db_path))) as active:
+                    if active.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                        raise OSError("Database is busy. Please retry the restore.")
+                os.replace(config.db_path, rollback / "lede.db")
+            for suffix in ("-wal", "-shm"):
+                Path(str(config.db_path) + suffix).unlink(missing_ok=True)
+            os.replace(config.papers_dir, rollback / "papers")
+            os.replace(staging / "papers", config.papers_dir)
+            os.replace(staged_db, config.db_path)
+            # Only now can we retire the old pair. Until this rename a crash rolls both back.
+            os.replace(rollback, staging / "previous")
+        except BaseException:
+            recover_interrupted_restore(config)
             raise
-        finally:
-            shutil.rmtree(old_papers, ignore_errors=True)
-
-        db.init_schema()
         return {"ok": True, "papers": paper_count, "vocab_entries": vocab_count}
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def recover_interrupted_restore(config: AppConfig) -> None:
+    """Roll back an incomplete swap. Keep recovery files intact if any move fails."""
+    rollback = config.backups_tmp_dir / "rollback"
+    if not rollback.is_dir():
+        return
+    if (rollback / "papers").exists():
+        if config.papers_dir.exists():
+            os.replace(config.papers_dir, rollback / f"incomplete-{uuid.uuid4().hex}")
+        os.replace(rollback / "papers", config.papers_dir)
+    if (rollback / "lede.db").exists():
+        for suffix in ("-wal", "-shm"):
+            Path(str(config.db_path) + suffix).unlink(missing_ok=True)
+        os.replace(rollback / "lede.db", config.db_path)
+    shutil.rmtree(rollback)

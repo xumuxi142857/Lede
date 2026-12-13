@@ -56,6 +56,7 @@ export interface Paper {
   parse_progress: number;
   parse_error_code: string;
   parse_error: string;
+  metadata_pending?: boolean;
   page_count: number;
   pdf_filename: string;
   last_block_id: string;
@@ -80,17 +81,28 @@ export interface LibraryCounts {
   reading: number;
   done: number;
   active_jobs: number;
+  vocab: number;
+}
+
+export type ParseJob = Pick<Paper, 'id' | 'title' | 'parse_status' | 'parse_progress' | 'parse_error_code' | 'parse_error' | 'metadata_pending'>;
+
+export interface MetadataOptions {
+  online_metadata: boolean;
+  llm_metadata: boolean;
 }
 
 export interface DuplicateUpload {
   filename: string;
   arxiv_id?: string;
+  index?: number;
+  reason: 'sha256' | 'arxiv';
   existing_paper: Paper;
 }
 
 export interface UploadPdfResponse {
   items: Paper[];
-  duplicates?: DuplicateUpload[];
+  duplicates: DuplicateUpload[];
+  errors: Array<{ filename: string; message: string; code: string; index: number }>;
 }
 
 export interface ArxivImportResponse {
@@ -225,6 +237,7 @@ export interface SearchHit {
   paper: Paper;
   snippet: string;
   match_field: string;
+  block_id?: string | null;
 }
 
 export interface ModelStatus {

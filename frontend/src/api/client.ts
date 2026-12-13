@@ -5,9 +5,11 @@ import type {
   Highlight,
   HighlightColor,
   LibraryCounts,
+  MetadataOptions,
   ModelStatus,
   Paper,
   PaperContent,
+  ParseJob,
   PinnedTranslation,
   PublicSettings,
   ReadingStatus,
@@ -69,6 +71,8 @@ export const api = {
     status?: ReadingStatus | null;
     starred?: boolean;
     sort?: string;
+    limit: number;
+    offset: number;
   }) {
     const qs = new URLSearchParams();
     if (params.uncategorized) qs.set('uncategorized', 'true');
@@ -77,8 +81,15 @@ export const api = {
     if (params.status) qs.set('status', params.status);
     if (params.starred) qs.set('starred', 'true');
     if (params.sort) qs.set('sort', params.sort);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<{ items: Paper[]; counts: LibraryCounts }>(`/api/papers${suffix}`);
+    qs.set('limit', String(params.limit));
+    qs.set('offset', String(params.offset));
+    return request<{ items: Paper[]; counts: LibraryCounts; total: number; continue_reading: Paper | null }>(
+      `/api/papers?${qs}`,
+    );
+  },
+
+  listJobs() {
+    return request<{ items: ParseJob[]; active_jobs: number }>('/api/papers/jobs');
   },
 
   getPaper(id: string) {
@@ -95,15 +106,17 @@ export const api = {
     );
   },
 
-  uploadPdfs(files: File[], collectionId?: string | null, force = false) {
+  uploadPdfs(files: File[], collectionId?: string | null, force = false, options?: MetadataOptions) {
     const form = new FormData();
     for (const f of files) form.append('files', f);
     if (collectionId) form.append('collection_id', collectionId);
     if (force) form.append('force', 'true');
+    form.append('online_metadata', String(options?.online_metadata ?? false));
+    form.append('llm_metadata', String(options?.llm_metadata ?? false));
     return request<UploadPdfResponse>('/api/papers/upload', { method: 'POST', body: form });
   },
 
-  importArxiv(body: { items: string[]; collection_id?: string | null; force?: boolean }) {
+  importArxiv(body: MetadataOptions & { items: string[]; collection_id?: string | null; force?: boolean }) {
     return request<ArxivImportResponse>('/api/papers/import-arxiv', jsonInit('POST', body));
   },
 
@@ -119,8 +132,16 @@ export const api = {
     return request<Paper>(`/api/papers/${encodeURIComponent(id)}/retry`, { method: 'POST' });
   },
 
-  refreshMetadata(id: string) {
-    return request<Paper>(`/api/papers/${encodeURIComponent(id)}/refresh-metadata`, { method: 'POST' });
+  cancelPaper(id: string) {
+    return request<Paper>(`/api/papers/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+  },
+
+  refreshMetadata(id: string, options: MetadataOptions) {
+    const qs = new URLSearchParams({
+      online_metadata: String(options.online_metadata),
+      llm_metadata: String(options.llm_metadata),
+    });
+    return request<Paper>(`/api/papers/${encodeURIComponent(id)}/refresh-metadata?${qs}`, { method: 'POST' });
   },
 
   deletePaper(id: string) {
@@ -170,8 +191,8 @@ export const api = {
     return request<{ items: TagItem[] }>('/api/tags');
   },
 
-  search(q: string) {
-    return request<{ items: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`);
+  search(q: string, signal?: AbortSignal) {
+    return request<{ items: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`, { signal });
   },
 
   getAnnotations(paperId: string) {
@@ -241,7 +262,7 @@ export const api = {
     if (params.paper_id) qs.set('paper_id', params.paper_id);
     if (params.q) qs.set('q', params.q);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<{ items: VocabEntry[]; total: number }>(`/api/vocab${suffix}`);
+    return request<{ items: VocabEntry[]; total: number; papers: Pick<Paper, 'id' | 'title'>[] }>(`/api/vocab${suffix}`);
   },
 
   createVocab(body: Omit<VocabEntry, 'id' | 'created_at' | 'paper_title' | 'paper_venue_short' | 'paper_year'>) {

@@ -17,6 +17,7 @@ import {
 import { api } from '../../api/client';
 import type { LangId, ModelStatus, ProviderPublic, PublicSettings, ThemeId, UpdateCheckResult } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { prepareBackup } from '../../utils/prepareBackup';
 import { ModalDialog } from '../ui/ModalDialog';
 
 interface SettingsModalProps {
@@ -59,6 +60,7 @@ export function SettingsModal({
   const [savedNotice, setSavedNotice] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [editingDir, setEditingDir] = useState(false);
   const [nextDataDir, setNextDataDir] = useState('');
@@ -205,16 +207,35 @@ export function SettingsModal({
     }
   };
 
-  const handleRestoreFile = async (file: File) => {
-    if (!window.confirm(t.settings.restoreConfirm)) return;
+  const handleExportBackup = async () => {
     setBackupMsg(null);
     try {
+      await prepareBackup(lang);
+      const link = document.createElement('a');
+      link.href = '/api/backup/export';
+      link.download = '';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (err) {
+      setBackupMsg({ ok: false, text: err instanceof Error ? err.message : 'Export failed' });
+    }
+  };
+
+  const handleRestoreFile = async (file: File) => {
+    if (restoring || !window.confirm(t.settings.restoreConfirm)) return;
+    setRestoring(true);
+    setBackupMsg(null);
+    try {
+      await prepareBackup(lang);
       await api.restoreBackup(file);
       setBackupMsg({ ok: true, text: t.settings.restoreSuccess });
       onRestored();
-      window.setTimeout(() => onClose(), 900);
+      onClose();
     } catch (err) {
       setBackupMsg({ ok: false, text: err instanceof Error ? err.message : 'Restore failed' });
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -321,10 +342,13 @@ export function SettingsModal({
   return (
     <ModalDialog
       open={open}
+      locked={restoring}
       onClose={onClose}
       title={t.settings.title}
       size="wide"
-      footer={
+      footer={restoring ? (
+        <p role="status">{lang === 'zh' ? '正在验证并恢复备份，请稍候…' : 'Validating and restoring your backup…'}</p>
+      ) : (
         <div className="flex w-full items-center justify-between">
           <span className="text-[12.5px] font-medium text-[var(--accent)]">{savedNotice}</span>
           <div className="flex items-center gap-2.5">
@@ -345,9 +369,10 @@ export function SettingsModal({
             </button>
           </div>
         </div>
-      }
+      )}
     >
       <div
+        inert={restoring}
         className="space-y-7"
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -787,14 +812,14 @@ export function SettingsModal({
           )}
           <p className="text-[12.5px] leading-relaxed text-[var(--ink-muted)]">{t.settings.backupDesc}</p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <a
-              href="/api/backup/export"
-              download
+            <button
+              type="button"
+              onClick={handleExportBackup}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--ink)] no-underline hover:bg-[var(--shell-hover)]"
             >
               <Download className="h-3.5 w-3.5" />
               {t.settings.exportBackup}
-            </a>
+            </button>
             <button
               type="button"
               onClick={() => restoreRef.current?.click()}

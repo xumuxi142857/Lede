@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BookMarked, Download, Search, Trash2, Volume2 } from 'lucide-react';
 import { api } from '../api/client';
 import type { Collection, Paper, VocabEntry } from '../api/types';
@@ -6,55 +6,73 @@ import { useI18n } from '../i18n';
 import { speakEnglish } from '../utils/safeMarkdown';
 
 interface VocabPageProps {
+  isActive: boolean;
   initialPaperId?: string | null;
   onBack: () => void;
   onJumpToPaper: (paperId: string, blockId: string, vocabId: string) => void;
 }
 
-export function VocabPage({ initialPaperId = null, onBack, onJumpToPaper }: VocabPageProps) {
-  const { t } = useI18n();
+export function VocabPage({ initialPaperId = null, isActive, onBack, onJumpToPaper }: VocabPageProps) {
+  const { t, lang } = useI18n();
   const [entries, setEntries] = useState<VocabEntry[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [papers, setPapers] = useState<Paper[]>([]);
+  const [papers, setPapers] = useState<Pick<Paper, 'id' | 'title'>[]>([]);
   const [q, setQ] = useState('');
   const [collectionId, setCollectionId] = useState('');
   const [paperId, setPaperId] = useState(initialPaperId ?? '');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     setPaperId(initialPaperId ?? '');
+    setQ('');
+    setCollectionId('');
   }, [initialPaperId]);
 
-  const loadMeta = useCallback(async () => {
-    const [cRes, pRes] = await Promise.all([api.listCollections(), api.listPapers({ sort: 'title_asc' })]);
-    setCollections(cRes.items);
-    setPapers(pRes.items);
-  }, []);
-
-  const loadEntries = useCallback(async () => {
-    const res = await api.listVocab({
-      collection_id: collectionId || undefined,
-      paper_id: paperId || undefined,
-      q: q.trim() || undefined,
-    });
-    setEntries(res.items);
-    setLoading(false);
-  }, [collectionId, paperId, q]);
+  useEffect(() => {
+    if (!isActive) return;
+    let cancelled = false;
+    api.listCollections().then(({ items }) => {
+      if (cancelled) return;
+      setCollections(items);
+      setCollectionId((id) => items.some((c) => c.id === id) ? id : '');
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [isActive]);
 
   useEffect(() => {
-    loadMeta().catch(() => {});
-  }, [loadMeta]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      loadEntries().catch(() => setLoading(false));
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [loadEntries]);
+    if (!isActive) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.listVocab({
+          collection_id: collectionId || undefined,
+          paper_id: paperId || undefined,
+          q: q.trim() || undefined,
+        });
+        if (cancelled) return;
+        setEntries(res.items);
+        setPapers(res.papers);
+        if (paperId && !res.papers.some((p) => p.id === paperId)) setPaperId('');
+        setError('');
+      } catch (err) {
+        if (!cancelled) setError(String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, q ? 120 : 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [collectionId, paperId, q, isActive, refresh]);
 
   const handleDelete = async (id: string) => {
-    await api.deleteVocab(id);
-    setEntries((prev) => prev.filter((e) => e.id !== id));
+    try {
+      await api.deleteVocab(id);
+      setEntries((prev) => prev.filter((e) => e.id !== id));
+      setRefresh((n) => n + 1);
+    } catch (err) {
+      setError(String(err));
+    }
   };
 
   const exportUrl = (format: 'md' | 'csv') => {
@@ -152,10 +170,22 @@ export function VocabPage({ initialPaperId = null, onBack, onJumpToPaper }: Voca
             </select>
           </div>
 
-          {!loading && entries.length === 0 ? (
+          {error && (
+            <p role="alert" className="my-4 text-[13px] text-[var(--danger)]">
+              {error} <button className="underline" onClick={() => setRefresh((n) => n + 1)}>{t.library.retry}</button>
+            </p>
+          )}
+          {!error && !loading && entries.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)] px-6 py-16 text-center">
               <BookMarked className="mb-3 h-8 w-8 text-[var(--ink-faint)]" />
-              <p className="max-w-md text-[13.5px] leading-relaxed text-[var(--ink-muted)]">{t.vocab.empty}</p>
+              <p className="max-w-md text-[13.5px] leading-relaxed text-[var(--ink-muted)]">
+                {q || collectionId || paperId ? (lang === 'zh' ? '没有匹配的生词' : 'No words match these filters') : t.vocab.empty}
+              </p>
+              {(q || collectionId || paperId) && (
+                <button className="mt-2 text-[13px] text-[var(--accent)]" onClick={() => { setQ(''); setCollectionId(''); setPaperId(''); }}>
+                  {t.library.clearFilter}
+                </button>
+              )}
             </div>
           ) : (
             <ul className="divide-y divide-[var(--border)] border-t border-b border-[var(--border)]">

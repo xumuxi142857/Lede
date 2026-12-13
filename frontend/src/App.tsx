@@ -14,7 +14,7 @@ declare global {
     pywebview?: {
       api?: {
         open_external?: (url: string) => Promise<unknown> | unknown;
-        save_download?: (url: string, suggestedName?: string) => Promise<unknown> | unknown;
+        save_download?: (url: string, suggestedName?: string) => Promise<{ ok: boolean; cancelled?: boolean; error?: string }>;
       };
     };
   }
@@ -93,6 +93,7 @@ export function App() {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [dismissedVersion, setDismissedVersion] = useState(() => localStorage.getItem(DISMISSED_UPDATE_KEY) || '');
   const [refreshSignal, setRefreshSignal] = useState(0);
+  const [libraryGeneration, setLibraryGeneration] = useState(0);
   const [readyToast, setReadyToast] = useState<{ paperId: string; title: string } | null>(null);
 
   // Conditionally load popover polyfill only on browsers lacking native Popover API.
@@ -104,7 +105,7 @@ export function App() {
 
   // Route downloads and target="_blank" links through the pywebview native bridge when embedded.
   useEffect(() => {
-    const onDocumentClick = (e: MouseEvent) => {
+    const onDocumentClick = async (e: MouseEvent) => {
       const bridge = window.pywebview?.api;
       if (!bridge) return;
       const target = e.target;
@@ -113,9 +114,15 @@ export function App() {
       if (!(anchor instanceof HTMLAnchorElement)) return;
       const href = anchor.href;
       if (!href) return;
-      if (anchor.hasAttribute('download') && bridge.save_download) {
+      if (anchor.hasAttribute('download') && bridge.save_download && anchor.origin === location.origin && anchor.pathname.startsWith('/api/')) {
         e.preventDefault();
-        void bridge.save_download(href, anchor.getAttribute('download') || '');
+        try {
+          const result = await bridge.save_download(href, anchor.getAttribute('download') || '');
+          if (!result.ok && !result.cancelled) throw new Error(result.error || '');
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          window.alert((lang === 'zh' ? '导出失败，请检查保存目录和磁盘空间。' : 'Could not export. Check the destination and available disk space.') + '\n' + message);
+        }
         return;
       }
       if (
@@ -129,7 +136,7 @@ export function App() {
     };
     document.addEventListener('click', onDocumentClick, true);
     return () => document.removeEventListener('click', onDocumentClick, true);
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -190,7 +197,7 @@ export function App() {
   );
 
   const openPaper = useCallback(
-    (paperId: string, opts?: OpenPaperOptions & { blockId?: string | null; title?: string }) => {
+    (paperId: string, opts?: OpenPaperOptions) => {
       const id = `paper:${paperId}`;
       const blockId = opts?.blockId ?? null;
       const panel = opts?.panel ?? null;
@@ -204,9 +211,9 @@ export function App() {
           const updated: WorkspaceTab = {
             ...cur,
             title: opts?.title || cur.title,
-            blockId: blockId !== null ? blockId : cur.blockId,
-            panel: panel !== null ? panel : cur.panel,
-            openPdf: openPdf || cur.openPdf,
+            blockId,
+            panel,
+            openPdf,
             navSeq: cur.navSeq + 1,
           };
           const next = [...prev];
@@ -300,6 +307,7 @@ export function App() {
       const parsed = parseInitialLocation();
       if (parsed.activeId === 'home') {
         setActiveTabId('home');
+        setRefreshSignal((n) => n + 1);
         return;
       }
       const target = parsed.tabs[0];
@@ -307,7 +315,15 @@ export function App() {
         setActiveTabId('home');
         return;
       }
-      setTabs((prev) => (prev.some((tb) => tb.id === target.id) ? prev : [...prev, target]));
+      setTabs((prev) => {
+        if (!prev.some((tb) => tb.id === target.id)) return [...prev, target];
+        return prev.map((tab) => {
+          if (tab.id !== target.id) return tab;
+          return target.kind === 'paper' && tab.kind === 'paper'
+            ? { ...target, title: tab.title, navSeq: tab.navSeq + 1 }
+            : target;
+        });
+      });
       setActiveTabId(target.id);
     };
     window.addEventListener('popstate', onPop);
@@ -379,6 +395,7 @@ export function App() {
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <div className={activeTabId === 'home' ? 'h-full' : 'hidden'}>
             <LibraryPage
+              key={libraryGeneration}
               isActive={activeTabId === 'home'}
               onOpenPaper={openPaper}
               onOpenVocab={openVocab}
@@ -409,6 +426,7 @@ export function App() {
               return (
                 <div key={tab.id} className={visible ? 'h-full' : 'hidden'}>
                   <VocabPage
+                    isActive={visible}
                     initialPaperId={tab.paperId}
                     onBack={() => selectTab('home')}
                     onJumpToPaper={(paperId, blockId, _vocabId) =>
@@ -493,9 +511,11 @@ export function App() {
           }
         }}
         onRestored={() => {
+          setLibraryGeneration((n) => n + 1);
+          setReadyToast(null);
           setTabs([]);
           setActiveTabId('home');
-          pushUrl('/');
+          window.history.replaceState(null, '', '/');
           setRefreshSignal((n) => n + 1);
           syncSettingsStatus();
         }}

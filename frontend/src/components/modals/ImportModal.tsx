@@ -1,34 +1,34 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { FileText, Info, Link2, Loader2, Trash2, Upload } from 'lucide-react';
+import { FileText, Info, Loader2, Trash2, Upload } from 'lucide-react';
 import { api } from '../../api/client';
-import type { Collection, DuplicateUpload, ModelStatus } from '../../api/types';
+import type { Collection, ModelStatus } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { splitUpload, type DroppedBatch, type RetryDuplicate } from '../library/libraryState';
+import { LOCAL_ONLY, MetadataChoices } from '../library/MetadataChoices';
 import { ModalDialog } from '../ui/ModalDialog';
+import { ZoteroPicker } from './ZoteroPicker';
 
 interface ImportModalProps {
-  open: boolean;
   onClose: () => void;
   collections: Collection[];
   defaultCollectionId: string | null;
   modelStatus: ModelStatus | null;
-  onImported: () => void;
-  onOpenPaper: (paperId: string, title?: string) => void;
-  initialFiles?: File[];
+  onImported: (count: number) => void;
+  onOpenPaper: (paperId: string, title: string, openPdf: boolean) => void;
+  droppedBatch?: DroppedBatch;
 }
 
-function buildIndentedOptions(collections: Collection[]): Array<{ id: string; label: string }> {
+function buildIndentedOptions(collections: Collection[]) {
   const byParent = new Map<string | null, Collection[]>();
   for (const c of collections) {
-    const key = c.parent_id ?? null;
-    const list = byParent.get(key) ?? [];
+    const list = byParent.get(c.parent_id) ?? [];
     list.push(c);
-    byParent.set(key, list);
+    byParent.set(c.parent_id, list);
   }
   const out: Array<{ id: string; label: string }> = [];
   const walk = (parentId: string | null, depth: number) => {
     for (const c of byParent.get(parentId) ?? []) {
-      const prefix = depth > 0 ? `${'　'.repeat(depth)}└ ` : '';
-      out.push({ id: c.id, label: `${prefix}${c.name}` });
+      out.push({ id: c.id, label: (depth ? '　'.repeat(depth) + '└ ' : '') + c.name });
       walk(c.id, depth + 1);
     }
   };
@@ -37,323 +37,270 @@ function buildIndentedOptions(collections: Collection[]): Array<{ id: string; la
 }
 
 export function ImportModal({
-  open,
-  onClose,
-  collections,
-  defaultCollectionId,
-  modelStatus,
-  onImported,
-  onOpenPaper,
-  initialFiles,
+  onClose, collections, defaultCollectionId, modelStatus, onImported, onOpenPaper, droppedBatch,
 }: ImportModalProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const zh = lang === 'zh';
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
+  const [initial] = useState(() => droppedBatch?.result ? splitUpload(droppedBatch.files, droppedBatch.result, zh) : undefined);
+  const [files, setFiles] = useState(initial?.failed ?? droppedBatch?.files ?? []);
   const [arxivText, setArxivText] = useState('');
-  const [collectionId, setCollectionId] = useState<string>(defaultCollectionId ?? '');
+  const [mode, setMode] = useState<'pdf' | 'arxiv'>('pdf');
+  const [collectionId, setCollectionId] = useState((droppedBatch ? droppedBatch.collectionId : defaultCollectionId) ?? '');
   const [dragging, setDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [fetchingArxiv, setFetchingArxiv] = useState(false);
-  const [error, setError] = useState('');
-  const [duplicates, setDuplicates] = useState<
-    Array<DuplicateUpload & { retryFile?: File; retryArxiv?: string }>
-  >([]);
-
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState(initial?.messages ?? []);
+  const [accepted, setAccepted] = useState(initial?.accepted ?? 0);
+  const [options, setOptions] = useState(LOCAL_ONLY);
+  const [duplicates, setDuplicates] = useState<RetryDuplicate[]>(initial?.duplicates ?? []);
+  const report = useRef<HTMLDivElement>(null);
+  const visible = useRef(true);
   useEffect(() => {
-    if (open) {
-      setCollectionId(defaultCollectionId ?? '');
-      setFiles(initialFiles && initialFiles.length > 0 ? initialFiles : []);
-      setArxivText('');
-      setError('');
-      setDuplicates([]);
-    }
-  }, [open, defaultCollectionId, initialFiles]);
-
-  const appendFiles = (incoming: FileList | File[]) => {
-    const pdfs = Array.from(incoming).filter((f) => f.name.toLowerCase().endsWith('.pdf'));
-    if (pdfs.length === 0) return;
-    setFiles((prev) => {
-      const seen = new Set(prev.map((p) => `${p.name}:${p.size}`));
-      return [...prev, ...pdfs.filter((p) => !seen.has(`${p.name}:${p.size}`))];
-    });
-    setError('');
+    visible.current = true;
+    return () => { visible.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!busy && (errors.length || duplicates.length)) report.current?.scrollIntoView({ block: 'center' });
+  }, [busy, errors, duplicates]);
+  const arxivIds = arxivText.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  const count = mode === 'pdf' ? files.length : arxivIds.length;
+  const pendingOther = mode === 'pdf' ? arxivIds.length : files.length;
+  const accept = (n: number) => {
+    if (!n) return;
+    setAccepted((prev) => prev + n);
+    onImported(n);
   };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
+  const appendFiles = (incoming: FileList) => {
+    const pdfs = Array.from(incoming).filter((f) => f.name.toLowerCase().endsWith('.pdf'));
+    if (!pdfs.length || busy) return;
+    setFiles((prev) => [...prev, ...pdfs]);
+    setErrors([]);
+  };
+  const handleDrop = (event: DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
     setDragging(false);
-    appendFiles(e.dataTransfer.files);
+    appendFiles(event.dataTransfer.files);
   };
 
   const handleSubmit = async () => {
-    if (files.length === 0 || uploading) return;
-    setUploading(true);
-    setError('');
+    if (!count || busy) return;
+    if (mode === 'arxiv' && count > 20) {
+      setErrors([zh ? '每次最多导入 20 个 arXiv 编号。' : 'Import up to 20 arXiv IDs at a time.']);
+      return;
+    }
+    setBusy(true);
+    setErrors([]);
     try {
-      const res = await api.uploadPdfs(files, collectionId || null, false);
-      if (res.items.length > 0) onImported();
-      const dups = res.duplicates ?? [];
-      if (dups.length > 0) {
-        const byName = new Map(files.map((f) => [f.name, f]));
-        setDuplicates(dups.map((d) => ({ ...d, retryFile: byName.get(d.filename) })));
-        setFiles([]);
+      let newDuplicates: RetryDuplicate[];
+      let messages: string[];
+      if (mode === 'pdf') {
+        const result = await api.uploadPdfs(files, collectionId || null, false, options);
+        const batch = splitUpload(files, result, zh);
+        accept(batch.accepted);
+        messages = batch.messages;
+        newDuplicates = batch.duplicates;
+        setFiles(batch.failed);
       } else {
-        onClose();
+        const result = await api.importArxiv({ items: arxivIds, collection_id: collectionId || null, ...options });
+        accept(result.items.length);
+        messages = result.errors.map((e) => e.input + ' · ' +
+          (zh && e.message === 'Invalid arXiv ID or URL.' ? 'arXiv 编号或链接无效' : e.message));
+        newDuplicates = result.duplicates.map((d) => ({ ...d, retryArxiv: d.arxiv_id || d.filename }));
+        setArxivText(result.errors.map((e) => e.input).join('\n'));
       }
+      setErrors(messages);
+      setDuplicates((prev) => [...prev, ...newDuplicates]);
+      if (visible.current && !messages.length && !newDuplicates.length && !duplicates.length && !pendingOther) onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+      setErrors([err instanceof Error ? err.message : String(err)]);
     } finally {
-      setUploading(false);
+      setOptions(LOCAL_ONLY);
+      setBusy(false);
     }
   };
 
-  const handleImportArxiv = async () => {
-    const lines = arxivText
-      .split(/[\r\n,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (lines.length === 0 || fetchingArxiv) return;
-    setFetchingArxiv(true);
-    setError('');
+  const resolveDuplicate = async (dup: RetryDuplicate, linkExisting = false) => {
+    if (busy) return;
+    setBusy(true);
     try {
-      const res = await api.importArxiv({
-        items: lines,
-        collection_id: collectionId || null,
-        force: false,
-      });
-      if (res.items.length > 0) onImported();
-      if (res.errors.length > 0) {
-        setError(res.errors.map((e) => `${e.input}: ${e.message}`).join(' · '));
+      if (linkExisting && collectionId) {
+        await api.addPaperToCollection(collectionId, dup.existing_paper.id);
+        onImported(0);
+      } else {
+        const result = dup.retryFile
+          ? await api.uploadPdfs([dup.retryFile], collectionId || null, true, options)
+          : await api.importArxiv({
+              items: [dup.retryArxiv || dup.filename],
+              collection_id: collectionId || null,
+              force: true,
+              ...options,
+            });
+        if (result.errors.length) throw new Error(result.errors[0].message);
+        accept(result.items.length);
       }
-      if (res.duplicates.length > 0) {
-        setDuplicates(
-          res.duplicates.map((d) => ({ ...d, retryArxiv: d.arxiv_id || d.filename })),
-        );
-        setArxivText('');
-      } else if (res.errors.length === 0) {
-        onClose();
-      }
+      setDuplicates((prev) => prev.filter((item) => item !== dup));
+      if (visible.current && duplicates.length === 1 && !files.length && !arxivIds.length) onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'arXiv import failed');
+      setErrors((prev) => [...prev, dup.filename + ' · ' + String(err)]);
     } finally {
-      setFetchingArxiv(false);
+      setOptions(LOCAL_ONLY);
+      setBusy(false);
     }
   };
 
-  const handleForceDuplicate = async (
-    dup: DuplicateUpload & { retryFile?: File; retryArxiv?: string },
-  ) => {
-    setError('');
-    try {
-      if (dup.retryFile) {
-        await api.uploadPdfs([dup.retryFile], collectionId || null, true);
-      } else if (dup.retryArxiv) {
-        await api.importArxiv({
-          items: [dup.retryArxiv],
-          collection_id: collectionId || null,
-          force: true,
-        });
-      }
-      onImported();
-      setDuplicates((prev) => {
-        const next = prev.filter((item) => item !== dup);
-        if (next.length === 0) onClose();
-        return next;
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed');
-    }
-  };
-
-  const options = buildIndentedOptions(collections);
-  const arxivLines = arxivText
-    .split(/[\r\n,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
+  const outcome = Boolean(accepted || errors.length || duplicates.length);
   return (
     <ModalDialog
-      open={open}
+      open
       onClose={onClose}
-      title={t.importModal.title}
+      title={zh ? '导入论文' : 'Import papers'}
       footer={
         <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
-          >
-            {t.reader.cancel}
+          <button type="button" onClick={onClose}
+            className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]">
+            {outcome || busy ? t.settings.close : t.reader.cancel}
           </button>
-          <button
-            type="button"
-            disabled={files.length === 0 || uploading}
-            onClick={handleSubmit}
-            className="rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-45"
-          >
-            {uploading ? t.importModal.uploading : `${t.importModal.start}${files.length > 0 ? ` (${files.length})` : ''}`}
+          <button type="button" disabled={!count || busy} onClick={handleSubmit}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)] disabled:opacity-45">
+            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {busy ? (zh ? '导入中…' : 'Importing…') : mode === 'arxiv' ? t.importModal.arxivFetch : t.importModal.start}
+            {count > 0 && !busy && ' (' + count + ')'}
           </button>
         </>
       }
     >
-      <div className="space-y-4">
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => inputRef.current?.click()}
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-7 text-center transition-colors ${
-            dragging
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-              : 'border-[var(--border-strong)] bg-[var(--surface-subtle)] hover:border-[var(--accent)]'
-          }`}
-        >
-          <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--elevated)] text-[var(--accent)] shadow-[var(--shadow-sm)]">
-            <Upload className="h-4.5 w-4.5" />
-          </div>
-          <p className="text-[14px] font-medium text-[var(--ink)]">{t.importModal.dropTitle}</p>
-          <p className="mt-1 text-[12px] text-[var(--ink-muted)]">{t.importModal.dropSub}</p>
-          <span className="mt-3 rounded-lg border border-[var(--border-strong)] bg-[var(--elevated)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ink)]">
-            {t.importModal.chooseFiles}
-          </span>
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".pdf,application/pdf"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files) appendFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-        </div>
-
-        {files.length > 0 && (
-          <ul className="max-h-36 space-y-1.5 overflow-y-auto">
-            {files.map((f, idx) => (
-              <li
-                key={`${f.name}-${idx}`}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12.5px]"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                  <span className="truncate">{f.name}</span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-[var(--ink-faint)]">
-                    {(f.size / (1024 * 1024)).toFixed(1)} MB
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                  className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {/* arXiv link / ID import */}
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
-          <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-[var(--ink-secondary)]">
-            <Link2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>{t.importModal.arxivLabel}</span>
-          </div>
-          <div className="flex items-end gap-2">
-            <textarea
-              rows={2}
-              value={arxivText}
-              onChange={(e) => setArxivText(e.target.value)}
-              placeholder={t.importModal.arxivPlaceholder}
-              className="min-w-0 flex-1 resize-none rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none"
-              style={{ fontFamily: 'var(--font-mono)' }}
-            />
-            <button
-              type="button"
-              disabled={arxivLines.length === 0 || fetchingArxiv}
-              onClick={handleImportArxiv}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--elevated)] px-3 text-[12.5px] font-medium text-[var(--ink)] hover:bg-[var(--shell-hover)] disabled:opacity-45"
-            >
-              {fetchingArxiv && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {fetchingArxiv ? t.importModal.arxivFetching : t.importModal.arxivFetch}
+      <fieldset className="min-w-0 space-y-3.5" disabled={busy}
+        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        onDrop={(e) => {
+          if (!busy) setMode('pdf');
+          handleDrop(e);
+        }}>
+        <div className="flex gap-1 rounded-lg bg-[var(--surface-subtle)] p-1">
+          {(['pdf', 'arxiv'] as const).map((source) => (
+            <button key={source} type="button"
+              aria-pressed={mode === source}
+              onClick={() => { setMode(source); setOptions(LOCAL_ONLY); }}
+              className={'flex-1 rounded-md py-1.5 text-[13px] font-medium ' + (mode === source
+                ? 'bg-[var(--elevated)] text-[var(--accent)] shadow-[var(--shadow-sm)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]')}>
+              {source === 'pdf' ? (zh ? '本地 PDF' : 'Local PDF') : 'arXiv'}
+              {mode !== source && pendingOther > 0 && ' (' + pendingOther + ')'}
             </button>
-          </div>
+          ))}
         </div>
-
-        {/* Target collection */}
-        <label className="block">
-          <span className="mb-1.5 block text-[12px] font-medium text-[var(--ink-secondary)]">
-            {t.importModal.targetCollection}
-          </span>
-          <select
-            value={collectionId}
-            onChange={(e) => setCollectionId(e.target.value)}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)]"
-          >
+        {mode === 'pdf' ? (
+          <>
+            <button type="button"
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => inputRef.current?.click()}
+              className={'flex w-full flex-col items-center rounded-xl border border-dashed px-4 py-4 text-center ' +
+                (dragging ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]')}>
+              <span className="inline-flex items-center gap-2 text-[14px] font-medium">
+                <Upload className="h-4 w-4 text-[var(--accent)]" />
+                {t.importModal.dropTitle}
+                <span className="text-[var(--accent)]">{t.importModal.chooseFiles}</span>
+              </span>
+              <span className="mt-1 text-[12px] text-[var(--ink-muted)]">
+                {zh ? 'PDF 在本机解析，原文件不上传 · 每个文件最多 100 MB' : 'PDF files stay on this device · Up to 100 MB each'}
+              </span>
+            </button>
+            <input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple className="hidden"
+              onChange={(e) => { if (e.target.files) appendFiles(e.target.files); e.target.value = ''; }} />
+            {files.length > 0 && (
+              <ul className="lede-scroll max-h-28 overflow-y-auto">
+                {files.map((file, idx) => (
+                  <li key={idx} className="flex items-center gap-2 py-1 text-[12.5px]">
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    <span className="flex-1 truncate">{file.name}</span>
+                    <span className="text-[11px] text-[var(--ink-muted)]">{(file.size / 1048576).toFixed(1)} MB</span>
+                    <button type="button" aria-label={t.nav.delete + ' ' + file.name}
+                      onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+                      className="rounded p-1 text-[var(--ink-muted)] hover:text-[var(--danger)]">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ZoteroPicker onPick={(file) => setFiles((existing) => [...existing, file])} />
+          </>
+        ) : (
+          <label className="block text-[12px] text-[var(--ink-secondary)]">
+            {zh ? '联网从 arXiv 下载 PDF，每行一个链接或编号。可指定 v1、v2 等版本，默认下载最新版。'
+              : 'Download PDFs from arXiv. Enter one URL or ID per line. Append v1, v2, etc. to choose a version, or omit it for the latest.'}
+            <textarea value={arxivText} rows={3} onChange={(e) => setArxivText(e.target.value)}
+              placeholder={t.importModal.arxivPlaceholder}
+              className="mt-1 block w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)]" />
+          </label>
+        )}
+        <label className="flex items-center gap-2 text-[12.5px] text-[var(--ink-secondary)]">
+          {t.importModal.targetCollection}
+          <select value={collectionId} onChange={(e) => setCollectionId(e.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[13px] text-[var(--ink)]">
             <option value="">{t.importModal.noneCollection}</option>
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
+            {buildIndentedOptions(collections).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
         </label>
-
-        {duplicates.length > 0 && (
-          <div className="space-y-2 rounded-xl border border-[var(--warn)]/40 bg-[var(--warn-soft)] p-3 text-[12.5px]">
-            <div className="font-medium text-[var(--ink)]">{t.library.duplicateTitle}</div>
-            <p className="text-[12px] text-[var(--ink-secondary)]">{t.library.duplicateDesc}</p>
-            <div className="space-y-1.5">
-              {duplicates.map((dup, idx) => (
-                <div
-                  key={`${dup.filename}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-[var(--ink)]">{dup.existing_paper.title}</div>
-                    <div className="truncate text-[11px] text-[var(--ink-faint)]">{dup.filename}</div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenPaper(dup.existing_paper.id, dup.existing_paper.title);
-                      }}
-                      className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
-                    >
-                      {t.library.openExisting}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleForceDuplicate(dup)}
-                      className="rounded-md border border-[var(--border-strong)] bg-[var(--elevated)] px-2.5 py-1 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
-                    >
-                      {t.library.importCopy}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <MetadataChoices options={options} onChange={setOptions} disabled={busy} />
 
         {modelStatus && modelStatus.state !== 'ready' && (
-          <div className="flex items-start gap-2 rounded-lg bg-[var(--surface-subtle)] px-3 py-2 text-[12px] text-[var(--ink-muted)]">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+          <div className="flex items-start gap-2 rounded-lg bg-[var(--surface-subtle)] p-3 text-[12px] text-[var(--ink-muted)]">
+            <Info className="h-3.5 w-3.5 shrink-0" />
             <span>{t.importModal.modelNotice}</span>
           </div>
         )}
-
-        {error && (
-          <p className="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-[12.5px] text-[var(--danger)]">{error}</p>
+        {outcome && (
+          <div ref={report} role="status" className="border-t border-[var(--border)] pt-3 text-[12.5px] text-[var(--ink-secondary)]">
+            {zh
+              ? '已导入 ' + accepted + ' 篇 · 重复 ' + duplicates.length + ' 篇 · 失败 ' + errors.length + ' 项'
+              : 'Imported ' + accepted + ' · Duplicates ' + duplicates.length + ' · Failed ' + errors.length}
+          </div>
         )}
-      </div>
+        {errors.length > 0 && (
+          <ul role="alert" className="lede-scroll max-h-28 overflow-y-auto rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger)]">
+            {errors.map((message, i) => <li key={i} className="break-words">{message}</li>)}
+          </ul>
+        )}
+        {duplicates.length > 0 && (
+          <div className="space-y-2 rounded-lg border border-[var(--border)] p-3 text-[12.5px]">
+            <div className="font-medium text-[var(--ink)]">{t.library.duplicateTitle}</div>
+            {duplicates.map((dup, idx) => (
+              <div key={idx} className="space-y-1.5 border-t border-[var(--border)] pt-2">
+                <div className="truncate font-medium text-[var(--ink)]">{dup.existing_paper.title}</div>
+                <div className="break-words text-[11.5px] text-[var(--ink-muted)]">
+                  {dup.reason === 'arxiv'
+                    ? (zh ? '相同 arXiv 版本' : 'Same arXiv version')
+                    : (zh ? 'PDF 文件内容相同' : 'Identical PDF')}
+                  {' · '}{dup.arxiv_id || dup.filename}
+                  {dup.existing_paper.arxiv_id && dup.arxiv_id !== dup.existing_paper.arxiv_id &&
+                    (zh ? ' · 已有 ' : ' · Existing ') + dup.existing_paper.arxiv_id}
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[12px]">
+                  <button type="button" onClick={() => {
+                    onClose();
+                    onOpenPaper(dup.existing_paper.id, dup.existing_paper.title, dup.existing_paper.parse_status !== 'ready');
+                  }} className="rounded-md bg-[var(--accent)] px-2 py-1 text-[var(--accent-contrast)]">
+                    {t.library.openExisting}
+                  </button>
+                  {collectionId && !dup.existing_paper.collection_ids.includes(collectionId) && (
+                    <button type="button" onClick={() => resolveDuplicate(dup, true)}
+                      className="rounded-md border border-[var(--border)] px-2 py-1 text-[var(--accent)]">
+                      {zh ? '把已有论文加入专栏' : 'Add existing paper to collection'}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => resolveDuplicate(dup)}
+                    className="rounded-md border border-[var(--border)] px-2 py-1 text-[var(--ink-secondary)]">
+                    {t.library.importCopy}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </fieldset>
     </ModalDialog>
   );
 }

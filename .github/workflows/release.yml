@@ -80,9 +80,11 @@ jobs:
         run: |
           Push-Location backend
           python -m pytest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Push-Location frontend
           npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
       - name: Cache verified PP-DocLayoutV3 model

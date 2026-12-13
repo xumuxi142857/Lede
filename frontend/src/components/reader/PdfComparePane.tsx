@@ -53,7 +53,8 @@ const PdfPageSlot = memo(function PdfPageSlot({
       return;
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Avoid enormous backing stores at high zoom on HiDPI displays.
+    const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(5_000_000 / (renderWidth ** 2 * ratio)));
     const key = `${renderWidth}@${dpr.toFixed(2)}`;
     if (renderedKeyRef.current === key) return;
 
@@ -81,9 +82,7 @@ const PdfPageSlot = memo(function PdfPageSlot({
         if (!offCtx) return;
         offCtx.fillStyle = '#ffffff';
         offCtx.fillRect(0, 0, pixelW, pixelH);
-        offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-        renderTask = page.render({ canvasContext: offCtx, viewport });
+        renderTask = page.render({ canvasContext: offCtx, viewport, transform: [dpr, 0, 0, dpr, 0, 0] });
         await renderTask!.promise;
         if (cancelled || !canvasRef.current) return;
 
@@ -143,6 +142,8 @@ interface PdfComparePaneProps {
   syncedBbox: [number, number, number, number] | null;
   syncSeq: number;
   onClose: () => void;
+  preview?: boolean;
+  onPageChange?: (pageIdx: number) => void;
 }
 
 export function PdfComparePane({
@@ -152,6 +153,8 @@ export function PdfComparePane({
   syncedBbox,
   syncSeq,
   onClose,
+  preview = false,
+  onPageChange,
 }: PdfComparePaneProps) {
   const { t } = useI18n();
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -168,6 +171,10 @@ export function PdfComparePane({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    onPageChange?.(visiblePage - 1);
+  }, [onPageChange, visiblePage]);
+
   // Track pane inner width smoothly (CSS stretches immediately; PDF re-rasterizes after 140ms settle).
   useEffect(() => {
     const el = bodyRef.current;
@@ -179,7 +186,7 @@ export function PdfComparePane({
     return () => ro.disconnect();
   }, []);
 
-  const displayWidth = Math.max(220, Math.round(paneInnerW * zoom));
+  const displayWidth = Math.max(220, Math.round((preview ? Math.min(940, paneInnerW) : paneInnerW) * zoom));
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedRenderW(displayWidth), 140);
@@ -204,6 +211,7 @@ export function PdfComparePane({
   useEffect(() => {
     let cancelled = false;
     let loadedDoc: PdfDocLike | null = null;
+    let loadingTask: { destroy: () => Promise<void> } | null = null;
     setLoading(true);
     setError('');
     setDoc(null);
@@ -215,11 +223,16 @@ export function PdfComparePane({
           import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
         ]);
         pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
-        const pdf = await pdfjs.getDocument(`/api/papers/${encodeURIComponent(paperId)}/pdf`).promise;
+        if (cancelled) return;
+        const task = pdfjs.getDocument(`/api/papers/${encodeURIComponent(paperId)}/pdf`);
+        loadingTask = task;
+        const pdf = await task.promise;
+        loadingTask = null;
         if (cancelled) {
           await pdf.destroy();
           return;
         }
+        loadedDoc = pdf;
         try {
           const p1 = await pdf.getPage(1);
           const vp = p1.getViewport({ scale: 1 });
@@ -228,7 +241,7 @@ export function PdfComparePane({
         } catch {
           // keep US Letter default aspect ratio
         }
-        loadedDoc = pdf;
+        if (cancelled) return;
         setDoc(pdf);
         setLoading(false);
       } catch (err) {
@@ -241,6 +254,7 @@ export function PdfComparePane({
 
     return () => {
       cancelled = true;
+      loadingTask?.destroy().catch(() => {});
       loadedDoc?.destroy().catch(() => {});
     };
   }, [paperId]);
@@ -281,7 +295,6 @@ export function PdfComparePane({
   useEffect(() => {
     const container = bodyRef.current;
     if (!container || !doc) return;
-    const numPages = doc.numPages;
 
     const bufferObserver = new IntersectionObserver(
       (entries) => {
@@ -294,7 +307,7 @@ export function PdfComparePane({
             if (entry.isIntersecting && !next.has(p)) {
               next.add(p);
               changed = true;
-            } else if (!entry.isIntersecting && numPages > 12 && next.has(p)) {
+            } else if (!entry.isIntersecting && next.has(p)) {
               next.delete(p);
               changed = true;
             }
@@ -305,20 +318,26 @@ export function PdfComparePane({
       { root: container, rootMargin: '900px 0px 900px 0px' },
     );
 
+    const visibility = new Map<number, number>();
     const activeObserver = new IntersectionObserver(
       (entries) => {
+        for (const entry of entries) {
+          const page = Number((entry.target as HTMLElement).dataset.pdfPage);
+          if (entry.isIntersecting) visibility.set(page, entry.intersectionRatio);
+          else visibility.delete(page);
+        }
         if (performance.now() < programmaticScrollUntilRef.current) return;
         let bestPage = -1;
         let bestRatio = 0;
-        for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
-            bestRatio = entry.intersectionRatio;
-            bestPage = Number((entry.target as HTMLElement).dataset.pdfPage);
+        for (const [page, ratio] of visibility) {
+          if (ratio > bestRatio) {
+            bestRatio = ratio;
+            bestPage = page;
           }
         }
         if (bestPage > 0) setVisiblePage(bestPage);
       },
-      { root: container, threshold: [0.2, 0.5, 0.8] },
+      { root: container, threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] },
     );
 
     for (const el of pageElsRef.current.values()) {
@@ -340,7 +359,7 @@ export function PdfComparePane({
   const pageNumbers = Array.from({ length: numPages }, (_, i) => i + 1);
 
   return (
-    <aside style={{ width }} className="flex h-full shrink-0 flex-col bg-[var(--shell)]">
+    <aside style={{ width: preview ? '100%' : width }} className={`lede-reader-pdf ${preview ? 'lede-reader-pdf-preview min-h-0 flex-1' : 'h-full shrink-0'} flex flex-col bg-[var(--shell)]`}>
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--border)] px-3 text-[12px]">
         <div className="flex items-center gap-1">
           <button
@@ -367,7 +386,7 @@ export function PdfComparePane({
         </div>
 
         <span className="hidden truncate px-2 text-[11px] text-[var(--ink-faint)] lg:inline">
-          {t.reader.pdfSyncTip}
+          {preview ? t.reader.comparePdf : t.reader.pdfSyncTip}
         </span>
 
         <div className="flex items-center gap-0.5">
@@ -395,14 +414,14 @@ export function PdfComparePane({
           >
             <ZoomIn className="h-3.5 w-3.5" />
           </button>
-          <button
+          {!preview && <button
             type="button"
             onClick={onClose}
             aria-label="Close PDF pane"
             className="ml-1 rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
           >
             <X className="h-3.5 w-3.5" />
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -419,7 +438,7 @@ export function PdfComparePane({
             <div className="space-y-4 pb-8">
               {pageNumbers.map((pNum) => {
                 const keepRendered =
-                  numPages <= 12 || nearPages.has(pNum) || Math.abs(pNum - visiblePage) <= 2;
+                  nearPages.has(pNum) || Math.abs(pNum - visiblePage) <= 1;
                 return (
                   <PdfPageSlot
                     key={pNum}

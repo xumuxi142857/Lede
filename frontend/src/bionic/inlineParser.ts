@@ -53,6 +53,7 @@ export function parseInlineNodes(
   text: string,
   knownRefs: ReadonlySet<string>,
   knownFigures?: ReadonlySet<string>,
+  allowUnknownFigures = false,
 ): InlineNode[] {
   if (!text) return [];
   const nodes: InlineNode[] = [];
@@ -95,9 +96,9 @@ export function parseInlineNodes(
 
     const figWord = match[5];
     const figNum = match[6];
-    if (figWord !== undefined && figNum !== undefined && knownFigures && knownFigures.size > 0) {
+    if (figWord !== undefined && figNum !== undefined) {
       const figKey = normalizeFigureKey(figWord, figNum);
-      if (knownFigures.has(figKey)) {
+      if (allowUnknownFigures || knownFigures?.has(figKey)) {
         if (start > cursor) {
           nodes.push({ kind: 'text', start: cursor, end: start, value: text.slice(cursor, start) });
         }

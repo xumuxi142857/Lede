@@ -1,14 +1,43 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import runpy
+import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
 from lede import config as app_config
 from lede.main import create_app
 from lede.services.model_manager import ModelManager, ModelSpec
+
+
+def test_desktop_download_preserves_existing_backup_on_interruption(tmp_path, monkeypatch):
+    launcher = Path(__file__).resolve().parents[2] / "packaging" / "windows" / "launcher.py"
+    bridge_factory = runpy.run_path(str(launcher))["_make_desktop_bridge"]
+    target = tmp_path / "旧备份.zip"
+    target.write_bytes(b"previous")
+    window = SimpleNamespace(create_file_dialog=lambda *args, **kwargs: [str(target)])
+    bridge = bridge_factory(8421, lambda: window, SimpleNamespace(SAVE_DIALOG=1))
+    url = "http://127.0.0.1:8421/api/backup/export"
+
+    class Response(io.BytesIO):
+        headers = {"Content-Length": "8"}
+
+        def read(self, size=-1):
+            assert 0 < size <= 1024 * 1024
+            return super().read(size)
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response(b"oops"))
+    assert not bridge.save_download(url)["ok"]
+    assert target.read_bytes() == b"previous"
+    assert list(tmp_path.iterdir()) == [target]
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response(b"complete"))
+    assert bridge.save_download(url)["ok"]
+    assert target.read_bytes() == b"complete"
 
 
 def test_resolve_data_dir_precedence_in_frozen_mode(tmp_path: Path, monkeypatch) -> None:
@@ -126,6 +155,15 @@ def test_change_data_dir_api_copies_library_safely(tmp_path: Path, monkeypatch) 
         body = moved.json()
         assert body["data_dir"] == str(active_dir.resolve())
         assert body["pending_data_dir"] == str(target_dir.resolve())
+        # No premature snapshot. Notes written after scheduling must follow the migration.
+        assert not (target_dir / "lede.db").exists()
+        with app.state.services.db.connect() as conn:
+            conn.execute("INSERT INTO collections (id, name, note_md, created_at) VALUES ('a','A','late note','now')")
+        assert app_config.resolve_data_dir() == (target_dir.resolve(), "launcher")
+        assert app_config.resolve_data_dir() == (target_dir.resolve(), "launcher")
+        from lede.db import Database
+        with Database(target_dir / "lede.db").connect() as conn:
+            assert conn.execute("SELECT note_md FROM collections WHERE id='a'").fetchone()[0] == "late note"
         assert (target_dir / "lede.db").is_file()
         assert (target_dir / "settings.json").is_file()
         assert (target_dir / "papers" / "p_demo" / "source.pdf").read_bytes() == b"%PDF-1.4\n"
@@ -317,8 +355,10 @@ def test_v03_duplicate_pdf_detection_and_arxiv_parser(tmp_path: Path) -> None:
 
 def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, monkeypatch) -> None:
     import asyncio
+    import threading
     from lede.db import utc_now
     from lede.services import job_queue as jq_mod
+    from lede.services import metadata_enricher
     from lede.services.metadata_enricher import EnrichedMetadata
 
     data_dir = tmp_path / "data"
@@ -339,7 +379,7 @@ def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, mo
             "parser_engine": "test",
             "pdf_metadata": {"title": "PICTURE Paper"},
             "front_matter_text": "PICTURE: Enhancing Theory-of-Mind",
-            "body_text": "Sample parsed body text.",
+            "plain_text": "Sample parsed body text.",
             "blocks": [
                 {
                     "id": "b_0",
@@ -363,6 +403,7 @@ def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, mo
     seen_existing: list[str | None] = []
 
     async def fake_enrich_paper_metadata(**kwargs):
+        assert not kwargs["online_metadata"] and not kwargs["llm_metadata"]
         existing = kwargs.get("existing")
         seen_existing.append(existing.arxiv_id if existing is not None else None)
         return EnrichedMetadata(
@@ -375,7 +416,7 @@ def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, mo
         )
 
     monkeypatch.setattr(jq_mod, "parse_pdf_document", fake_parse_pdf_document)
-    monkeypatch.setattr(jq_mod, "enrich_paper_metadata", fake_enrich_paper_metadata)
+    monkeypatch.setattr(metadata_enricher, "enrich_paper_metadata", fake_enrich_paper_metadata)
 
     now = utc_now()
     cases = [
@@ -394,7 +435,7 @@ def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, mo
                 """,
                 (pid, fname, ax_id, fname, now, now),
             )
-        asyncio.run(services.job_queue._process_paper(pid))
+        assert not asyncio.run(services.job_queue._process_paper(pid, threading.Event()))
         with services.db.connect() as conn:
             row = conn.execute(
                 "SELECT parse_status, parse_error, title, first_author, venue_short, year, arxiv_id FROM papers WHERE id = ?",
@@ -408,6 +449,6 @@ def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, mo
         assert row["arxiv_id"] == ax_id
         assert (pdir / "blocks.json").is_file()
 
-    assert seen_existing == [None, "2501.12345v2"]
+    assert seen_existing == ["", "2501.12345v2"]
 
 

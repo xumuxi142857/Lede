@@ -24,7 +24,7 @@ import {
 import { api } from '../api/client';
 import type {
   Collection,
-  DuplicateUpload,
+  ParseJob,
   LibraryCounts,
   ModelStatus,
   Paper,
@@ -39,7 +39,9 @@ import { collectionColorHex } from '../components/library/collectionColors';
 import { LibrarySidebar, type LibraryFilter } from '../components/library/LibrarySidebar';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
 import { ImportModal } from '../components/modals/ImportModal';
-import { ModalDialog } from '../components/ui/ModalDialog';
+import { flushNoteDrafts } from '../components/notes/useNoteDraft';
+import { flushReadingPositions } from '../components/reader/readingPosition';
+import { applyJobs, isPending, searchTarget, type DroppedBatch } from '../components/library/libraryState';
 import { ResizableHandle } from '../components/ui/ResizableHandle';
 import { ShortcutsModal } from '../components/ui/ShortcutsModal';
 import { useI18n } from '../i18n';
@@ -47,6 +49,7 @@ import { useI18n } from '../i18n';
 export interface OpenPaperOptions {
   panel?: 'note' | 'highlights';
   openPdf?: boolean;
+  blockId?: string | null;
   title?: string;
 }
 
@@ -69,7 +72,16 @@ interface LibraryPageProps {
 
 type StatusOverlay = 'all' | ReadingStatus | 'starred';
 
-function renderSnippet(raw: string) {
+const PAGE_SIZE = 50;
+
+function renderSnippet(raw: string, query: string) {
+  if (!raw.includes('[[H]]') && query) {
+    const index = raw.toLowerCase().indexOf(query.toLowerCase());
+    if (index >= 0) {
+      const end = index + query.length;
+      return <>{raw.slice(0, index)}<mark className="rounded bg-[var(--hl-amber)] px-0.5 text-[var(--ink)]">{raw.slice(index, end)}</mark>{raw.slice(end)}</>;
+    }
+  }
   const parts = raw.split(/(\[\[H\]\].*?\[\[\/H\]\])/g);
   return parts.map((p, idx) =>
     p.startsWith('[[H]]') && p.endsWith('[[/H]]') ? (
@@ -104,7 +116,8 @@ export function LibraryPage({
   theme,
   onThemeChange,
 }: LibraryPageProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const zh = lang === 'zh';
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const raw = Number(localStorage.getItem('lede.libSidebarW'));
     return raw >= 190 && raw <= 360 ? raw : 246;
@@ -121,25 +134,29 @@ export function LibraryPage({
     reading: 0,
     done: 0,
     active_jobs: 0,
+    vocab: 0,
   });
   const [collections, setCollections] = useState<Collection[]>([]);
   const [tags, setTags] = useState<TagItem[]>([]);
-  const [vocabCount, setVocabCount] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [lastRead, setLastRead] = useState<Paper | null>(null);
+  const [searchVersion, setSearchVersion] = useState(0);
+  const [pageError, setPageError] = useState('');
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const pageRequest = useRef(0);
+  const metaRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null);
   const [editingPaper, setEditingPaper] = useState<Paper | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [droppedFiles, setDroppedFiles] = useState<File[] | undefined>(undefined);
+  const [droppedBatch, setDroppedBatch] = useState<DroppedBatch>();
   const [windowDrag, setWindowDrag] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [noteCardOpen, setNoteCardOpen] = useState(false);
   const [toast, setToast] = useState('');
-  const [pendingDups, setPendingDups] = useState<{
-    collectionId: string | null;
-    items: Array<DuplicateUpload & { file?: File }>;
-  } | null>(null);
   const [uiZoom, setUiZoom] = useState<number>(() => {
     const raw = Number(localStorage.getItem('lede.uiZoom'));
     return Number.isFinite(raw) && raw >= 0.85 && raw <= 1.3 ? raw : 1;
@@ -210,7 +227,9 @@ export function LibraryPage({
     };
   }, []);
 
-  const prevParsingRef = useRef<Map<string, string>>(new Map());
+  const lastJobs = useRef(new Map<string, ParseJob>());
+  const onReadyRef = useRef(onBackgroundPaperReady);
+  onReadyRef.current = onBackgroundPaperReady;
   const isActiveRef = useRef(isActive);
   isActiveRef.current = isActive;
 
@@ -228,7 +247,8 @@ export function LibraryPage({
     window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600);
   }, []);
 
-  const loadAll = useCallback(async () => {
+  const loadPage = useCallback(async () => {
+    const request = ++pageRequest.current;
     const effectiveStarred = filter.kind === 'starred' || statusOverlay === 'starred';
     const effectiveStatus =
       statusOverlay === 'unread' || statusOverlay === 'reading' || statusOverlay === 'done'
@@ -242,64 +262,120 @@ export function LibraryPage({
       starred: effectiveStarred ? true : undefined,
       sort,
     };
-    const [pRes, cRes, tRes, vRes] = await Promise.all([
-      api.listPapers(params),
-      api.listCollections(),
-      api.listTags(),
-      api.listVocab({}),
-    ]);
-
-    // Detect papers that just finished background parsing while user is on another tab.
-    const nextParsing = new Map<string, string>();
-    for (const p of pRes.items) {
-      if (p.parse_status !== 'ready' && p.parse_status !== 'failed') {
-        nextParsing.set(p.id, p.title);
-      } else if (p.parse_status === 'ready' && prevParsingRef.current.has(p.id)) {
-        if (!isActiveRef.current) {
-          onBackgroundPaperReady?.(p.id, p.title);
-        }
+    try {
+      const result = await api.listPapers({ ...params, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE });
+      if (request !== pageRequest.current) return;
+      setPageError('');
+      setTotal(result.total);
+      setLastRead(result.continue_reading);
+      setCounts(result.counts);
+      if (pageIndex > 0 && pageIndex * PAGE_SIZE >= result.total) {
+        setPageIndex(Math.max(0, Math.ceil(result.total / PAGE_SIZE) - 1));
+        return;
       }
+      for (const paper of result.items) {
+        const prev = lastJobs.current.get(paper.id);
+        if (paper.parse_status === 'ready' && prev && prev.parse_status !== 'ready' && !isActiveRef.current) {
+          onReadyRef.current?.(paper.id, paper.title);
+        }
+        if (isPending(paper)) lastJobs.current.set(paper.id, paper);
+        else lastJobs.current.delete(paper.id);
+      }
+      if (!result.counts.active_jobs) lastJobs.current.clear();
+      setPapers(result.items);
+      setSearchVersion((v) => v + 1);
+    } catch (err) {
+      if (request === pageRequest.current) setPageError(String(err));
+    } finally {
+      if (request === pageRequest.current) setLoading(false);
     }
-    prevParsingRef.current = nextParsing;
+  }, [filter, statusOverlay, sort, pageIndex]);
 
-    setPapers(pRes.items);
-    setCounts(pRes.counts);
+  const loadSidebar = useCallback(async () => {
+    const request = ++metaRequest.current;
+    const [cRes, tRes] = await Promise.all([api.listCollections(), api.listTags()]);
+    if (request !== metaRequest.current) return;
     setCollections(cRes.items);
     setTags(tRes.items);
-    setVocabCount(vRes.total);
-    setLoading(false);
-  }, [filter, statusOverlay, sort, onBackgroundPaperReady]);
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    await Promise.all([loadPage(), loadSidebar()]);
+  }, [loadPage, loadSidebar]);
 
   useEffect(() => {
-    loadAll().catch(() => setLoading(false));
-  }, [loadAll, refreshSignal]);
+    let cancelled = false;
+    // On return from a reader tab, the latest position and note may still be in flight.
+    const sync = refreshSignal > 0
+      ? Promise.all([flushReadingPositions(), flushNoteDrafts()])
+      : Promise.resolve();
+    void sync.then(() => { if (!cancelled) void loadPage(); });
+    return () => { cancelled = true; pageRequest.current++; };
+  }, [loadPage, refreshSignal]);
 
-  // Poll gently while local parsing / metadata extraction tasks are running.
   useEffect(() => {
-    if (counts.active_jobs <= 0) return;
-    const timer = window.setInterval(() => {
-      loadAll().catch(() => {});
-    }, 1300);
-    return () => window.clearInterval(timer);
-  }, [counts.active_jobs, loadAll]);
+    loadSidebar().catch(() => {});
+  }, [loadSidebar, refreshSignal]);
 
-  // Debounced cross-paper full-text search.
+  useEffect(() => {
+    resultsRef.current?.scrollTo({ top: 0 });
+  }, [filter, sort, statusOverlay, pageIndex, query]);
+
+  // One small status request at a time. Re-fetch only the current page at job boundaries.
+  useEffect(() => {
+    if (!counts.active_jobs) return;
+    let cancelled = false;
+    let timer: number;
+    const poll = async () => {
+      try {
+        const jobs = await api.listJobs();
+        if (cancelled) return;
+        const next = new Map(jobs.items.map((job) => [job.id, job]));
+        const previous = lastJobs.current;
+        const finished = [...previous.values()].some((prev) => {
+          const current = next.get(prev.id);
+          return !current || (prev.parse_status !== 'ready' && current.parse_status === 'ready');
+        });
+        if (finished || !jobs.active_jobs || jobs.active_jobs !== counts.active_jobs) {
+          await loadPage();
+        } else {
+          setPapers((prev) => applyJobs(prev, next));
+          setSearchHits((prev) => prev?.map((hit) => {
+            const job = next.get(hit.paper.id);
+            return job ? { ...hit, paper: { ...hit.paper, ...job } } : hit;
+          }) ?? null);
+        }
+        if (!cancelled) lastJobs.current = next;
+      } catch {
+        // Transient service restarts are retried on the next tick.
+      } finally {
+        if (!cancelled) timer = window.setTimeout(poll, 1000);
+      }
+    };
+    timer = window.setTimeout(poll, 650);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [counts.active_jobs, loadPage]);
+
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
       setSearchHits(null);
       return;
     }
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await api.search(trimmed);
-        setSearchHits(res.items);
-      } catch {
-        setSearchHits([]);
+        const res = await api.search(trimmed, controller.signal);
+        if (!controller.signal.aborted) setSearchHits(res.items);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setSearchHits([]);
+          showToast(String(err));
+        }
       }
     }, 180);
-    return () => window.clearTimeout(timer);
-  }, [query, refreshSignal]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [query, searchVersion, showToast]);
 
   const activeCollection = useMemo(
     () => (filter.kind === 'collection' ? collections.find((c) => c.id === filter.id) ?? null : null),
@@ -349,39 +425,44 @@ export function LibraryPage({
     loadAll().catch(() => {});
   };
 
-  const handleRetry = async (paper: Paper) => {
-    const updated = await api.retryPaper(paper.id);
-    setPapers((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-    loadAll().catch(() => {});
+  const changeJob = async (paper: Paper, action: 'retry' | 'cancel') => {
+    try {
+      const updated = await (action === 'retry' ? api.retryPaper(paper.id) : api.cancelPaper(paper.id));
+      setPapers((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      await loadPage();
+    } catch (err) {
+      showToast(String(err));
+    }
   };
 
-  const uploadDroppedFiles = useCallback(
-    async (pdfs: File[], targetCol: string | null) => {
-      try {
-        const res = await api.uploadPdfs(pdfs, targetCol, false);
-        if (res.items.length > 0) {
-          showToast(`${t.library.dropUploaded} (${res.items.length})`);
-          loadAll().catch(() => {});
-        }
-        const dups = res.duplicates ?? [];
-        if (dups.length > 0) {
-          const byName = new Map(pdfs.map((f) => [f.name, f]));
-          setPendingDups({
-            collectionId: targetCol,
-            items: dups.map((d) => ({ ...d, file: byName.get(d.filename) })),
-          });
-        }
-      } catch {
-        setDroppedFiles(pdfs);
+  const handleImported = (count: number) => {
+    showToast(count ? t.library.dropUploaded + ' (' + count + ')' : t.library.addedToCollection);
+    if (count && pageIndex > 0) setPageIndex(0);
+    else void loadPage();
+    loadSidebar().catch(() => {});
+  };
+
+  const uploadDroppedFiles = async (files: File[], collectionId: string | null) => {
+    setWindowDrag(false);
+    try {
+      // Drag-and-drop is always local. Network enrichment requires the explicit import controls.
+      const result = await api.uploadPdfs(files, collectionId);
+      if (result.items.length) handleImported(result.items.length);
+      if (result.duplicates.length || result.errors.length) {
+        setDroppedBatch({ files, collectionId, result });
         setImportOpen(true);
       }
-    },
-    [loadAll, showToast, t.library.dropUploaded],
-  );
+    } catch (err) {
+      showToast(String(err));
+      setDroppedBatch({ files, collectionId });
+      setImportOpen(true);
+    }
+  };
 
   const handleDropOnMain = async (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setWindowDrag(false);
+    if (importOpen) return;
     // Ignore internal paper/collection drag events.
     if (
       e.dataTransfer.types.includes('application/x-lede-paper') ||
@@ -445,10 +526,10 @@ export function LibraryPage({
     return activeCollection?.name ?? t.nav.collections;
   };
 
-  const displayRows: Array<{ paper: Paper; snippet?: string; matchField?: string }> =
-    searchHits !== null
-      ? searchHits.map((h) => ({ paper: h.paper, snippet: h.snippet, matchField: h.match_field }))
-      : papers.map((p) => ({ paper: p }));
+  const displayRows: SearchHit[] = query.trim()
+    ? searchHits ?? []
+    : papers.map((paper) => ({ paper, snippet: '', match_field: '' }));
+  const pageCount = Math.ceil(total / PAGE_SIZE);
 
   const statusPill = (st: ReadingStatus) => {
     if (st === 'reading') {
@@ -474,50 +555,71 @@ export function LibraryPage({
   };
 
   const parseBadge = (paper: Paper) => {
-    if (paper.parse_status === 'ready') return null;
-    if (paper.parse_status === 'failed') {
-      const tip = paper.parse_error_code === 'SCANNED_PDF_UNSUPPORTED' ? t.library.scannedError : paper.parse_error;
-      return (
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--danger)]">
-          <span className="inline-flex items-center gap-1" title={tip}>
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            {paper.parse_error_code === 'SCANNED_PDF_UNSUPPORTED'
-              ? t.library.scannedError
-              : `${t.library.parseFailed}: ${tip || 'Error'}`}
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleRetry(paper);
-            }}
-            className="inline-flex items-center gap-1 rounded border border-[var(--danger)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--danger-soft)]"
-          >
-            <RotateCw className="h-2.5 w-2.5" />
-            {t.library.retry}
-          </button>
-        </div>
-      );
-    }
+    const ready = paper.parse_status === 'ready';
+    const failed = paper.parse_status === 'failed';
+    const cancelled = paper.parse_error_code === 'CANCELLED';
+    const scan = paper.parse_error_code === 'SCANNED_PDF_UNSUPPORTED';
+    const conflict = paper.parse_error_code === 'ANNOTATION_CONFLICT';
+    if (ready && !paper.metadata_pending && !paper.parse_error_code) return null;
     const labelMap = {
       queued: t.library.parseQueued,
       downloading_model: t.library.parseDownloading,
-      parsing: `${t.library.parseParsing} ${paper.parse_progress}%`,
+      parsing: t.library.parseParsing + ' ' + paper.parse_progress + '%',
       extracting_meta: t.library.parseMeta,
+      ready: zh ? '可以阅读 · 正在补全题录' : 'Ready · Fetching metadata',
+      failed: t.library.parseFailed,
     };
+    const reason = cancelled ? (zh ? '已取消' : 'Cancelled')
+      : scan ? (zh ? '扫描件没有文字层，仍可阅读原 PDF' : 'No text layer. You can still read the PDF.')
+      : conflict ? (zh ? '为保留已有批注，已沿用原排版' : 'Previous layout kept to protect annotations')
+      : ready ? (zh ? '重新解析失败，已保留原排版' : 'Reparse failed. Previous layout kept.')
+      : t.library.parseFailed + ' · ' + (paper.parse_error || 'Error');
+    const pending = isPending(paper);
     return (
-      <div className="mt-1 inline-flex items-center gap-1.5 text-[11.5px] text-[var(--accent)]">
-        <Loader2 className="h-3 w-3 animate-spin" />
-        <span>{labelMap[paper.parse_status]}</span>
+      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px]">
+        {pending ? (
+          <span className="inline-flex items-center gap-1 text-[var(--accent)]">
+            <Loader2 className="h-3 w-3 animate-spin" />{labelMap[paper.parse_status]}
+          </span>
+        ) : (
+          <span title={paper.parse_error} className={'inline-flex items-center gap-1 ' +
+            (cancelled || ready || scan ? 'text-[var(--ink-muted)]' : 'text-[var(--danger)]')}>
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />{reason}
+          </span>
+        )}
+        {!ready && paper.parse_error_code !== 'PDF_MISSING' && (
+          <button type="button"
+            onClick={(e) => { e.stopPropagation(); onOpenPaper(paper.id, { title: paper.title, openPdf: true }); }}
+            className="inline-flex items-center gap-1 rounded border border-[var(--accent-ring)] bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
+            <FileText className="h-3 w-3" />{zh ? '先读原 PDF' : 'Read PDF'}
+          </button>
+        )}
+        {pending && (
+          <button type="button" onClick={(e) => { e.stopPropagation(); void changeJob(paper, 'cancel'); }}
+            className="rounded px-1.5 py-0.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]">
+            {t.reader.cancel}
+          </button>
+        )}
+        {failed && !scan && (
+          <button type="button" onClick={(e) => { e.stopPropagation(); void changeJob(paper, 'retry'); }}
+            className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] px-1.5 py-0.5">
+            <RotateCw className="h-2.5 w-2.5" />{t.library.retry}
+          </button>
+        )}
       </div>
     );
   };
 
   const matchLabel = (field?: string) => {
     if (field === 'note') return t.library.matchNote;
-    if (field === 'highlight') return t.library.matchHighlight;
+    if (field === 'highlight') return t.library.childHighlights;
     if (field === 'one_liner') return t.library.matchTakeaway;
     return t.library.matchBody;
+  };
+
+  const editPaper = async (id: string) => {
+    // The paginated list intentionally excludes full abstracts and notes.
+    try { setEditingPaper(await api.getPaper(id)); } catch (err) { showToast(String(err)); }
   };
 
   const activeColorHex = collectionColorHex(activeCollection?.color);
@@ -528,6 +630,7 @@ export function LibraryPage({
         style={{ zoom: uiZoom }}
         className="flex h-full min-h-0 w-full flex-1 overflow-hidden"
         onDragOver={(e) => {
+          if (importOpen) return;
           if (
             e.dataTransfer.types.includes('Files') &&
             !e.dataTransfer.types.includes('application/x-lede-paper') &&
@@ -547,6 +650,7 @@ export function LibraryPage({
         filter={filter}
         onFilterChange={(next) => {
           setQuery('');
+          setPageIndex(0);
           setFilter(next);
           if (next.kind === 'starred' && statusOverlay === 'starred') {
             setStatusOverlay('all');
@@ -561,7 +665,7 @@ export function LibraryPage({
         onMoveCollection={handleMoveCollection}
         onOpenVocab={() => onOpenVocab()}
         onOpenSettings={() => onOpenSettings(false)}
-        vocabCount={vocabCount}
+        vocabCount={counts.vocab}
         updateInfo={updateInfo}
         onDismissUpdate={onDismissUpdate}
         theme={theme}
@@ -591,7 +695,7 @@ export function LibraryPage({
                     <Fragment key={bc.id}>
                       <button
                         type="button"
-                        onClick={() => setFilter({ kind: 'collection', id: bc.id })}
+                        onClick={() => { setPageIndex(0); setFilter({ kind: 'collection', id: bc.id }); }}
                         className="hover:text-[var(--ink)] hover:underline"
                       >
                         {bc.name}
@@ -614,7 +718,7 @@ export function LibraryPage({
                 >
                   {headingLabel()}
                 </h1>
-                <span className="text-[12.5px] tabular-nums text-[var(--ink-faint)]">{displayRows.length}</span>
+                <span className="text-[12.5px] tabular-nums text-[var(--ink-faint)]">{query.trim() ? displayRows.length : total}</span>
                 {activeCollection && !query.trim() && (
                   <button
                     type="button"
@@ -641,8 +745,9 @@ export function LibraryPage({
                 <input
                   type="search"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t.library.searchPlaceholder}
+                  maxLength={200}
+                  onChange={(e) => { setSearchHits(null); setQuery(e.target.value); }}
+                  placeholder={zh ? '搜论文、笔记、高亮或批注…' : 'Search papers, notes or highlights…'}
                   className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] py-1.5 pr-8 pl-8.5 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:bg-[var(--elevated)] focus:outline-none"
                 />
                 {query && (
@@ -659,7 +764,8 @@ export function LibraryPage({
 
               <select
                 value={sort}
-                onChange={(e) => setSort(e.target.value)}
+                disabled={Boolean(query.trim())}
+                onChange={(e) => { setPageIndex(0); setSort(e.target.value); }}
                 aria-label="Sort papers"
                 className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
               >
@@ -684,7 +790,7 @@ export function LibraryPage({
               <button
                 type="button"
                 onClick={() => {
-                  setDroppedFiles(undefined);
+                  setDroppedBatch(undefined);
                   setImportOpen(true);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-sm)] transition-colors hover:bg-[var(--accent-hover)]"
@@ -712,7 +818,7 @@ export function LibraryPage({
                   <button
                     key={id}
                     type="button"
-                    onClick={() => setStatusOverlay(id)}
+                    onClick={() => { setPageIndex(0); setStatusOverlay(id); }}
                     className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors ${
                       active
                         ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)] ring-1 ring-[var(--accent-ring)]'
@@ -727,8 +833,19 @@ export function LibraryPage({
           )}
         </header>
 
-        <div className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
-          {libGuideOpen && !query.trim() && counts.total > 0 && (
+        <div ref={resultsRef} className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
+          {lastRead && filter.kind === 'all' && statusOverlay === 'all' && !query.trim() && !pageIndex && (
+            <button type="button"
+              onClick={() => onOpenPaper(lastRead.id, { title: lastRead.title, blockId: lastRead.last_block_id || null })}
+              className="mb-4 flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-3 text-left transition-colors hover:border-[var(--accent-ring)] hover:bg-[var(--accent-soft)]">
+              <BookOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="shrink-0 text-[12.5px] font-medium text-[var(--accent)]">{zh ? '继续阅读' : 'Continue reading'}</span>
+              <span className="flex-1 truncate text-[14.5px] font-medium" style={{ fontFamily: 'var(--font-reading-serif)' }}>{lastRead.title}</span>
+              <span className="text-[12px] tabular-nums text-[var(--ink-muted)]">{Math.round(lastRead.scroll_ratio * 100)}%</span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+            </button>
+          )}
+          {libGuideOpen && !query.trim() && !pageIndex && counts.total > 0 && (
             <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3.5 shadow-[var(--shadow-sm)]">
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
                 {[
@@ -765,7 +882,7 @@ export function LibraryPage({
             </div>
           )}
 
-          {showLlmGuide && (
+          {showLlmGuide && !libGuideOpen && counts.total > 0 && !query.trim() && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-[12.5px] text-[var(--ink-secondary)]">
               <span>{t.library.llmGuideText}</span>
               <div className="flex items-center gap-2">
@@ -800,7 +917,12 @@ export function LibraryPage({
             />
           )}
 
-          {loading ? (
+          {pageError ? (
+            <div className="py-10 text-center text-[13px] text-[var(--danger)]" role="alert">
+              {pageError}
+              <button className="ml-3 underline" onClick={() => void loadPage()}>{t.library.retry}</button>
+            </div>
+          ) : loading || (query.trim() && !searchHits) ? (
             <div className="flex h-52 items-center justify-center text-[var(--ink-faint)]">
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
@@ -825,7 +947,7 @@ export function LibraryPage({
                 <button
                   type="button"
                   onClick={() => {
-                    setDroppedFiles(undefined);
+                    setDroppedBatch(undefined);
                     setImportOpen(true);
                   }}
                   className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-[13.5px] font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
@@ -860,6 +982,7 @@ export function LibraryPage({
                 onClick={() => {
                   setQuery('');
                   setStatusOverlay('all');
+                  setPageIndex(0);
                   setFilter({ kind: 'all' });
                 }}
                 className="mt-3 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
@@ -882,8 +1005,13 @@ export function LibraryPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
-                  {displayRows.map(({ paper, snippet, matchField }) => {
+                  {displayRows.map((hit) => {
+                    const { paper, snippet, match_field: matchField } = hit;
                     const isReady = paper.parse_status === 'ready';
+                    const open = () => {
+                      if (paper.parse_error_code === 'PDF_MISSING') return;
+                      onOpenPaper(paper.id, { title: paper.title, ...searchTarget(hit), openPdf: !isReady });
+                    };
                     const isExpanded = expandedIds.has(paper.id);
                     const hasNote = paper.has_note ?? Boolean(paper.note_md?.trim());
                     const noteExcerpt =
@@ -909,9 +1037,9 @@ export function LibraryPage({
                             e.dataTransfer.setData('application/x-lede-paper', paper.id);
                             e.dataTransfer.effectAllowed = 'copyMove';
                           }}
-                          onClick={() => isReady && onOpenPaper(paper.id, { title: paper.title })}
+                          onClick={open}
                           className={`group transition-colors ${
-                            isReady ? 'cursor-pointer hover:bg-[var(--surface-subtle)]' : 'opacity-90'
+                            paper.parse_error_code !== 'PDF_MISSING' ? 'cursor-pointer hover:bg-[var(--surface-subtle)]' : 'opacity-90'
                           } ${isExpanded ? 'bg-[var(--surface-subtle)]/40' : ''}`}
                         >
                           <td className="py-3.5 pr-1 align-top">
@@ -952,12 +1080,18 @@ export function LibraryPage({
                           </td>
                           <td className="py-3.5 pr-5 align-top">
                             <div className="flex items-start gap-2">
-                              <span
-                                className="text-[15px] leading-snug font-medium text-[var(--ink)] group-hover:text-[var(--accent)]"
+                              <button type="button"
+                                disabled={paper.parse_error_code === 'PDF_MISSING'}
+                                className="text-left text-[15px] leading-snug font-medium text-[var(--ink)] group-hover:text-[var(--accent)]"
                                 style={{ fontFamily: 'var(--font-reading-serif)' }}
                               >
                                 {paper.title}
-                              </span>
+                              </button>
+                              {paper.arxiv_id && /v\d+$/i.test(paper.arxiv_id) && (
+                                <span className="shrink-0 text-[11px] text-[var(--ink-muted)]" title={'arXiv ' + paper.arxiv_id}>
+                                  {paper.arxiv_id.match(/v\d+$/i)?.[0]}
+                                </span>
+                              )}
                             </div>
                             {paper.one_liner && (
                               <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-[var(--ink-muted)]">
@@ -967,7 +1101,7 @@ export function LibraryPage({
                             {snippet && (
                               <p className="mt-1.5 rounded-md border border-[var(--border)] bg-[var(--elevated)] px-2.5 py-1 text-[12px] text-[var(--ink-secondary)]">
                                 <span className="mr-1.5 font-medium text-[var(--accent)]">{matchLabel(matchField)}</span>
-                                {renderSnippet(snippet)}
+                                {renderSnippet(snippet, query.trim())}
                               </p>
                             )}
                             {(paper.tags.length > 0 || (hasExtras && !isExpanded)) && (
@@ -1051,7 +1185,7 @@ export function LibraryPage({
                                 title={t.library.editMeta}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setEditingPaper(paper);
+                                  void editPaper(paper.id);
                                 }}
                                 className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
                               >
@@ -1092,12 +1226,12 @@ export function LibraryPage({
                                 <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[12.5px] transition-colors hover:bg-[var(--shell-hover)]">
                                   <button
                                     type="button"
-                                    disabled={!isReady}
-                                    onClick={() => isReady && onOpenPaper(paper.id, { title: paper.title })}
+                                    disabled={paper.parse_error_code === 'PDF_MISSING'}
+                                    onClick={open}
                                     className="flex min-w-0 flex-1 items-center gap-2 text-left text-[var(--ink)] disabled:cursor-default disabled:opacity-60"
                                   >
                                     <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                                    <span className="shrink-0 font-medium">{t.library.childPdf}</span>
+                                    <span className="shrink-0 font-medium">{isReady ? t.library.childPdf : (zh ? '原 PDF' : 'Original PDF')}</span>
                                     {paper.pdf_filename && (
                                       <span className="truncate text-[12px] text-[var(--ink-faint)]">
                                         {paper.pdf_filename}
@@ -1181,6 +1315,24 @@ export function LibraryPage({
           )}
         </div>
 
+        {pageCount > 1 && !query.trim() && (
+          <nav aria-label={zh ? '论文分页' : 'Paper pages'}
+            className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-7 py-2.5 text-[12.5px]">
+            <span className="mr-auto tabular-nums text-[var(--ink-muted)]">
+              {pageIndex * PAGE_SIZE + 1}–{Math.min(total, (pageIndex + 1) * PAGE_SIZE)} / {total}
+            </span>
+            <button type="button" disabled={!pageIndex} onClick={() => setPageIndex(pageIndex - 1)}
+              className="rounded-md border border-[var(--border)] px-2 py-1 hover:bg-[var(--shell-hover)] disabled:opacity-40">
+              {zh ? '上一页' : 'Previous'}
+            </button>
+            <span aria-live="polite" className="tabular-nums">{pageIndex + 1} / {pageCount}</span>
+            <button type="button" disabled={pageIndex + 1 >= pageCount} onClick={() => setPageIndex(pageIndex + 1)}
+              className="rounded-md border border-[var(--border)] px-2 py-1 hover:bg-[var(--shell-hover)] disabled:opacity-40">
+              {zh ? '下一页' : 'Next'}
+            </button>
+          </nav>
+        )}
+
         {windowDrag && (
           <div className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] backdrop-blur-xs">
             <p className="text-[16px] font-medium text-[var(--accent)]">{t.importModal.dropTitle}</p>
@@ -1199,7 +1351,7 @@ export function LibraryPage({
         collections={collections}
         onClose={() => setEditingPaper(null)}
         onUpdated={(updated) => {
-          setEditingPaper(updated);
+          setEditingPaper((current) => current?.id === updated.id ? updated : current);
           loadAll().catch(() => {});
         }}
         onDeleted={() => {
@@ -1208,84 +1360,17 @@ export function LibraryPage({
         }}
       />
 
-      <ImportModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        collections={collections}
-        defaultCollectionId={filter.kind === 'collection' ? filter.id : null}
-        modelStatus={modelStatus}
-        initialFiles={droppedFiles}
-        onImported={() => loadAll().catch(() => {})}
-        onOpenPaper={(pid, title) => onOpenPaper(pid, { title })}
-      />
-
-      {/* Duplicate PDF confirmation modal for direct drag-and-drop */}
-      <ModalDialog
-        open={Boolean(pendingDups)}
-        onClose={() => setPendingDups(null)}
-        title={t.library.duplicateTitle}
-        footer={
-          <button
-            type="button"
-            onClick={() => setPendingDups(null)}
-            className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
-          >
-            {t.settings.close}
-          </button>
-        }
-      >
-        {pendingDups && (
-          <div className="space-y-3">
-            <p className="text-[13px] text-[var(--ink-secondary)]">{t.library.duplicateDesc}</p>
-            <div className="space-y-2">
-              {pendingDups.items.map((dup, idx) => (
-                <div
-                  key={`${dup.filename}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13.5px] font-medium text-[var(--ink)]">
-                      {dup.existing_paper.title}
-                    </div>
-                    <div className="truncate text-[11.5px] text-[var(--ink-faint)]">{dup.filename}</div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingDups(null);
-                        onOpenPaper(dup.existing_paper.id, { title: dup.existing_paper.title });
-                      }}
-                      className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
-                    >
-                      {t.library.openExisting}
-                    </button>
-                    {dup.file && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!dup.file) return;
-                          await api.uploadPdfs([dup.file], pendingDups.collectionId, true);
-                          showToast(`${t.library.dropUploaded} (1)`);
-                          loadAll().catch(() => {});
-                          setPendingDups((prev) => {
-                            if (!prev) return null;
-                            const next = prev.items.filter((x) => x !== dup);
-                            return next.length > 0 ? { ...prev, items: next } : null;
-                          });
-                        }}
-                        className="rounded-lg border border-[var(--border-strong)] bg-[var(--elevated)] px-3 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
-                      >
-                        {t.library.importCopy}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </ModalDialog>
+      {importOpen && (
+        <ImportModal
+          onClose={() => { setImportOpen(false); setDroppedBatch(undefined); }}
+          collections={collections}
+          defaultCollectionId={filter.kind === 'collection' ? filter.id : null}
+          modelStatus={modelStatus}
+          droppedBatch={droppedBatch}
+          onImported={handleImported}
+          onOpenPaper={(pid, title, openPdf) => onOpenPaper(pid, { title, openPdf })}
+        />
+      )}
       </div>
 
       {zoomOsd && (

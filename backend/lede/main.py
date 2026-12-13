@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -13,11 +14,13 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import FRONTEND_DIST_DIR, AppConfig, load_config, safe_resolve
 from .db import Database
-from .routers import annotations, backup, collections, model, papers, search, settings, translate, vocab
+from .routers import annotations, backup, collections, library, model, papers, search, settings, translate, vocab, zotero
+from .services.backup import recover_interrupted_restore
 from .services.job_queue import ParseJobQueue
 from .services.layout_detector import LayoutDetector
 from .services.llm_client import LLMClient
 from .services.model_manager import ModelManager
+from .services.sample_loader import refresh_sample_words
 from .settings_store import SettingsStore
 from .state import AppServices
 
@@ -25,6 +28,63 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
+
+
+# HTTPX includes the entire query string (including paper titles) in its INFO records.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+class LibrarySnapshotGate:
+    """Drain current API requests before a snapshot so no writer crosses a library swap."""
+
+    def __init__(self, app):
+        self.app = app
+        self.condition = asyncio.Condition()
+        self.exclusive = False
+        self.active = 0
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "").rstrip("/")
+        if scope["type"] != "http" or not path.startswith("/api/") or path == "/api/health":
+            return await self.app(scope, receive, send)
+        snapshot = path in {"/api/backup/restore", "/api/backup/export"}
+        async with self.condition:
+            await self.condition.wait_for(lambda: not self.exclusive)
+            if snapshot:
+                self.exclusive = True
+                try:
+                    await self.condition.wait_for(lambda: not self.active)
+                except BaseException:
+                    self.exclusive = False
+                    self.condition.notify_all()
+                    raise
+            self.active += 1
+
+        released = False
+
+        async def release():
+            nonlocal released
+            async with self.condition:
+                if released:
+                    return
+                released = True
+                self.active -= 1
+                if snapshot:
+                    self.exclusive = False
+                self.condition.notify_all()
+
+        async def start_export(message):
+            # The finished ZIP is immutable. A slow transfer or a native Save dialog
+            # must not block note saves once the snapshot has been created.
+            if message["type"] == "http.response.start":
+                await release()
+            await send(message)
+
+        try:
+            await self.app(scope, receive, start_export if path == "/api/backup/export" else send)
+        finally:
+            if not released:
+                await release()
 
 
 def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_DIST_DIR) -> FastAPI:
@@ -62,7 +122,9 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         cfg.ensure_dirs()
+        recover_interrupted_restore(cfg)
         db.init_schema()
+        refresh_sample_words(db)
         db.recover_stranded_jobs()
         job_queue.start()
         try:
@@ -72,6 +134,7 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
 
     app = FastAPI(title="Lede", version=__version__, lifespan=lifespan)
     app.state.services = services
+    app.add_middleware(LibrarySnapshotGate)
 
     # Strict loopback CORS for Vite local development server only.
     app.add_middleware(
@@ -91,10 +154,12 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
         return {"ok": True, "version": __version__}
 
     for r in (
+        library.router,
         papers.router,
         collections.router,
         translate.router,
         vocab.router,
+        zotero.router,
         annotations.router,
         search.router,
         settings.router,

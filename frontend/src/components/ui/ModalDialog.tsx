@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 
 interface ModalDialogProps {
   open: boolean;
+  locked?: boolean;
   onClose: () => void;
   title: string;
   size?: 'default' | 'wide';
@@ -10,7 +11,7 @@ interface ModalDialogProps {
   footer?: ReactNode;
 }
 
-export function ModalDialog({ open, onClose, title, size = 'default', children, footer }: ModalDialogProps) {
+export function ModalDialog({ open, locked = false, onClose, title, size = 'default', children, footer }: ModalDialogProps) {
   const ref = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
 
@@ -27,7 +28,7 @@ export function ModalDialog({ open, onClose, title, size = 'default', children, 
   // Mandatory fallback for browsers without native <dialog closedby="any"> support.
   useEffect(() => {
     const el = ref.current;
-    if (!el || 'closedBy' in HTMLDialogElement.prototype) return;
+    if (!el || locked || 'closedBy' in HTMLDialogElement.prototype) return;
     const handleClick = (event: MouseEvent) => {
       if (event.target !== el) return;
       const rect = el.getBoundingClientRect();
@@ -40,16 +41,17 @@ export function ModalDialog({ open, onClose, title, size = 'default', children, 
     };
     el.addEventListener('click', handleClick);
     return () => el.removeEventListener('click', handleClick);
-  }, []);
+  }, [open, locked]);
 
   if (!open) return null;
 
   return (
     <dialog
       ref={ref}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: locked ? 'none' : 'any' } as Record<string, string>)}
       aria-labelledby={titleId}
       data-size={size}
+      onCancel={e => { if (locked) e.preventDefault(); }}
       onClose={onClose}
       className="lede-dialog"
     >
@@ -60,6 +62,7 @@ export function ModalDialog({ open, onClose, title, size = 'default', children, 
           </h2>
           <button
             type="button"
+            disabled={locked}
             onClick={() => ref.current?.close()}
             aria-label="Close"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"

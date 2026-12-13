@@ -186,6 +186,17 @@ class Database:
                 conn.execute("ALTER TABLE papers ADD COLUMN pdf_sha256 TEXT NOT NULL DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_sha256 ON papers(pdf_sha256)")
 
+            for field in ("online_metadata", "llm_metadata"):
+                if field not in paper_cols:
+                    conn.execute(f"ALTER TABLE papers ADD COLUMN {field} INTEGER NOT NULL DEFAULT 0")
+            if "last_read_at" not in paper_cols:
+                conn.execute("ALTER TABLE papers ADD COLUMN last_read_at TEXT NOT NULL DEFAULT ''")
+                conn.execute("UPDATE papers SET last_read_at=updated_at WHERE last_block_id <> '' OR scroll_ratio > 0")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_last_read ON papers(last_read_at DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_created ON papers(created_at DESC, id DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_parse ON papers(parse_status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_library ON papers(reading_status, starred, parse_status, online_metadata, llm_metadata)")
+
             col_cols = {r["name"] for r in conn.execute("PRAGMA table_info(collections)").fetchall()}
             if "color" not in col_cols:
                 conn.execute("ALTER TABLE collections ADD COLUMN color TEXT NOT NULL DEFAULT ''")
@@ -193,7 +204,7 @@ class Database:
                 conn.execute("ALTER TABLE collections ADD COLUMN note_md TEXT NOT NULL DEFAULT ''")
 
             conn.execute(
-                "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('version', '2')"
+                "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('version', '3')"
             )
 
     def recover_stranded_jobs(self) -> int:
@@ -202,9 +213,8 @@ class Database:
             cur = conn.execute(
                 """
                 UPDATE papers
-                SET parse_status = 'failed',
-                    parse_error_code = 'INTERRUPTED',
-                    parse_error = 'Parsing was interrupted when the server restarted. Click retry to parse again.',
+                SET parse_status = 'queued', parse_progress = 0,
+                    parse_error_code = '', parse_error = '',
                     updated_at = ?
                 WHERE parse_status IN ('queued', 'downloading_model', 'parsing', 'extracting_meta')
                 """,

@@ -110,23 +110,40 @@ def load_sample_paper(config: AppConfig, db: Database) -> dict:
                 tid = t_row["id"]
             conn.execute("INSERT OR IGNORE INTO paper_tags(paper_id, tag_id) VALUES (?, ?)", (paper_id, tid))
 
-        # Seed a couple of pre-cached sample word translations so first-run visitors can click immediately without an API key.
-        for seed in meta.get("cached_words", []):
-            for lang in ("简体中文", "English"):
-                payload = seed["translations"].get(lang)
-                if not payload:
-                    continue
-                ck = _cache_key("word", lang, seed["word"], seed["sentence"])
-                ctx_hash = hashlib.sha256(" ".join(seed["sentence"].lower().split()).encode("utf-8")).hexdigest()[:16]
+        _seed_words(conn, meta, parsed)
+
+        sync_paper_fts(conn, paper_id)
+
+    return {"id": paper_id, "created": True}
+
+def _seed_words(conn, meta: dict, parsed: dict) -> None:
+    # Cache keys include the sentence. The example tip mentions both of the method terms.
+    tip = next((b["text"] for b in parsed["blocks"] if b["id"] == "p1-b5"), "")
+    now = utc_now()
+    for seed in meta.get("cached_words", []):
+        word = seed["word"]
+        contexts = [seed["sentence"]]
+        if word in tip:
+            contexts.append(tip)
+        for sentence in contexts:
+            ctx_hash = hashlib.sha256(" ".join(sentence.lower().split()).encode()).hexdigest()[:16]
+            for lang, payload in seed["translations"].items():
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO translation_cache(
                         cache_key, kind, target_lang, source_text, context_hash, payload_json, model, created_at
                     ) VALUES (?, 'word', ?, ?, ?, ?, 'sample-cache', ?)
                     """,
-                    (ck, lang, seed["word"], ctx_hash, json.dumps(payload, ensure_ascii=False), now),
+                    (_cache_key("word", lang, word, sentence), lang, word, ctx_hash,
+                     json.dumps(payload, ensure_ascii=False), now),
                 )
 
-        sync_paper_fts(conn, paper_id)
 
-    return {"id": paper_id, "created": True}
+def refresh_sample_words(db: Database) -> None:
+    """Upgrade existing demo libraries without replacing their paper, notes or highlights."""
+    with db.connect() as conn:
+        if not conn.execute("SELECT 1 FROM papers WHERE is_sample = 1 LIMIT 1").fetchone():
+            return
+        meta, blocks = SAMPLE_DIR / "metadata.json", SAMPLE_DIR / "blocks.json"
+        if meta.is_file() and blocks.is_file():
+            _seed_words(conn, json.loads(meta.read_text("utf-8")), json.loads(blocks.read_text("utf-8")))

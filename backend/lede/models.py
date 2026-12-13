@@ -160,6 +160,8 @@ class DataDirUpdateRequest(BaseModel):
 
 
 class ArxivImportRequest(BaseModel):
+    online_metadata: bool = False
+    llm_metadata: bool = False
     items: list[str] = Field(min_length=1, max_length=20)
     collection_id: str | None = None
     force: bool = False

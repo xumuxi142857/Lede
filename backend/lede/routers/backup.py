@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import sqlite3
+import zipfile
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -21,13 +24,17 @@ def _safe_unlink(path: Path) -> None:
 
 
 @router.get("/export")
-def export_backup(
+async def export_backup(
     background_tasks: BackgroundTasks,
     services: AppServices = Depends(get_services),
 ):
     services.config.ensure_dirs()
     tmp_zip = services.config.backups_tmp_dir / f"lede-backup-{uuid.uuid4().hex}.zip"
-    create_backup_zip(services.config, services.db, tmp_zip)
+    try:
+        async with services.job_queue.pause_lock():
+            await asyncio.to_thread(create_backup_zip, services.config, services.db, tmp_zip)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     background_tasks.add_task(_safe_unlink, tmp_zip)
     return FileResponse(
@@ -53,8 +60,11 @@ async def restore_backup(
                 out.write(chunk)
         await file.close()
         async with services.job_queue.pause_lock():
-            return restore_backup_zip(services.config, services.db, tmp_upload)
-    except ValueError as exc:
+            result = await asyncio.to_thread(restore_backup_zip, services.config, services.db, tmp_upload)
+            services.db.recover_stranded_jobs()
+            services.job_queue.resume_pending()
+            return result
+    except (ValueError, sqlite3.DatabaseError, zipfile.BadZipFile) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         _safe_unlink(tmp_upload)

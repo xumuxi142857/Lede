@@ -4,19 +4,22 @@ import hashlib
 import json
 import re
 import shutil
+import sqlite3
 import uuid
 from pathlib import Path
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
+from .. import __version__
 from ..config import safe_resolve
-from ..db import delete_paper_fts, get_descendant_collection_ids, sync_paper_fts, utc_now
+from ..db import delete_paper_fts, sync_paper_fts, utc_now
 from ..models import ArxivImportRequest, PaperUpdateRequest
 from ..services.exporter import export_paper_markdown
-from ..services.metadata_enricher import EnrichedMetadata, enrich_paper_metadata
+from ..services.metadata_enricher import metadata_from_document
 from ..services.sample_loader import load_sample_paper
 from ..services.venues import derive_venue_short
 from ..state import AppServices, get_services
@@ -66,14 +69,12 @@ def _find_duplicate_paper(conn, services: AppServices, digest: str, arxiv_id: st
                 conn.execute("UPDATE papers SET pdf_sha256 = ? WHERE id = ?", (calc, pid))
                 if calc == digest:
                     return conn.execute("SELECT * FROM papers WHERE id = ?", (pid,)).fetchone()
-    if arxiv_id:
-        base_id = re.sub(r"v\d+$", "", arxiv_id, flags=re.IGNORECASE)
-        existing = conn.execute(
-            "SELECT * FROM papers WHERE arxiv_id = ? OR arxiv_id = ? OR arxiv_id LIKE ? LIMIT 1",
-            (arxiv_id, base_id, f"{base_id}v%"),
+    # An unversioned arXiv URL can point to a newer PDF tomorrow. Only
+    # explicit versions are immutable enough to skip downloading and hashing.
+    if arxiv_id and re.search(r"v\d+$", arxiv_id, flags=re.IGNORECASE):
+        return conn.execute(
+            "SELECT * FROM papers WHERE arxiv_id = ? COLLATE NOCASE LIMIT 1", (arxiv_id,)
         ).fetchone()
-        if existing is not None:
-            return existing
     return None
 
 
@@ -87,35 +88,39 @@ def _extract_note_excerpt(note_md: str, limit: int = 96) -> str:
     return ""
 
 
-def _serialize_paper_row(conn, row) -> dict:
+def _paper_relations(conn, ids: list[str]) -> dict[str, dict]:
+    """Read the four associations per page, including empty sets, without per-row queries."""
+    result = {pid: {"collections": [], "tags": [], "highlights": 0, "vocab": 0} for pid in ids}
+    for i in range(0, len(ids), 400):
+        batch = ids[i : i + 400]
+        marks = ",".join("?" for _ in batch)
+        for pid, cid in conn.execute(
+            f"SELECT paper_id, collection_id FROM paper_collections WHERE paper_id IN ({marks})", batch
+        ):
+            result[pid]["collections"].append(cid)
+        for pid, tag in conn.execute(
+            f"SELECT pt.paper_id, t.name FROM paper_tags pt JOIN tags t ON t.id = pt.tag_id "
+            f"WHERE pt.paper_id IN ({marks}) ORDER BY t.name COLLATE NOCASE", batch
+        ):
+            result[pid]["tags"].append(tag)
+        for table, key in (("highlights", "highlights"), ("vocab_entries", "vocab")):
+            for pid, count in conn.execute(
+                f"SELECT paper_id, COUNT(*) FROM {table} WHERE paper_id IN ({marks}) GROUP BY paper_id", batch
+            ):
+                result[pid][key] = count
+    return result
+
+
+def _serialize_paper_row(conn, row, relations: dict | None = None, *, compact: bool = False) -> dict:
     pid = row["id"]
-    col_ids = [
-        r["collection_id"]
-        for r in conn.execute("SELECT collection_id FROM paper_collections WHERE paper_id = ?", (pid,)).fetchall()
-    ]
-    tag_names = [
-        r["name"]
-        for r in conn.execute(
-            """
-            SELECT t.name FROM tags t
-            JOIN paper_tags pt ON pt.tag_id = t.id
-            WHERE pt.paper_id = ?
-            ORDER BY t.name COLLATE NOCASE
-            """,
-            (pid,),
-        ).fetchall()
-    ]
+    rel = (relations if relations is not None else _paper_relations(conn, [pid]))[pid]
+    col_ids, tag_names = rel["collections"], rel["tags"]
+    highlight_count, vocab_count = rel["highlights"], rel["vocab"]
     authors = json.loads(row["authors_json"] or "[]")
     meta_sources = json.loads(row["meta_sources_json"] or "{}")
     note_md = row["note_md"] or ""
-    has_note = bool(note_md.strip())
+    has_note = bool(row["has_note"]) if compact else bool(note_md.strip())
     note_excerpt = _extract_note_excerpt(note_md) if has_note else ""
-    highlight_count = int(
-        conn.execute("SELECT COUNT(*) FROM highlights WHERE paper_id = ?", (pid,)).fetchone()[0]
-    )
-    vocab_count = int(
-        conn.execute("SELECT COUNT(*) FROM vocab_entries WHERE paper_id = ?", (pid,)).fetchone()[0]
-    )
     return {
         "id": pid,
         "title": row["title"],
@@ -123,7 +128,10 @@ def _serialize_paper_row(conn, row) -> dict:
         "first_author": row["first_author"],
         "second_author": row["second_author"],
         "venue": row["venue"],
-        "venue_short": row["venue_short"] or derive_venue_short(row["venue"] or ""),
+        "venue_short": (
+            row["venue_short"] if meta_sources.get("venue_short") == "manual"
+            else row["venue_short"] or derive_venue_short(row["venue"] or "")
+        ),
         "year": row["year"],
         "doi": row["doi"],
         "arxiv_id": row["arxiv_id"],
@@ -132,6 +140,7 @@ def _serialize_paper_row(conn, row) -> dict:
         "one_liner": row["one_liner"],
         "reading_status": row["reading_status"],
         "starred": bool(row["starred"]),
+        "metadata_pending": row["parse_status"] == "ready" and bool(row["online_metadata"] or row["llm_metadata"]),
         "parse_status": row["parse_status"],
         "parse_progress": row["parse_progress"],
         "parse_error_code": row["parse_error_code"],
@@ -140,7 +149,7 @@ def _serialize_paper_row(conn, row) -> dict:
         "pdf_filename": row["pdf_filename"],
         "last_block_id": row["last_block_id"],
         "scroll_ratio": row["scroll_ratio"],
-        "note_md": note_md,
+        "note_md": "" if compact else note_md,
         "has_note": has_note,
         "note_excerpt": note_excerpt,
         "highlight_count": highlight_count,
@@ -190,87 +199,53 @@ def _content_disposition(filename: str, fallback: str) -> str:
     return f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_quoted}"
 
 
-@router.get("")
-def list_papers(
-    collection_id: str | None = Query(default=None),
-    uncategorized: bool | None = Query(default=None),
-    tag: str | None = Query(default=None),
-    status: str | None = Query(default=None),
-    starred: bool | None = Query(default=None),
-    sort: str = Query(default="created_desc"),
-    services: AppServices = Depends(get_services),
-) -> dict:
-    order_map = {
-        "created_desc": "p.created_at DESC",
-        "created_asc": "p.created_at ASC",
-        "updated_desc": "p.updated_at DESC",
-        "year_desc": "COALESCE(p.year, 0) DESC, p.created_at DESC",
-        "year_asc": "CASE WHEN p.year IS NULL THEN 1 ELSE 0 END ASC, p.year ASC, p.created_at DESC",
-        "title_asc": "p.title COLLATE NOCASE ASC",
-        "venue_asc": "CASE WHEN p.venue_short = '' THEN 1 ELSE 0 END ASC, p.venue_short COLLATE NOCASE ASC, p.title COLLATE NOCASE ASC",
-    }
-    order_sql = order_map.get(sort, "p.created_at DESC")
-
+def _register_import(
+    services: AppServices, *, paper_id: str, filename: str, digest: str, collection_id: str | None,
+    force: bool, online_metadata: bool, llm_metadata: bool, arxiv_id: str = "",
+) -> tuple[dict, bool]:
+    """Commit one file independently so other batch entries can succeed."""
     with services.db.connect() as conn:
-        clauses: list[str] = []
-        params: list = []
-        if uncategorized is True:
-            clauses.append("p.id NOT IN (SELECT DISTINCT paper_id FROM paper_collections)")
-        elif collection_id:
-            desc_ids = get_descendant_collection_ids(conn, collection_id)
-            placeholders = ",".join("?" for _ in desc_ids)
-            clauses.append(
-                f"p.id IN (SELECT paper_id FROM paper_collections WHERE collection_id IN ({placeholders}))"
-            )
-            params.extend(desc_ids)
-        if tag:
-            clauses.append(
-                """
-                p.id IN (
-                    SELECT pt.paper_id FROM paper_tags pt
-                    JOIN tags t ON t.id = pt.tag_id
-                    WHERE t.name = ?
-                )
-                """
-            )
-            params.append(tag.strip())
-        if status in ("unread", "reading", "done"):
-            clauses.append("p.reading_status = ?")
-            params.append(status)
-        if starred is True:
-            clauses.append("p.starred = 1")
-
-        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        rows = conn.execute(f"SELECT p.* FROM papers p {where_sql} ORDER BY {order_sql}", params).fetchall()
-        items = [_serialize_paper_row(conn, r) for r in rows]
-
-        counts_row = conn.execute(
+        conn.execute("BEGIN IMMEDIATE")
+        if not force:
+            existing = _find_duplicate_paper(conn, services, digest, arxiv_id)
+            if existing is not None:
+                return {
+                    "filename": filename,
+                    "reason": "sha256" if existing["pdf_sha256"] == digest else "arxiv",
+                    "existing_paper": _serialize_paper_row(conn, existing),
+                }, False
+        title = f"arXiv:{arxiv_id}" if arxiv_id else (Path(filename).stem.replace("_", " ").strip() or "Untitled Paper")
+        now = utc_now()
+        conn.execute(
             """
-            SELECT
-                COUNT(*) AS total,
-                SUM(CASE WHEN starred = 1 THEN 1 ELSE 0 END) AS starred,
-                SUM(CASE WHEN reading_status = 'unread' THEN 1 ELSE 0 END) AS unread,
-                SUM(CASE WHEN reading_status = 'reading' THEN 1 ELSE 0 END) AS reading,
-                SUM(CASE WHEN reading_status = 'done' THEN 1 ELSE 0 END) AS done,
-                SUM(CASE WHEN parse_status IN ('queued', 'downloading_model', 'parsing', 'extracting_meta') THEN 1 ELSE 0 END) AS active_jobs
-            FROM papers
-            """
-        ).fetchone()
-        uncat_count = int(
-            conn.execute(
-                "SELECT COUNT(*) FROM papers WHERE id NOT IN (SELECT DISTINCT paper_id FROM paper_collections)"
-            ).fetchone()[0]
+            INSERT INTO papers(
+                id, title, arxiv_id, pdf_filename, pdf_sha256, created_at, updated_at, online_metadata, llm_metadata
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (paper_id, title, arxiv_id, filename, digest, now, now, online_metadata, llm_metadata),
         )
-        counts = {
-            "total": int(counts_row["total"] or 0),
-            "uncategorized": uncat_count,
-            "starred": int(counts_row["starred"] or 0),
-            "unread": int(counts_row["unread"] or 0),
-            "reading": int(counts_row["reading"] or 0),
-            "done": int(counts_row["done"] or 0),
-            "active_jobs": int(counts_row["active_jobs"] or 0),
-        }
-        return {"items": items, "counts": counts}
+        if collection_id:
+            _set_paper_collections(conn, paper_id, [collection_id])
+        sync_paper_fts(conn, paper_id)
+        row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+        return _serialize_paper_row(conn, row), True
+
+
+def _copy_upload(upload: UploadFile, path: Path, limit: int) -> str:
+    hasher = hashlib.sha256()
+    total = 0
+    with path.open("wb") as out:
+        for chunk in iter(lambda: upload.file.read(1024 * 1024), b""):
+            if not total and not chunk.startswith(PDF_MAGIC):
+                raise ValueError("Invalid PDF header.")
+            total += len(chunk)
+            if total > limit:
+                raise OverflowError(f"PDF exceeds the {limit // (1024 * 1024)} MB upload limit.")
+            hasher.update(chunk)
+            out.write(chunk)
+    if not total:
+        raise ValueError("Empty PDF file.")
+    return hasher.hexdigest()
 
 
 @router.post("/upload")
@@ -278,84 +253,51 @@ async def upload_pdfs(
     files: list[UploadFile] = File(...),
     collection_id: str | None = Form(default=None),
     force: bool = Form(default=False),
+    online_metadata: bool = Form(default=False),
+    llm_metadata: bool = Form(default=False),
     services: AppServices = Depends(get_services),
 ) -> dict:
-    if not files:
-        raise HTTPException(status_code=400, detail="Please select at least one PDF file.")
-
     created_items: list[dict] = []
     duplicates: list[dict] = []
-    max_bytes = services.config.max_upload_bytes
+    errors: list[dict] = []
 
-    for upload in files:
+    for index, upload in enumerate(files):
         orig_name = Path(upload.filename or "untitled.pdf").name
-        if not orig_name.lower().endswith(".pdf"):
-            raise HTTPException(status_code=400, detail=f"Only PDF files are supported ({orig_name}).")
-
         paper_id = f"p_{uuid.uuid4().hex[:12]}"
         paper_dir = services.config.paper_dir(paper_id)
-        paper_dir.mkdir(parents=True, exist_ok=True)
-        pdf_path = paper_dir / "source.pdf"
-
-        total_read = 0
-        header = b""
-        hasher = hashlib.sha256()
+        created = False
+        owns_dir = False
         try:
-            with pdf_path.open("wb") as out:
-                while True:
-                    chunk = await upload.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    if len(header) < len(PDF_MAGIC):
-                        header += chunk[: len(PDF_MAGIC) - len(header)]
-                    total_read += len(chunk)
-                    if total_read > max_bytes:
-                        raise HTTPException(
-                            status_code=413,
-                            detail=f"{orig_name} exceeds the {max_bytes // (1024 * 1024)} MB upload limit.",
-                        )
-                    hasher.update(chunk)
-                    out.write(chunk)
-            if not header.startswith(PDF_MAGIC):
-                raise HTTPException(status_code=400, detail=f"{orig_name} is not a valid PDF document.")
-        except Exception:
-            shutil.rmtree(paper_dir, ignore_errors=True)
-            raise
+            if not orig_name.lower().endswith(".pdf"):
+                raise ValueError("Only PDF files are supported.")
+            paper_dir.mkdir(parents=True)
+            owns_dir = True
+            digest = await run_in_threadpool(
+                _copy_upload, upload, paper_dir / "source.pdf", services.config.max_upload_bytes
+            )
+            item, created = await run_in_threadpool(
+                _register_import, services, paper_id=paper_id, filename=orig_name, digest=digest,
+                collection_id=collection_id, force=force, online_metadata=online_metadata, llm_metadata=llm_metadata,
+            )
+            if created:
+                created_items.append(item)
+                services.job_queue.enqueue(paper_id)
+            else:
+                duplicates.append({**item, "index": index})
+        except (ValueError, OverflowError, OSError, sqlite3.Error) as exc:
+            if isinstance(exc, OverflowError):
+                code = "FILE_TOO_LARGE"
+            elif isinstance(exc, ValueError):
+                code = "INVALID_PDF"
+            else:
+                code = "IMPORT_ERROR"
+            errors.append({"index": index, "filename": orig_name, "message": str(exc), "code": code})
         finally:
+            if owns_dir and not created:
+                shutil.rmtree(paper_dir, ignore_errors=True)
             await upload.close()
 
-        digest = hasher.hexdigest()
-        initial_title = Path(orig_name).stem.replace("_", " ").strip() or "Untitled Paper"
-        now = utc_now()
-        with services.db.connect() as conn:
-            if not force:
-                dup = _find_duplicate_paper(conn, services, digest)
-                if dup is not None:
-                    shutil.rmtree(paper_dir, ignore_errors=True)
-                    duplicates.append(
-                        {
-                            "filename": orig_name,
-                            "existing_paper": _serialize_paper_row(conn, dup),
-                        }
-                    )
-                    continue
-            conn.execute(
-                """
-                INSERT INTO papers(
-                    id, title, parse_status, parse_progress, pdf_filename, pdf_sha256, created_at, updated_at
-                ) VALUES (?, ?, 'queued', 0, ?, ?, ?, ?)
-                """,
-                (paper_id, initial_title, orig_name, digest, now, now),
-            )
-            if collection_id:
-                _set_paper_collections(conn, paper_id, [collection_id])
-            sync_paper_fts(conn, paper_id)
-            row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
-            created_items.append(_serialize_paper_row(conn, row))
-
-        services.job_queue.enqueue(paper_id)
-
-    return {"items": created_items, "duplicates": duplicates}
+    return {"items": created_items, "duplicates": duplicates, "errors": errors}
 
 
 @router.post("/import-arxiv")
@@ -367,13 +309,12 @@ async def import_arxiv_papers(
     duplicates: list[dict] = []
     errors: list[dict] = []
     max_bytes = services.config.max_upload_bytes
-
     seen_ids: set[str] = set()
     timeout = httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0)
     async with httpx.AsyncClient(
         follow_redirects=True,
         timeout=timeout,
-        headers={"User-Agent": "Lede/0.3.0 (Local Paper Reader)"},
+        headers={"User-Agent": f"Lede/{__version__} (Local Paper Reader)"},
     ) as client:
         for raw_entry in payload.items:
             arxiv_id = parse_arxiv_id(raw_entry)
@@ -388,79 +329,54 @@ async def import_arxiv_papers(
                 with services.db.connect() as conn:
                     dup = _find_duplicate_paper(conn, services, "", arxiv_id=arxiv_id)
                     if dup is not None:
-                        duplicates.append(
-                            {
-                                "filename": f"arXiv:{arxiv_id}",
-                                "arxiv_id": arxiv_id,
-                                "existing_paper": _serialize_paper_row(conn, dup),
-                            }
-                        )
+                        duplicates.append({
+                            "filename": f"arXiv:{arxiv_id}", "arxiv_id": arxiv_id, "reason": "arxiv",
+                            "existing_paper": _serialize_paper_row(conn, dup),
+                        })
                         continue
 
             pdf_url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
             paper_id = f"p_{uuid.uuid4().hex[:12]}"
             paper_dir = services.config.paper_dir(paper_id)
-            paper_dir.mkdir(parents=True, exist_ok=True)
-            pdf_path = paper_dir / "source.pdf"
             orig_name = f"{arxiv_id.replace('/', '_')}.pdf"
-
-            total_read = 0
-            header = b""
+            total = 0
             hasher = hashlib.sha256()
+            created = False
+            owns_dir = False
             try:
+                paper_dir.mkdir(parents=True)
+                owns_dir = True
                 async with client.stream("GET", pdf_url) as resp:
                     if resp.status_code != 200:
                         raise ValueError(f"arXiv returned HTTP {resp.status_code}")
-                    with pdf_path.open("wb") as out:
+                    with (paper_dir / "source.pdf").open("wb") as out:
                         async for chunk in resp.aiter_bytes(chunk_size=262_144):
                             if not chunk:
                                 continue
-                            if len(header) < len(PDF_MAGIC):
-                                header += chunk[: len(PDF_MAGIC) - len(header)]
-                            total_read += len(chunk)
-                            if total_read > max_bytes:
-                                raise ValueError(
-                                    f"PDF exceeds {max_bytes // (1024 * 1024)} MB upload limit."
-                                )
+                            if not total and not chunk.startswith(PDF_MAGIC):
+                                raise ValueError("arXiv did not return a valid PDF document.")
+                            total += len(chunk)
+                            if total > max_bytes:
+                                raise ValueError(f"PDF exceeds {max_bytes // (1024 * 1024)} MB upload limit.")
                             hasher.update(chunk)
                             out.write(chunk)
-                if not header.startswith(PDF_MAGIC):
-                    raise ValueError("arXiv did not return a valid PDF document.")
-            except Exception as exc:
-                shutil.rmtree(paper_dir, ignore_errors=True)
-                errors.append({"input": raw_entry, "arxiv_id": arxiv_id, "message": str(exc)})
-                continue
-
-            digest = hasher.hexdigest()
-            now = utc_now()
-            with services.db.connect() as conn:
-                if not payload.force:
-                    dup = _find_duplicate_paper(conn, services, digest, arxiv_id=arxiv_id)
-                    if dup is not None:
-                        shutil.rmtree(paper_dir, ignore_errors=True)
-                        duplicates.append(
-                            {
-                                "filename": orig_name,
-                                "arxiv_id": arxiv_id,
-                                "existing_paper": _serialize_paper_row(conn, dup),
-                            }
-                        )
-                        continue
-                conn.execute(
-                    """
-                    INSERT INTO papers(
-                        id, title, arxiv_id, parse_status, parse_progress, pdf_filename, pdf_sha256, created_at, updated_at
-                    ) VALUES (?, ?, ?, 'queued', 0, ?, ?, ?, ?)
-                    """,
-                    (paper_id, f"arXiv:{arxiv_id}", arxiv_id, orig_name, digest, now, now),
+                if not total:
+                    raise ValueError("arXiv returned an empty document.")
+                item, created = await run_in_threadpool(
+                    _register_import, services, paper_id=paper_id, filename=orig_name, digest=hasher.hexdigest(),
+                    collection_id=payload.collection_id, force=payload.force, arxiv_id=arxiv_id,
+                    online_metadata=payload.online_metadata, llm_metadata=payload.llm_metadata,
                 )
-                if payload.collection_id:
-                    _set_paper_collections(conn, paper_id, [payload.collection_id])
-                sync_paper_fts(conn, paper_id)
-                row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
-                created_items.append(_serialize_paper_row(conn, row))
-
-            services.job_queue.enqueue(paper_id)
+                if created:
+                    created_items.append(item)
+                    services.job_queue.enqueue(paper_id)
+                else:
+                    duplicates.append({**item, "arxiv_id": arxiv_id})
+            except (ValueError, httpx.HTTPError, OSError, sqlite3.Error) as exc:
+                errors.append({"input": raw_entry, "arxiv_id": arxiv_id, "message": str(exc)})
+            finally:
+                if owns_dir and not created:
+                    shutil.rmtree(paper_dir, ignore_errors=True)
 
     return {"items": created_items, "duplicates": duplicates, "errors": errors}
 
@@ -494,7 +410,7 @@ def get_paper_content(paper_id: str, services: AppServices = Depends(get_service
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Paper not found.")
-        if row["parse_status"] != "ready":
+        if row["parse_status"] != "ready" and not (services.config.paper_dir(paper_id) / "blocks.json").exists():
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -566,6 +482,7 @@ def update_paper(
     services: AppServices = Depends(get_services),
 ) -> dict:
     with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Paper not found.")
@@ -591,7 +508,8 @@ def update_paper(
             new_venue = " ".join(payload.venue.split())
             updates["venue"] = new_venue
             meta_sources["venue"] = "manual"
-            if payload.venue_short is None and new_venue.lower() != (row["venue"] or "").lower():
+            if (payload.venue_short is None and meta_sources.get("venue_short") != "manual"
+                    and new_venue.lower() != (row["venue"] or "").lower()):
                 updates["venue_short"] = derive_venue_short(new_venue)
             fts_dirty = True
         if payload.venue_short is not None:
@@ -621,6 +539,8 @@ def update_paper(
         if payload.note_md is not None:
             updates["note_md"] = payload.note_md
             fts_dirty = True
+        if payload.last_block_id is not None or payload.scroll_ratio is not None:
+            updates["last_read_at"] = utc_now()
         if payload.last_block_id is not None:
             updates["last_block_id"] = payload.last_block_id
         if payload.scroll_ratio is not None:
@@ -631,7 +551,8 @@ def update_paper(
         if payload.reading_status is not None:
             updates["reading_status"] = payload.reading_status
 
-        updates["meta_sources_json"] = json.dumps(meta_sources, ensure_ascii=False)
+        if meta_sources != json.loads(row["meta_sources_json"] or "{}"):
+            updates["meta_sources_json"] = json.dumps(meta_sources, ensure_ascii=False)
         updates["updated_at"] = utc_now()
 
         if updates:
@@ -648,22 +569,38 @@ def update_paper(
         return _serialize_paper_row(conn, updated)
 
 
-@router.post("/{paper_id}/retry")
-def retry_parse(paper_id: str, services: AppServices = Depends(get_services)) -> dict:
+@router.post("/{paper_id}/cancel")
+async def cancel_parse(paper_id: str, services: AppServices = Depends(get_services)) -> dict:
     with services.db.connect() as conn:
-        row = conn.execute("SELECT id, parse_status FROM papers WHERE id = ?", (paper_id,)).fetchone()
+        if conn.execute("SELECT 1 FROM papers WHERE id=?", (paper_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Paper not found.")
+    services.job_queue.cancel(paper_id)
+    return get_paper(paper_id, services)
+
+
+@router.post("/{paper_id}/retry")
+async def retry_parse(
+    paper_id: str,
+    online_metadata: bool = False,
+    llm_metadata: bool = False,
+    services: AppServices = Depends(get_services),
+) -> dict:
+    with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Paper not found.")
+        if row["parse_status"] not in ("ready", "failed"):
+            return _serialize_paper_row(conn, row)
         pdf_path = services.config.paper_dir(paper_id) / "source.pdf"
         if not pdf_path.is_file():
             raise HTTPException(status_code=404, detail="Original PDF not found.")
         conn.execute(
             """
-            UPDATE papers
-            SET parse_status = 'queued', parse_progress = 0, parse_error_code = '', parse_error = '', updated_at = ?
-            WHERE id = ?
+            UPDATE papers SET parse_status='queued', parse_progress=0, parse_error_code='', parse_error='',
+                online_metadata=?, llm_metadata=?, updated_at=? WHERE id=?
             """,
-            (utc_now(), paper_id),
+            (online_metadata, llm_metadata, utc_now(), paper_id),
         )
         updated = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
         result = _serialize_paper_row(conn, updated)
@@ -672,73 +609,35 @@ def retry_parse(paper_id: str, services: AppServices = Depends(get_services)) ->
 
 
 @router.post("/{paper_id}/refresh-metadata")
-async def refresh_metadata(paper_id: str, services: AppServices = Depends(get_services)) -> dict:
+async def refresh_metadata(
+    paper_id: str,
+    online_metadata: bool = False,
+    llm_metadata: bool = False,
+    services: AppServices = Depends(get_services),
+) -> dict:
+    generation = services.job_queue.generation
     with services.db.connect() as conn:
         row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Paper not found.")
-        current_title = row["title"]
-        current_authors = json.loads(row["authors_json"] or "[]")
-        current_venue = row["venue"]
-        current_year = row["year"]
-        current_doi = row["doi"]
-        current_arxiv = row["arxiv_id"]
-        current_abstract = row["abstract"]
-        pdf_filename = row["pdf_filename"]
-
     blocks_file = services.config.paper_dir(paper_id) / "blocks.json"
     parsed = json.loads(blocks_file.read_text(encoding="utf-8")) if blocks_file.is_file() else {}
-    existing = EnrichedMetadata(
-        title=current_title,
-        authors=current_authors,
-        venue=current_venue,
-        year=current_year,
-        doi=current_doi,
-        arxiv_id=current_arxiv,
-        abstract=current_abstract,
-        sources={"title": "file", "authors": "file", "venue": "file", "year": "file"},
+    meta = await metadata_from_document(
+        row, parsed, services.settings_store.load().llm, services.llm_client,
+        online_metadata=online_metadata, llm_metadata=llm_metadata,
     )
-    settings = services.settings_store.load()
-    fallback_title = Path(pdf_filename or current_title).stem.replace("_", " ").strip() or current_title
-    meta = await enrich_paper_metadata(
-        front_matter=parsed.get("front_matter_text", ""),
-        blocks=parsed.get("blocks", []),
-        pdf_meta=parsed.get("pdf_metadata", {}),
-        fallback_title=fallback_title,
-        llm_settings=settings.llm,
-        llm_client=services.llm_client,
-        existing=existing,
-    )
-    first_author = meta.authors[0] if len(meta.authors) >= 1 else ""
-    second_author = meta.authors[1] if len(meta.authors) >= 2 else ""
-    with services.db.connect() as conn:
-        conn.execute(
-            """
-            UPDATE papers
-            SET title = ?, authors_json = ?, first_author = ?, second_author = ?,
-                venue = ?, venue_short = ?, year = ?, doi = ?, arxiv_id = ?,
-                abstract = ?, meta_sources_json = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                meta.title,
-                json.dumps(meta.authors, ensure_ascii=False),
-                first_author,
-                second_author,
-                meta.venue,
-                meta.venue_short,
-                meta.year,
-                meta.doi,
-                meta.arxiv_id,
-                meta.abstract,
-                json.dumps(meta.sources, ensure_ascii=False),
-                utc_now(),
-                paper_id,
-            ),
-        )
-        sync_paper_fts(conn, paper_id)
-        updated = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
-        return _serialize_paper_row(conn, updated)
+    async with services.job_queue.pause_lock():
+        if generation != services.job_queue.generation:
+            raise HTTPException(status_code=409, detail="The library changed while refreshing metadata.")
+        with services.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute("SELECT * FROM papers WHERE id=?", (paper_id,)).fetchone()
+            if current is None:
+                raise HTTPException(status_code=404, detail="Paper not found.")
+            meta.save(conn, current)
+            sync_paper_fts(conn, paper_id)
+            updated = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+            return _serialize_paper_row(conn, updated)
 
 
 @router.get("/{paper_id}/export")
@@ -791,7 +690,8 @@ def export_paper(paper_id: str, services: AppServices = Depends(get_services)) -
 
 
 @router.delete("/{paper_id}")
-def delete_paper(paper_id: str, services: AppServices = Depends(get_services)) -> dict:
+async def delete_paper(paper_id: str, services: AppServices = Depends(get_services)) -> dict:
+    generation = services.job_queue.generation
     with services.db.connect() as conn:
         row = conn.execute("SELECT id FROM papers WHERE id = ?", (paper_id,)).fetchone()
         if row is None:
@@ -799,6 +699,8 @@ def delete_paper(paper_id: str, services: AppServices = Depends(get_services)) -
         conn.execute("DELETE FROM papers WHERE id = ?", (paper_id,))
         delete_paper_fts(conn, paper_id)
         conn.execute("DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM paper_tags)")
-    paper_dir = services.config.paper_dir(paper_id)
-    shutil.rmtree(paper_dir, ignore_errors=True)
+    await services.job_queue.release_pdf(paper_id)
+    if generation == services.job_queue.generation:
+        paper_dir = services.config.paper_dir(paper_id)
+        await run_in_threadpool(shutil.rmtree, paper_dir, ignore_errors=True)
     return {"ok": True}

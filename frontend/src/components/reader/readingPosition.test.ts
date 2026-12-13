@@ -1,0 +1,68 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../api/client';
+import type { Paper } from '../../api/types';
+import { flushReadingPositions, readingPosition } from './readingPosition';
+
+const key = 'lede.pendingPosition.paper';
+const saved = { reading_status: 'reading' } as Paper;
+
+beforeEach(() => {
+  const values = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => values.set(k, v),
+    removeItem: (k: string) => values.delete(k),
+  });
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('reading position', () => {
+  it('flushes the last block promptly on close and reports a reading-status change', async () => {
+    const update = vi.spyOn(api, 'updatePaper').mockResolvedValue(saved);
+    const onReading = vi.fn();
+    const progress = readingPosition('paper', onReading);
+    progress.change('first', 0.1);
+    progress.change('last', 0.93214);
+    await progress.flush();
+    await vi.runAllTimersAsync();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('paper', { last_block_id: 'last', scroll_ratio: 0.932 });
+    expect(onReading).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('persists failed updates over a reload, then clears the recovery copy', async () => {
+    const update = vi.spyOn(api, 'updatePaper').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(saved);
+    const progress = readingPosition('paper', vi.fn());
+    progress.change('later', 0.44);
+    await progress.flush();
+    expect(localStorage.getItem(key)).toContain('later');
+    const reopened = readingPosition('paper', vi.fn());
+    expect(reopened.restore()).toEqual({ last_block_id: 'later', scroll_ratio: 0.44 });
+    await flushReadingPositions();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('waits for outstanding writes, including the latest scroll while a request is running', async () => {
+    let complete!: (paper: Paper) => void;
+    const firstWrite = new Promise<Paper>((done) => { complete = done; });
+    const update = vi.spyOn(api, 'updatePaper').mockReturnValueOnce(firstWrite).mockResolvedValue(saved);
+    const progress = readingPosition('paper', vi.fn());
+    progress.change('first', 0.1);
+    void progress.flush();
+    progress.change('next', 0.2);
+    const beforeRestore = flushReadingPositions();
+    expect(update).toHaveBeenCalledTimes(1);
+    complete(saved);
+    await beforeRestore;
+    expect(update).toHaveBeenLastCalledWith('paper', { last_block_id: 'next', scroll_ratio: 0.2 });
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+});

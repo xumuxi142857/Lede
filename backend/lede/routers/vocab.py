@@ -61,7 +61,11 @@ def list_vocab(
 ) -> dict:
     with services.db.connect() as conn:
         items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q)
-        return {"items": items, "total": len(items)}
+        papers = conn.execute(
+            "SELECT id, title FROM papers WHERE id IN (SELECT DISTINCT paper_id FROM vocab_entries) "
+            "ORDER BY title COLLATE NOCASE"
+        )
+        return {"items": items, "total": len(items), "papers": [dict(row) for row in papers]}
 
 
 @router.post("")

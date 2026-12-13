@@ -50,6 +50,7 @@ interface BionicTextProps {
   paperId: string;
   blockId: string;
   text: string;
+  isSample?: boolean;
   bionicEnabled: boolean;
   fixation: FixationOptions;
   knownRefs: ReadonlySet<string>;
@@ -78,10 +79,19 @@ function findHitClass(start: number, end: number, matches?: readonly FindMatchSp
   return hit ? 'lede-find-hit' : '';
 }
 
+const SAMPLE_WORDS: Record<string, readonly string[]> = {
+  'p1-b2': ['prosody', 'redundant'],
+  'p1-b3': ['disentanglement', 'degraded', 'calibration', 'dropout'],
+  'p1-b5': ['modality-invariant', 'mitigate'],
+  'p2-b3': ['modality-invariant'],
+  'p2-b4': ['mitigate'],
+};
+
 export const BionicText = memo(function BionicText({
   paperId,
   blockId,
   text,
+  isSample,
   bionicEnabled,
   fixation,
   knownRefs,
@@ -98,8 +108,10 @@ export const BionicText = memo(function BionicText({
   wasDragged,
 }: BionicTextProps) {
   const inlineNodes = useMemo(
-    () => parseInlineNodes(text, knownRefs, knownFigures),
-    [text, knownRefs, knownFigures],
+    () => parseInlineNodes(text, knownRefs, knownFigures, Boolean(onFigureInteract)).map((node) =>
+      node.kind === 'text' ? { ...node, tokens: tokenizeTextRun(node.value, node.start) } : node,
+    ),
+    [text, knownRefs, knownFigures, onFigureInteract],
   );
 
   const handleWordMouseClick = (
@@ -249,8 +261,7 @@ export const BionicText = memo(function BionicText({
           );
         }
 
-        const tokens = tokenizeTextRun(node.value, node.start);
-        return tokens.map((tok) => {
+        return node.tokens.map((tok) => {
           if (tok.kind === 'word') {
             const isActive =
               activeWordRange != null &&
@@ -266,6 +277,7 @@ export const BionicText = memo(function BionicText({
               <span
                 key={tok.start}
                 className="lede-word"
+                data-sample-word={isSample && SAMPLE_WORDS[blockId]?.includes(tok.text) ? 'true' : undefined}
                 data-active-word={isActive ? 'true' : undefined}
                 title={tokVocab?.meaning}
                 onClick={(e) => handleWordMouseClick(e, tok.text, tok.start, tok.end, tokVocab?.id, tokHighlight?.id)}

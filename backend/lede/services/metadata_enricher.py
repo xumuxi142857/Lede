@@ -1,19 +1,25 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
+import sqlite3
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import httpx
 
+from .. import __version__
+from ..db import utc_now
 from ..settings_store import LLMSettings
 from .llm_client import LLMClient
 from .venues import derive_venue_short
 
-ARXIV_RE = re.compile(r"\barXiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?\b", re.IGNORECASE)
+ARXIV_RE = re.compile(r"\barXiv:\s*((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?/\d{7})(?:v\d+)?)\b", re.IGNORECASE)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")
 LOOKUP_BUDGET_SECONDS = 45.0
+USER_AGENT = f"LedeReader/{__version__} (local-first academic reader)"
 
 
 @dataclass
@@ -27,6 +33,41 @@ class EnrichedMetadata:
     arxiv_id: str = ""
     abstract: str = ""
     sources: dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> "EnrichedMetadata":
+        return cls(
+            title=row["title"], authors=json.loads(row["authors_json"]),
+            venue=row["venue"], venue_short=row["venue_short"], year=row["year"],
+            doi=row["doi"], arxiv_id=row["arxiv_id"], abstract=row["abstract"],
+            sources=json.loads(row["meta_sources_json"] or "{}"),
+        )
+
+    def keep_manual(self, current: "EnrichedMetadata") -> None:
+        # A deliberate blank, e.g. removing an incorrect DOI, is also an edit.
+        for key in ("title", "authors", "venue", "venue_short", "year", "doi", "arxiv_id", "abstract"):
+            if current.sources.get(key) == "manual":
+                setattr(self, key, getattr(current, key))
+                self.sources[key] = "manual"
+
+    def save(self, conn: sqlite3.Connection, current: sqlite3.Row) -> None:
+        """Merge edits made while a lookup was in flight. Caller owns the write transaction."""
+        self.keep_manual(EnrichedMetadata.from_row(current))
+        conn.execute(
+            """
+            UPDATE papers
+            SET title = ?, authors_json = ?, first_author = ?, second_author = ?,
+                venue = ?, venue_short = ?, year = ?, doi = ?, arxiv_id = ?,
+                abstract = ?, meta_sources_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                self.title, json.dumps(self.authors, ensure_ascii=False),
+                self.authors[0] if self.authors else "", self.authors[1] if len(self.authors) > 1 else "",
+                self.venue, self.venue_short, self.year, self.doi, self.arxiv_id,
+                self.abstract, json.dumps(self.sources, ensure_ascii=False), utc_now(), current["id"],
+            ),
+        )
 
 
 def _clean_authors(authors: list[str]) -> list[str]:
@@ -60,7 +101,7 @@ async def lookup_arxiv(client: httpx.AsyncClient, arxiv_id: str) -> dict | None:
     resp = await client.get(
         "https://export.arxiv.org/api/query",
         params={"id_list": arxiv_id},
-        headers={"User-Agent": "LedeReader/0.1 (local-first academic reader)"},
+        headers={"User-Agent": USER_AGENT},
     )
     if resp.status_code != 200:
         return None
@@ -97,7 +138,7 @@ async def lookup_arxiv(client: httpx.AsyncClient, arxiv_id: str) -> dict | None:
 async def lookup_crossref(client: httpx.AsyncClient, doi: str) -> dict | None:
     resp = await client.get(
         f"https://api.crossref.org/works/{doi}",
-        headers={"User-Agent": "LedeReader/0.1 (mailto:local@lede.invalid)"},
+        headers={"User-Agent": USER_AGENT},
     )
     if resp.status_code != 200:
         return None
@@ -124,7 +165,7 @@ async def lookup_semantic_scholar(
     client: httpx.AsyncClient, *, title: str, arxiv_id: str, doi: str
 ) -> dict | None:
     fields = "title,authors,venue,year,externalIds,abstract"
-    headers = {"User-Agent": "LedeReader/0.1"}
+    headers = {"User-Agent": USER_AGENT}
     data = None
     if doi:
         r = await client.get(
@@ -179,7 +220,7 @@ def _apply_lookup(meta: EnrichedMetadata, record: dict | None) -> None:
             meta.authors = cleaned
             meta.sources["authors"] = "lookup"
     new_venue = (record.get("venue") or "").strip()
-    if new_venue and (_is_preprint_venue(meta.venue) or not meta.venue):
+    if new_venue and meta.sources.get("venue") != "manual" and (_is_preprint_venue(meta.venue) or not meta.venue):
         if not (_is_preprint_venue(new_venue) and meta.venue):
             meta.venue = new_venue
             meta.sources["venue"] = "lookup"
@@ -207,8 +248,11 @@ async def enrich_paper_metadata(
     llm_client: LLMClient,
     existing: EnrichedMetadata | None = None,
     budget_seconds: float = LOOKUP_BUDGET_SECONDS,
+    online_metadata: bool = False,
+    llm_metadata: bool = False,
 ) -> EnrichedMetadata:
-    meta = existing if existing is not None else EnrichedMetadata()
+    meta = replace(existing, sources=dict(existing.sources)) if existing else EnrichedMetadata()
+    deadline = asyncio.get_running_loop().time() + budget_seconds
 
     # 1. File-level cues from detected doc_title / abstract blocks, embedded metadata, and regex IDs.
     title_block = next((b["text"] for b in blocks if b.get("type") == "title" and b.get("text")), "")
@@ -227,11 +271,10 @@ async def enrich_paper_metadata(
             meta.authors = cleaned
             meta.sources["authors"] = "file"
 
-    if not meta.arxiv_id:
-        m_ax = ARXIV_RE.search(front_matter)
-        if m_ax:
-            meta.arxiv_id = m_ax.group(1)
-            meta.sources["arxiv_id"] = "file"
+    m_ax = ARXIV_RE.search(front_matter)
+    if m_ax and (not meta.arxiv_id or re.sub(r"v\d+$", "", m_ax[1], flags=re.I).lower() == meta.arxiv_id.lower()):
+        meta.arxiv_id = m_ax[1]
+        meta.sources["arxiv_id"] = "file"
     if not meta.doi:
         m_doi = DOI_RE.search(front_matter)
         if m_doi:
@@ -243,7 +286,7 @@ async def enrich_paper_metadata(
         bool(llm_settings.api_key.strip())
         or any(h in llm_settings.base_url.lower() for h in ("127.0.0.1", "localhost", "::1"))
     )
-    if has_llm and front_matter.strip():
+    if llm_metadata and has_llm and front_matter.strip():
         try:
             extracted = await asyncio.wait_for(
                 llm_client.extract_metadata(llm_settings, front_matter, pdf_meta),
@@ -302,13 +345,37 @@ async def enrich_paper_metadata(
                 except Exception:
                     pass
 
-    try:
-        await asyncio.wait_for(_run_lookups(), timeout=budget_seconds)
-    except Exception:
-        pass
+    if online_metadata:
+        if existing:
+            meta.keep_manual(existing)
+        try:
+            await asyncio.wait_for(_run_lookups(), timeout=max(0, deadline - asyncio.get_running_loop().time()))
+        except TimeoutError:
+            pass
 
     if not meta.venue_short and meta.venue:
         meta.venue_short = derive_venue_short(meta.venue)
     elif meta.sources.get("venue") in ("llm", "lookup") and meta.venue:
         meta.venue_short = derive_venue_short(meta.venue)
+    if existing:
+        meta.keep_manual(existing)
     return meta
+
+
+async def metadata_from_document(
+    row: sqlite3.Row, parsed: dict, llm_settings: LLMSettings, llm_client: LLMClient,
+    *, online_metadata: bool = False, llm_metadata: bool = False, parsing: bool = False,
+) -> EnrichedMetadata:
+    current = EnrichedMetadata.from_row(row)
+    if parsing:
+        # Prefer the document over a temporary filename, retaining imported IDs
+        # and any manual or previously enriched fields on reparse.
+        if current.sources.get("title") not in ("manual", "lookup", "llm"):
+            current.title = ""
+    fallback = Path(row["pdf_filename"] or row["title"]).stem.replace("_", " ").strip() or row["title"]
+    return await enrich_paper_metadata(
+        front_matter=parsed.get("front_matter_text", ""), blocks=parsed.get("blocks", []),
+        pdf_meta=parsed.get("pdf_metadata", {}), fallback_title=fallback,
+        llm_settings=llm_settings, llm_client=llm_client, existing=current,
+        online_metadata=online_metadata, llm_metadata=llm_metadata,
+    )

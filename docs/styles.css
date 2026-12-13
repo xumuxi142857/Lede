@@ -1,7 +1,13 @@
+@font-face { font-family: "STIX Two Text"; src: url("fonts/stix-two-text-latin-wght-normal.woff2") format("woff2"); font-style: normal; font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); font-style: normal; font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Literata"; src: url("fonts/literata-latin-wght-normal.woff2") format("woff2"); font-style: normal; font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Newsreader"; src: url("fonts/newsreader-latin-wght-normal.woff2") format("woff2"); font-style: normal; font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Source Serif 4"; src: url("fonts/source-serif-4-latin-wght-normal.woff2") format("woff2"); font-style: normal; font-weight: 200 900; font-display: swap; }
+
 :root {
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
   --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", "Songti SC", serif;
-  --font-latex: "Linux Libertine O", "STIX Two Text", "Times New Roman", Times, "Songti SC", serif;
+  --font-latex: "STIX Two Text", "Linux Libertine O", "Times New Roman", Times, "Songti SC", serif;
   --font-palatino: "Bookerly", "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif SC", serif;
   --font-cambria: "Charter", Cambria, Constantia, Georgia, "Noto Serif SC", serif;
   --font-humanist: Calibri, Candara, "Source Sans 3", "Segoe UI", "PingFang SC", sans-serif;
@@ -28,7 +34,7 @@
   --hl-sage: rgba(120, 174, 140, 0.25);
   --shadow-stage: 0 28px 64px -26px rgba(24, 25, 23, 0.22), 0 2px 8px rgba(24, 25, 23, 0.05);
   --shadow-popover: 0 14px 34px -8px rgba(24, 25, 23, 0.2), 0 2px 6px rgba(24, 25, 23, 0.06);
-  --demo-font: var(--font-serif);
+  --demo-font: var(--font-latex);
   --bionic-tail-pct: 92%;
 }
 
@@ -530,7 +536,7 @@ button {
 }
 
 .b-lead {
-  font-weight: 600;
+  font-weight: var(--lead-weight, 585);
   color: var(--ink-anchor);
 }
 
@@ -1337,3 +1343,5 @@ button {
     scroll-behavior: auto !important;
   }
 }
+
+.demo-try { margin: -.25rem 0 .7rem; font: 500 12px/1.5 var(--font-ui); color: var(--accent); }

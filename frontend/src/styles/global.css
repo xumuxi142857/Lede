@@ -650,3 +650,33 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep the panel budget in readerLayout.ts in sync with these 38px side margins. */
+.lede-reader-shell[data-pdf-open="true"][data-notes-open="true"] .lede-reader-stage {
+  padding-inline: 12px;
+}
+.lede-reader-shell[data-pdf-open="true"][data-notes-open="true"] .lede-paper-sheet {
+  padding-inline: 26px;
+}
+.lede-reader-shell[data-pdf-open="true"][data-notes-open="true"] .lede-paper-sheet button.absolute {
+  left: -34px;
+}
+.lede-reader-workspace[data-overlay="true"] > aside:not(.lede-reader-pdf-preview) {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  max-width: 100%;
+  z-index: 15;
+  box-shadow: var(--shadow-paper);
+}
+.lede-reader-workspace[data-overlay="true"] > .lede-reader-toc {
+  left: 0;
+  right: auto;
+}
+.lede-reader-workspace[data-overlay="true"] > [role="separator"] {
+  display: none;
+}
+.lede-word[data-sample-word="true"] {
+  text-decoration: underline dotted var(--accent);
+  text-underline-offset: .24em;
+}

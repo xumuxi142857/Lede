@@ -42,7 +42,9 @@ import type {
 } from '../api/types';
 import { BIONIC_PREFS_VERSION, DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
 import { extractCaptionFigureKey } from '../bionic/inlineParser';
+import type { HighlightRange, VocabRange } from '../bionic/segmentMerger';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
+import { useNoteDraft } from '../components/notes/useNoteDraft';
 import {
   BionicText,
   type ClickedCitationInfo,
@@ -54,6 +56,9 @@ import {
 } from '../components/reader/BionicText';
 import { NotesSidebar } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
+import { PaperPreview } from '../components/reader/PaperPreview';
+import { readerLayout, type Panel } from '../components/reader/readerLayout';
+import { readingPosition } from '../components/reader/readingPosition';
 import { ReaderTopBar } from '../components/reader/ReaderTopBar';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { ResizableHandle } from '../components/ui/ResizableHandle';
@@ -81,6 +86,8 @@ interface ReaderPageProps {
 }
 
 const PRESET_ORDER: readonly BionicPreset[] = ['off', 'light', 'medium', 'heavy'];
+const NO_HIGHLIGHTS: readonly HighlightRange[] = [];
+const NO_VOCAB: readonly VocabRange[] = [];
 const NEXT_STATUS: Record<ReadingStatus, ReadingStatus> = {
   unread: 'reading',
   reading: 'done',
@@ -136,13 +143,19 @@ export function ReaderPage({
   showLlmGuide = false,
   onDismissLlmGuide,
 }: ReaderPageProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
   const blockTextMap = useRef<Map<string, string>>(new Map());
   const restoredScrollRef = useRef(false);
-  const noteTimerRef = useRef<number | null>(null);
-  const progressTimerRef = useRef<number | null>(null);
+  const progressBar = useRef<HTMLDivElement | null>(null);
+  const nearbyBlocks = useRef(new Set<string>());
+  const loadSeq = useRef(0);
+  const titleCallback = useRef(onTitleLoaded);
+  const reportedTitle = useRef('');
+  titleCallback.current = onTitleLoaded;
+  const previewPage = useRef<number | null>(null);
+  const lastNavigation = useRef(navSeq);
   const pdfSyncTimerRef = useRef<number | null>(null);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const didDragRef = useRef(false);
@@ -153,8 +166,17 @@ export function ReaderPage({
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [pinned, setPinned] = useState<PinnedTranslation[]>([]);
   const [vocab, setVocab] = useState<VocabEntry[]>([]);
-  const [noteMd, setNoteMd] = useState('');
-  const [noteSaving, setNoteSaving] = useState(false);
+  const annotationsRef = useRef({ highlights, vocab });
+  annotationsRef.current = { highlights, vocab };
+  const draft = useNoteDraft('paper.' + paperId, paper?.note_md, (value) =>
+    api.updatePaper(paperId, { note_md: value }),
+  );
+  const { value: noteMd, change: handleNoteChange } = draft;
+  const unsavedNote = draft.status !== 'saved' && draft.status !== 'saving';
+  const position = useMemo(() => readingPosition(paperId, () => {
+    setPaper((p) => p?.reading_status === 'unread' ? { ...p, reading_status: 'reading' } : p);
+  }), [paperId]);
+  const [preview, setPreview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -164,17 +186,17 @@ export function ReaderPage({
   });
   const [peeking, setPeeking] = useState(false);
   const [isSelecting, setIsSelecting] = useState(false);
-  const [tocOpen, setTocOpen] = useState(() => localStorage.getItem('lede.tocOpen') !== 'false');
+  const [wantToc, setTocOpen] = useState(() => localStorage.getItem('lede.tocOpen') !== 'false');
   const [tocWidth, setTocWidth] = useState(() => {
     const n = Number(localStorage.getItem('lede.tocW'));
     return n >= 180 && n <= 320 ? n : 228;
   });
-  const [pdfOpen, setPdfOpen] = useState(() => Boolean(initialPdfOpen));
+  const [wantPdf, setPdfOpen] = useState(() => Boolean(initialPdfOpen));
   const [pdfWidth, setPdfWidth] = useState(() => {
     const n = Number(localStorage.getItem('lede.pdfW'));
     return n >= 320 && n <= 680 ? n : 460;
   });
-  const [notesOpen, setNotesOpen] = useState(() =>
+  const [wantNotes, setNotesOpen] = useState(() =>
     initialPanel ? true : localStorage.getItem('lede.notesOpen') === 'true',
   );
   const [notesWidth, setNotesWidth] = useState(() => {
@@ -183,8 +205,31 @@ export function ReaderPage({
   });
   const [notesTab, setNotesTab] = useState<'note' | 'highlights'>(() => initialPanel ?? 'note');
   const [focusMode, setFocusMode] = useState(false);
-  const focusSavedRef = useRef<{ toc: boolean; pdf: boolean; notes: boolean } | null>(null);
-  const [readProgress, setReadProgress] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [lastPanel, setLastPanel] = useState<Panel | null>(null);
+  const layout = readerLayout(viewportWidth, {
+    toc: wantToc && !focusMode ? tocWidth : 0,
+    pdf: wantPdf && !focusMode ? pdfWidth : 0,
+    notes: wantNotes && !focusMode ? notesWidth : 0,
+  }, lastPanel);
+  const tocOpen = layout.toc > 0;
+  const pdfOpen = layout.pdf > 0;
+  const notesOpen = layout.notes > 0;
+
+  useEffect(() => {
+    const resize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+
+  const changePanel = useCallback((panel: Panel, open: boolean, persist = false) => {
+    setFocusMode(false);
+    setLastPanel((prev) => open ? panel : prev === panel ? null : prev);
+    if (panel === 'toc') setTocOpen(open);
+    if (panel === 'notes') setNotesOpen(open);
+    if (panel === 'pdf') setPdfOpen(open);
+    if (persist && panel !== 'pdf') localStorage.setItem('lede.' + panel + 'Open', String(open));
+  }, []);
   const [zoomOsd, setZoomOsd] = useState('');
   const zoomOsdTimerRef = useRef<number | null>(null);
   const [readerGuideOpen, setReaderGuideOpen] = useState(
@@ -196,16 +241,16 @@ export function ReaderPage({
 
   useEffect(() => {
     if (initialPanel) {
-      setNotesOpen(true);
+      changePanel('notes', true);
       setNotesTab(initialPanel);
     }
-  }, [paperId, initialPanel, navSeq]);
+  }, [paperId, initialPanel, navSeq, changePanel]);
 
   useEffect(() => {
     if (initialPdfOpen) {
-      setPdfOpen(true);
+      changePanel('pdf', true);
     }
-  }, [paperId, initialPdfOpen, navSeq]);
+  }, [paperId, initialPdfOpen, navSeq, changePanel]);
 
   const [activeBlockId, setActiveBlockId] = useState('');
   const [activePageIdx, setActivePageIdx] = useState(0);
@@ -219,6 +264,7 @@ export function ReaderPage({
     seq: 0,
   });
   const pushPdfSync = useCallback((pageIdx: number, bbox: [number, number, number, number] | null) => {
+    if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
     setSyncedPdf((prev) => ({ pageIdx, bbox, seq: prev.seq + 1 }));
   }, []);
   const [flashedBlockId, setFlashedBlockId] = useState('');
@@ -286,23 +332,8 @@ export function ReaderPage({
   }, []);
 
   const toggleFocusMode = useCallback(() => {
-    setFocusMode((prev) => {
-      if (!prev) {
-        focusSavedRef.current = { toc: tocOpen, pdf: pdfOpen, notes: notesOpen };
-        setTocOpen(false);
-        setPdfOpen(false);
-        setNotesOpen(false);
-        return true;
-      }
-      const saved = focusSavedRef.current;
-      if (saved) {
-        setTocOpen(saved.toc);
-        setPdfOpen(saved.pdf);
-        setNotesOpen(saved.notes);
-      }
-      return false;
-    });
-  }, [notesOpen, pdfOpen, tocOpen]);
+    setFocusMode((prev) => !prev);
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -312,6 +343,7 @@ export function ReaderPage({
   const [figureState, setFigureState] = useState<{
     info: ClickedFigureInfo;
     block: PaperBlock;
+    fallback?: boolean;
     locked: boolean;
   } | null>(null);
   const [findOpen, setFindOpen] = useState(false);
@@ -336,6 +368,7 @@ export function ReaderPage({
 
   // Keep per-word hover suppressed whenever the user holds a non-collapsed text selection.
   useEffect(() => {
+    if (!isActive || preview) return;
     const onSelectionChange = () => {
       const sel = window.getSelection();
       const hasSel = Boolean(sel && !sel.isCollapsed && sel.toString().length > 0);
@@ -356,24 +389,29 @@ export function ReaderPage({
       document.removeEventListener('selectionchange', onSelectionChange);
       window.removeEventListener('pointerup', onWindowPointerUp);
     };
-  }, []);
+  }, [isActive, preview]);
 
   const loadPaper = useCallback(async () => {
-    setLoading(true);
+    const seq = ++loadSeq.current;
     setLoadError('');
     try {
-      const [p, cols] = await Promise.all([api.getPaper(paperId), api.listCollections()]);
+      const p = await api.getPaper(paperId);
+      if (loadSeq.current !== seq) return;
       setPaper(p);
-      setNoteMd(p.note_md);
       setOneLinerDraft(p.one_liner || '');
-      onTitleLoaded?.(p.title);
-      setCollections(cols.items);
+      if (reportedTitle.current !== p.title) {
+        reportedTitle.current = p.title;
+        titleCallback.current?.(p.title);
+      }
       if (p.parse_status !== 'ready') {
+        setPreview(true);
+        setPdfOpen(false);
         setContent(null);
         setLoading(false);
         return;
       }
       const [c, ann] = await Promise.all([api.getPaperContent(paperId), api.getAnnotations(paperId)]);
+      if (loadSeq.current !== seq) return;
       setContent(c);
       setHighlights(ann.highlights);
       setPinned(ann.pinned_translations);
@@ -391,25 +429,66 @@ export function ReaderPage({
       }
       setLoading(false);
     } catch (err) {
+      if (loadSeq.current !== seq) return;
       setLoadError(err instanceof Error ? err.message : 'Failed to load paper');
       setLoading(false);
     }
-  }, [paperId]);
+  }, [paperId, pushPdfSync]);
 
   useEffect(() => {
     restoredScrollRef.current = false;
     dismissFloating();
-    loadPaper();
+    void loadPaper();
+    return () => { loadSeq.current++; };
   }, [loadPaper, dismissFloating]);
 
-  // If opened while still parsing, poll until ready.
+  // A ready library row or a search result can target an existing PDF preview.
+  // Only explicit navigation switches modes, not a background completion.
   useEffect(() => {
-    if (!paper || paper.parse_status === 'ready' || paper.parse_status === 'failed') return;
-    const timer = window.setInterval(() => {
-      loadPaper().catch(() => {});
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [paper, loadPaper]);
+    if (lastNavigation.current === navSeq) return;
+    lastNavigation.current = navSeq;
+    if (!preview) return;
+    if (content && paper?.parse_status === 'ready') setPreview(false);
+    else void loadPaper();
+  }, [navSeq, preview, content, paper?.parse_status, loadPaper]);
+
+  // A preview stays mounted while parsing. Poll only metadata, once at a time.
+  useEffect(() => {
+    if (!paper || loadError || paper.parse_status === 'failed') return;
+    if (paper.parse_status === 'ready' && !paper.metadata_pending) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (paper.parse_status !== 'ready') {
+        await loadPaper();
+        return;
+      }
+      try {
+        const updated = await api.getPaper(paperId);
+        if (cancelled) return;
+        setPaper(updated);
+        if (updated.title !== paper.title) titleCallback.current?.(updated.title);
+      } catch {
+        // A failed metadata refresh must not dismiss the existing reader.
+      }
+    }, 1250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [paper, loadError, paperId, loadPaper]);
+
+  useEffect(() => {
+    if (metaDrawerOpen) void api.listCollections().then(({ items }) => setCollections(items)).catch(() => {});
+  }, [metaDrawerOpen]);
+
+  // Vocabulary may be edited in another workspace tab.
+  useEffect(() => {
+    if (!isActive) return;
+    let cancelled = false;
+    if (content) {
+      void api.getAnnotations(paperId).then((data) => {
+        if (!cancelled) setVocab(data.vocab);
+      }).catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [isActive, paperId]);
 
   const jumpToBlock = useCallback(
     (blockId: string, recordReturnFrom?: string, instant = false) => {
@@ -422,7 +501,9 @@ export function ReaderPage({
         if (container && el) {
           const cRect = container.getBoundingClientRect();
           const eRect = el.getBoundingClientRect();
-          const nextTop = Math.max(0, container.scrollTop + (eRect.top - cRect.top) - cRect.height * 0.28);
+          // Use the same probe as the scroll handler when resuming, so repeated
+          // close/reopen cycles do not drift back a paragraph each time.
+          const nextTop = Math.max(0, container.scrollTop + eRect.top - cRect.top - (instant ? 138 : cRect.height * 0.28));
           container.scrollTo({ top: nextTop, behavior: instant ? 'auto' : 'smooth' });
           setFlashedBlockId('');
           window.requestAnimationFrame(() => setFlashedBlockId(blockId));
@@ -443,17 +524,26 @@ export function ReaderPage({
 
   useEffect(() => {
     if (initialBlockId) restoredScrollRef.current = false;
-  }, [initialBlockId]);
+  }, [initialBlockId, navSeq]);
 
   // Restore scroll location (explicit query block takes priority over saved reading position).
   useEffect(() => {
-    if (loading || !content || restoredScrollRef.current) return;
+    if (!isActive || preview || loading || !content || restoredScrollRef.current) return;
     restoredScrollRef.current = true;
-    const targetId = initialBlockId || paper?.last_block_id || '';
-    if (targetId) {
+    const pending = position.restore();
+    const page = previewPage.current;
+    previewPage.current = null;
+    const ratio = pending?.scroll_ratio ?? paper?.scroll_ratio ?? 0;
+    const targetId = initialBlockId || (page !== null && page > 0
+      ? content.blocks.find((b) => b.page_idx >= page)?.id
+      : pending?.last_block_id || paper?.last_block_id);
+    if (targetId && content.blocks.some((b) => b.id === targetId)) {
       jumpToBlock(targetId, undefined, true);
+    } else if (ratio > 0 && scrollRef.current) {
+      const el = scrollRef.current;
+      el.scrollTop = (el.scrollHeight - el.clientHeight) * ratio;
     }
-  }, [loading, content, initialBlockId, paper?.last_block_id, jumpToBlock]);
+  }, [isActive, preview, loading, content, initialBlockId, navSeq, paper?.last_block_id, paper?.scroll_ratio, jumpToBlock, position]);
 
   // Keyboard shortcuts: B toggles bionic mode; hold Space peeks original text; Esc dismisses overlays.
   useEffect(() => {
@@ -463,7 +553,7 @@ export function ReaderPage({
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!isActive) return;
+      if (!isActive || preview) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setFindOpen(true);
@@ -498,6 +588,7 @@ export function ReaderPage({
         dismissFloating();
         setLightbox(null);
         setShortcutsOpen(false);
+        if (layout.overlay && lastPanel) changePanel(lastPanel, false);
         return;
       }
       if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -538,15 +629,10 @@ export function ReaderPage({
         toggleFocusMode();
       } else if (keyLow === 'p' && !e.repeat) {
         e.preventDefault();
-        setFocusMode(false);
-        setPdfOpen((prev) => !prev);
+        changePanel('pdf', !pdfOpen);
       } else if (keyLow === 'n' && !e.repeat) {
         e.preventDefault();
-        setFocusMode(false);
-        setNotesOpen((prev) => {
-          localStorage.setItem('lede.notesOpen', String(!prev));
-          return !prev;
-        });
+        changePanel('notes', !notesOpen, true);
       } else if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         setPeeking(true);
@@ -556,13 +642,16 @@ export function ReaderPage({
       if (!isActive) return;
       if (e.code === 'Space') setPeeking(false);
     };
+    const releasePeek = () => setPeeking(false);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releasePeek);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releasePeek);
     };
-  }, [dismissFloating, findOpen, isActive, showZoomOsd, t.reader.fontSize, toggleFocusMode]);
+  }, [dismissFloating, findOpen, isActive, preview, showZoomOsd, t.reader.fontSize, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel]);
 
   // Smooth Ctrl + mouse-wheel reading font zoom directly over the prose canvas
   useEffect(() => {
@@ -583,64 +672,115 @@ export function ReaderPage({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [isActive, showZoomOsd, t.reader.fontSize]);
+  }, [isActive, preview, showZoomOsd, t.reader.fontSize]);
 
-  // Scroll listener: tracks active heading/page, syncs PDF only after 220ms settle (NeoRead pattern), saves progress.
+  const blockIndex = useMemo(() => new Map((content?.blocks ?? []).map((b) => [b.id, b])), [content]);
+  const blockSetters = useMemo(() => new Map((content?.blocks ?? []).map(({ id }) => [
+    id,
+    (el: HTMLElement | null) => {
+      if (el) blockRefs.current.set(id, el);
+      else blockRefs.current.delete(id);
+    },
+  ])), [content]);
+
+  // Restrict layout reads to nearby paragraphs. A large jump may arrive
+  // before the next observer notification, so keep a one-off fallback.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || !content || !isActive || preview || typeof IntersectionObserver === 'undefined') return;
+    const nearby = nearbyBlocks.current;
+    const ids = new Map<Element, string>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = ids.get(entry.target);
+        if (!id) continue;
+        if (entry.isIntersecting) nearby.add(id);
+        else nearby.delete(id);
+      }
+    }, { root, rootMargin: '500px 0px' });
+    for (const [id, el] of blockRefs.current) {
+      ids.set(el, id);
+      observer.observe(el);
+    }
+    return () => { observer.disconnect(); nearby.clear(); };
+  }, [isActive, content, refsExpanded, preview]);
+
   const handleCanvasScroll = () => {
     const container = scrollRef.current;
-    if (!container || !content || content.blocks.length === 0) return;
+    if (!isActive || !container || !content || content.blocks.length === 0) return;
     const containerTop = container.getBoundingClientRect().top;
     const probeY = containerTop + 140;
 
     let bestBlock = content.blocks[0];
     let bestDist = Number.POSITIVE_INFINITY;
-    for (const blk of content.blocks) {
+    const measure = (blk: PaperBlock | undefined) => {
+      if (!blk) return;
       const el = blockRefs.current.get(blk.id);
-      if (!el) continue;
+      if (!el) return;
       const r = el.getBoundingClientRect();
-      const dist = Math.abs(r.top - probeY);
+      const dist = Math.max(0, r.top - probeY, probeY - r.bottom);
       if (dist < bestDist) {
         bestDist = dist;
         bestBlock = blk;
       }
+    };
+    for (const id of nearbyBlocks.current) measure(blockIndex.get(id));
+    if (bestDist > container.clientHeight) {
+      for (const blk of content.blocks) measure(blk);
     }
-    setActiveBlockId(bestBlock.id);
-    setActivePageIdx(bestBlock.page_idx);
+    if (activeBlockId !== bestBlock.id) {
+      setActiveBlockId(bestBlock.id);
+      setActivePageIdx(bestBlock.page_idx);
+      if (!pdfOpen) pushPdfSync(bestBlock.page_idx, bestBlock.bbox);
+    }
 
-    if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
-    pdfSyncTimerRef.current = window.setTimeout(() => {
-      pushPdfSync(bestBlock.page_idx, bestBlock.bbox);
-    }, 150);
+    if (pdfOpen) {
+      if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
+      pdfSyncTimerRef.current = window.setTimeout(() => {
+        pushPdfSync(bestBlock.page_idx, bestBlock.bbox);
+      }, 150);
+    }
 
     const maxScroll = Math.max(1, container.scrollHeight - container.clientHeight);
     const ratio = Math.max(0, Math.min(1, container.scrollTop / maxScroll));
-    setReadProgress(ratio);
-    if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
-    progressTimerRef.current = window.setTimeout(() => {
-      api.updatePaper(paperId, { last_block_id: bestBlock.id, scroll_ratio: Number(ratio.toFixed(3)) }).catch(() => {});
-    }, 900);
+    if (progressBar.current) progressBar.current.style.transform = `scaleX(${ratio})`;
+    position.change(container.scrollTop < 2 ? '' : bestBlock.id, ratio);
   };
 
   useEffect(() => {
+    if (!isActive) return;
+    const flush = () => { void position.flush(); };
+    const onVisibility = () => { if (document.hidden) flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
-      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
       if (pdfSyncTimerRef.current) window.clearTimeout(pdfSyncTimerRef.current);
       if (zoomOsdTimerRef.current) window.clearTimeout(zoomOsdTimerRef.current);
     };
-  }, []);
+  }, [position, isActive]);
 
-  const handleNoteChange = (next: string) => {
-    setNoteMd(next);
-    setNoteSaving(true);
-    if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
-    noteTimerRef.current = window.setTimeout(async () => {
-      try {
-        await api.updatePaper(paperId, { note_md: next });
-      } finally {
-        setNoteSaving(false);
-      }
-    }, 550);
+  useEffect(() => {
+    if (!notesOpen || !isActive || notesTab !== 'note') void draft.flush();
+  }, [isActive, notesOpen, notesTab, draft.flush]);
+
+  const exportMarkdown = async () => {
+    if (!(await draft.flush())) {
+      changePanel('notes', true);
+      setNotesTab('note');
+      showToast(lang === 'zh' ? '请先保存笔记再导出' : 'Save your note before exporting');
+      return;
+    }
+    // Dispatch a real click after the last PATCH completes. App also handles
+    // downloads through the native Windows save dialog.
+    const link = document.createElement('a');
+    link.href = `/api/papers/${encodeURIComponent(paperId)}/export`;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   const refMap = useMemo(() => {
@@ -652,20 +792,20 @@ export function ReaderPage({
   const knownRefs = useMemo(() => new Set(refMap.keys()), [refMap]);
 
   const highlightsByBlock = useMemo(() => {
-    const m = new Map<string, Highlight[]>();
+    const m = new Map<string, HighlightRange[]>();
     for (const h of highlights) {
       const list = m.get(h.block_id) ?? [];
-      list.push(h);
+      list.push({ id: h.id, start: h.start_offset, end: h.end_offset, color: h.color });
       m.set(h.block_id, list);
     }
     return m;
   }, [highlights]);
 
   const vocabByBlock = useMemo(() => {
-    const m = new Map<string, VocabEntry[]>();
+    const m = new Map<string, VocabRange[]>();
     for (const v of vocab) {
       const list = m.get(v.block_id) ?? [];
-      list.push(v);
+      list.push({ id: v.id, start: v.start_offset, end: v.end_offset, meaning: v.meaning });
       m.set(v.block_id, list);
     }
     return m;
@@ -699,7 +839,7 @@ export function ReaderPage({
       setActiveHl(null);
 
       // Instant zero-latency open for words already recorded in the paper's vocabulary.
-      const existingSaved = info.vocabId ? vocab.find((v) => v.id === info.vocabId) : undefined;
+      const existingSaved = info.vocabId ? annotationsRef.current.vocab.find((v) => v.id === info.vocabId) : undefined;
       if (existingSaved) {
         setWordState({
           info,
@@ -733,12 +873,12 @@ export function ReaderPage({
         );
       }
     },
-    [paperId, vocab],
+    [paperId],
   );
 
   const handleHighlightClick = useCallback(
     (info: ClickedHighlightInfo) => {
-      const target = highlights.find((h) => h.id === info.highlightId);
+      const target = annotationsRef.current.highlights.find((h) => h.id === info.highlightId);
       if (!target) return;
       setWordState(null);
       setSelAnchor(null);
@@ -747,7 +887,7 @@ export function ReaderPage({
       setCitationState(null);
       setActiveHl({ id: target.id, rect: info.rect, editing: false, draft: target.comment });
     },
-    [highlights],
+    [],
   );
 
   const cyclePaperStatus = async () => {
@@ -838,7 +978,7 @@ export function ReaderPage({
     setCommentComposer(null);
     window.getSelection()?.removeAllRanges();
     if (comment.trim()) {
-      setNotesOpen(true);
+      changePanel('notes', true);
       setNotesTab('highlights');
     }
   };
@@ -889,23 +1029,39 @@ export function ReaderPage({
   };
 
   const handleReparse = async () => {
-    const updated = await api.retryPaper(paperId);
-    setPaper(updated);
-    setContent(null);
-    restoredScrollRef.current = false;
-    showToast(t.reader.reparsingToast);
+    try {
+      if (!preview && !(await draft.flush())) {
+        changePanel('notes', true);
+        setNotesTab('note');
+        return;
+      }
+      const updated = await api.retryPaper(paperId);
+      setLoadError('');
+      setPaper(updated);
+      setContent(null);
+      setPreview(true);
+      setPdfOpen(false);
+      restoredScrollRef.current = false;
+      dismissFloating();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : t.library.parseFailed;
+      if (preview) setLoadError(message);
+      else showToast(message);
+    }
   };
 
-  const activeTocId = useMemo(() => {
-    if (!content || content.toc.length === 0) return '';
+  const tocByBlock = useMemo(() => {
+    const result = new Map<string, string>();
+    if (!content || content.toc.length === 0) return result;
     let current = content.toc[0].block_id;
     const tocSet = new Set(content.toc.map((x) => x.block_id));
     for (const blk of content.blocks) {
       if (tocSet.has(blk.id)) current = blk.id;
-      if (blk.id === activeBlockId) break;
+      result.set(blk.id, current);
     }
-    return current;
-  }, [content, activeBlockId]);
+    return result;
+  }, [content]);
+  const activeTocId = tocByBlock.get(activeBlockId);
 
   const bodyBlocks = useMemo(
     () => (content?.blocks ?? []).filter((b) => b.section !== 'references'),
@@ -948,17 +1104,33 @@ export function ReaderPage({
   }, [content]);
 
   const knownFigures = useMemo(() => new Set(figureMap.keys()), [figureMap]);
+  const captionBlocks = useMemo(() => {
+    const map = new Map<string, PaperBlock>();
+    for (const blk of bodyBlocks) {
+      if (!/^\s*(?:Figure|Fig\.|Table|Tab\.|Algorithm)\s*\d+[A-Za-z]?\s*[.:–—-]/i.test(blk.text)) continue;
+      const key = extractCaptionFigureKey(blk.text);
+      if (key && !map.has(key)) map.set(key, blk);
+    }
+    return map;
+  }, [bodyBlocks]);
 
   const handleFigureInteract = useCallback(
     (info: ClickedFigureInfo, trigger: 'hover' | 'click') => {
-      const blk = figureMap.get(info.figKey);
+      const figure = figureMap.get(info.figKey);
+      const blk = figure ?? captionBlocks.get(info.figKey) ?? blockIndex.get(info.sourceBlockId);
       if (!blk) return;
+      if (!figure && trigger === 'click') {
+        setFigureState(null);
+        changePanel('pdf', true);
+        pushPdfSync(blk.page_idx, blk.bbox);
+        return;
+      }
       setFigureState((prev) => {
         if (trigger === 'hover' && prev?.locked) return prev;
-        return { info, block: blk, locked: trigger === 'click' };
+        return { info, block: blk, fallback: !figure, locked: trigger === 'click' };
       });
     },
-    [figureMap],
+    [figureMap, blockIndex, captionBlocks, changePanel, pushPdfSync],
   );
 
   const handleQuoteToNote = useCallback(
@@ -972,13 +1144,12 @@ export function ReaderPage({
       const snippet = lines.join('\n');
       const nextNote = noteMd.trim() ? `${noteMd.trimEnd()}\n\n${snippet}\n` : `${snippet}\n`;
       handleNoteChange(nextNote);
-      setNotesOpen(true);
-      localStorage.setItem('lede.notesOpen', 'true');
+      changePanel('notes', true, true);
       setNotesTab('note');
       setActiveHl(null);
       showToast(t.reader.quotedToNote);
     },
-    [content, handleNoteChange, noteMd, t.reader.quotedToNote],
+    [content, handleNoteChange, noteMd, t.reader.quotedToNote, changePanel],
   );
 
   const handleImportAllHighlights = useCallback(() => {
@@ -1101,8 +1272,30 @@ export function ReaderPage({
       )
     : undefined;
 
+  if (preview && paper) {
+    return (
+      <PaperPreview
+        paper={paper}
+        error={loadError}
+        ready={paper.parse_status === 'ready' && Boolean(content)}
+        onBack={onBack}
+        onRead={(pageIdx) => {
+          previewPage.current = pageIdx;
+          setPreview(false);
+          setPdfOpen(false);
+        }}
+        onRetry={paper.parse_status === 'failed' ? handleReparse : loadPaper}
+      />
+    );
+  }
+
   return (
-    <div className="lede-shell flex h-full w-full flex-col overflow-hidden">
+    <div
+      className="lede-shell lede-reader-shell flex h-full w-full flex-col overflow-hidden"
+      data-toc-open={tocOpen}
+      data-pdf-open={pdfOpen}
+      data-notes-open={notesOpen}
+    >
       <ReaderTopBar
         paperId={paperId}
         title={paper?.title ?? '…'}
@@ -1112,25 +1305,18 @@ export function ReaderPage({
         pageCount={content?.page_count ?? paper?.page_count ?? 0}
         isSample={paper?.is_sample ?? false}
         tocOpen={tocOpen}
-        onToggleToc={() => {
-          setFocusMode(false);
-          setTocOpen((prev) => {
-            localStorage.setItem('lede.tocOpen', String(!prev));
-            return !prev;
-          });
-        }}
+        onToggleToc={() => changePanel('toc', !tocOpen, true)}
         pdfOpen={pdfOpen}
-        onTogglePdf={() => {
-          setFocusMode(false);
-          setPdfOpen((p) => !p);
-        }}
+        onTogglePdf={() => changePanel('pdf', !pdfOpen)}
         notesOpen={notesOpen}
+        unsavedNote={unsavedNote}
         onToggleNotes={() => {
-          setFocusMode(false);
-          setNotesOpen((prev) => {
-            localStorage.setItem('lede.notesOpen', String(!prev));
-            return !prev;
-          });
+          if (unsavedNote && (!notesOpen || notesTab !== 'note')) {
+            setNotesTab('note');
+            changePanel('notes', true, true);
+          } else {
+            changePanel('notes', !notesOpen, true);
+          }
         }}
         focusMode={focusMode}
         onToggleFocus={toggleFocusMode}
@@ -1150,7 +1336,8 @@ export function ReaderPage({
         onOpenVocab={onOpenVocab}
         onOpenSettings={() => onOpenSettings(false)}
         onEditMeta={() => setMetaDrawerOpen(true)}
-        onReparse={() => handleReparse().catch(() => {})}
+        onReparse={handleReparse}
+        onExportMd={exportMarkdown}
         onViewExtractedText={() => openExtractedText().catch(() => {})}
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
@@ -1158,16 +1345,25 @@ export function ReaderPage({
       {/* Ultra-thin calm reading progress hairline */}
       <div className="h-[2px] w-full shrink-0 bg-[var(--border)]/50">
         <div
-          className="h-full bg-[var(--accent)] transition-[width] duration-150 ease-out"
-          style={{ width: `${Math.round(readProgress * 100)}%` }}
+          ref={progressBar}
+          className="h-full origin-left bg-[var(--accent)] transition-transform duration-150 ease-out"
+          style={{ transform: 'scaleX(0)' }}
         />
       </div>
 
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div className="lede-reader-workspace relative flex min-h-0 flex-1 overflow-hidden" data-overlay={layout.overlay}>
+        {layout.overlay && lastPanel && (
+          <button
+            type="button"
+            aria-label={lang === 'zh' ? '关闭侧栏' : 'Close sidebar'}
+            className="absolute inset-0 z-10 bg-black/20"
+            onClick={() => changePanel(lastPanel, false)}
+          />
+        )}
         {/* Left collapsible TOC */}
         {tocOpen && (
           <>
-            <aside style={{ width: tocWidth }} className="lede-scroll h-full shrink-0 overflow-y-auto bg-[var(--shell)] px-3 py-5">
+            <aside style={{ width: layout.toc }} className="lede-reader-toc lede-scroll h-full shrink-0 overflow-y-auto bg-[var(--shell)] px-3 py-5">
               <div className="mb-2.5 px-2 text-[11px] font-semibold tracking-[0.06em] uppercase text-[var(--ink-faint)]">
                 {t.reader.toc}
               </div>
@@ -1179,7 +1375,10 @@ export function ReaderPage({
                       <button
                         key={item.block_id}
                         type="button"
-                        onClick={() => jumpToBlock(item.block_id)}
+                        onClick={() => {
+                          if (layout.overlay) changePanel('toc', false);
+                          jumpToBlock(item.block_id);
+                        }}
                         style={{ paddingLeft: `${8 + (item.level - 1) * 13}px` }}
                         className={`flex w-full items-baseline justify-between gap-2 rounded-lg py-1.5 pr-2 text-left text-[12.5px] leading-snug transition-colors ${
                           active
@@ -1201,7 +1400,7 @@ export function ReaderPage({
             </aside>
             <ResizableHandle
               side="left"
-              width={tocWidth}
+              width={layout.toc}
               min={180}
               max={320}
               defaultWidth={228}
@@ -1235,6 +1434,7 @@ export function ReaderPage({
               setWordState(null);
               setSentenceState(null);
               setCitationState(null);
+              setFigureState(null);
               setActiveHl(null);
             }
           }}
@@ -1246,11 +1446,11 @@ export function ReaderPage({
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
           ) : loadError ? (
-            <div className="mx-auto max-w-lg py-20 text-center text-[13.5px] text-[var(--danger)]">{loadError}</div>
-          ) : paper && paper.parse_status !== 'ready' ? (
-            <div className="mx-auto flex max-w-md flex-col items-center py-24 text-center">
-              <Loader2 className="mb-3 h-5 w-5 animate-spin text-[var(--accent)]" />
-              <p className="text-[14px] text-[var(--ink-secondary)]">{t.reader.parsingBanner}</p>
+            <div className="mx-auto max-w-lg py-20 text-center text-[13.5px] text-[var(--danger)]">
+              <p>{loadError}</p>
+              <button type="button" onClick={loadPaper} className="mt-3 rounded border border-[var(--border-strong)] px-3 py-1">
+                {t.library.retry}
+              </button>
             </div>
           ) : (
             paper &&
@@ -1274,6 +1474,28 @@ export function ReaderPage({
               >
                 {/* Editorial masthead */}
                 <header className="lede-ui-reset mb-9 border-b border-[var(--border)] pb-7">
+                  {paper.parse_error_code && (
+                    <p role="status" className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-[12.5px]">
+                      {lang === 'zh' ? '重新解析未完成，已保留上次的正文和批注。' : 'Reparse incomplete. The previous text and annotations are preserved.'}
+                      {' '}{paper.parse_error}
+                    </p>
+                  )}
+                  {paper.is_sample && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = blockRefs.current.get('p1-b2')?.querySelector<HTMLElement>('[data-sample-word="true"]');
+                        if (!target) return;
+                        window.getSelection()?.removeAllRanges();
+                        target.scrollIntoView({ block: 'center', behavior: 'instant' });
+                        target.click();
+                      }}
+                      className="mb-3 inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] px-3 py-1.5 text-[13px] text-[var(--accent)] hover:underline"
+                    >
+                      <Languages className="h-4 w-4" />
+                      {lang === 'zh' ? '试点 prosody，无需配置' : 'Try “prosody” without setup'}
+                    </button>
+                  )}
                   {readerGuideOpen && (
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/80 px-3.5 py-2 text-[11.5px] text-[var(--ink-secondary)]">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1298,7 +1520,7 @@ export function ReaderPage({
                       </button>
                     </div>
                   )}
-                  {showLlmGuide && (
+                  {showLlmGuide && !paper.is_sample && (
                     <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-[12px] text-[var(--ink-secondary)]">
                       <span>{t.library.llmGuideText}</span>
                       <div className="flex items-center gap-2">
@@ -1395,7 +1617,7 @@ export function ReaderPage({
                             onClick={() => {
                               const first = group.blocks[0];
                               pushPdfSync(group.pageIdx, first?.bbox ?? null);
-                              setPdfOpen(true);
+                              changePanel('pdf', true);
                             }}
                             className="shrink-0 text-[11px] font-medium tracking-[0.06em] uppercase tabular-nums text-[var(--ink-faint)] hover:text-[var(--accent)]"
                           >
@@ -1412,18 +1634,8 @@ export function ReaderPage({
                             (blk.bbox[2] - blk.bbox[0] >= 620 ||
                               (blk.width != null && blk.height != null && blk.height > 0 && blk.width / blk.height >= 1.85));
 
-                          const blkHighlights = (highlightsByBlock.get(blk.id) ?? []).map((h) => ({
-                      id: h.id,
-                      start: h.start_offset,
-                      end: h.end_offset,
-                      color: h.color,
-                    }));
-                    const blkVocab = (vocabByBlock.get(blk.id) ?? []).map((v) => ({
-                      id: v.id,
-                      start: v.start_offset,
-                      end: v.end_offset,
-                      meaning: v.meaning,
-                    }));
+                    const blkHighlights = highlightsByBlock.get(blk.id) ?? NO_HIGHLIGHTS;
+                    const blkVocab = vocabByBlock.get(blk.id) ?? NO_VOCAB;
                     const blkPinned = pinnedByBlock.get(blk.id) ?? [];
                     const activeWordRange =
                       wordState?.info.blockId === blk.id
@@ -1431,17 +1643,14 @@ export function ReaderPage({
                         : null;
                     const flashed = flashedBlockId === blk.id;
 
-                    const setEl = (el: HTMLElement | null) => {
-                      if (el) blockRefs.current.set(blk.id, el);
-                      else blockRefs.current.delete(blk.id);
-                    };
+                    const setEl = blockSetters.get(blk.id);
 
                     const pageGutter = showPageBadge ? (
                       <button
                         type="button"
                         onClick={() => {
                           pushPdfSync(blk.page_idx, blk.bbox);
-                          setPdfOpen(true);
+                          changePanel('pdf', true);
                         }}
                         title={t.reader.comparePdf}
                         className="lede-ui-reset absolute top-1 -left-11 hidden rounded px-1 py-0.5 text-[10.5px] tabular-nums text-[var(--ink-faint)] opacity-70 transition-opacity hover:bg-[var(--shell)] hover:text-[var(--accent)] hover:opacity-100 xl:inline-block"
@@ -1482,6 +1691,7 @@ export function ReaderPage({
                                 paperId={paperId}
                                 blockId={blk.id}
                                 text={blk.caption}
+                                isSample={paper.is_sample}
                                 bionicEnabled={prefs.preset !== 'off'}
                                 fixation={fixationOpts}
                                 knownRefs={knownRefs}
@@ -1542,6 +1752,7 @@ export function ReaderPage({
                             paperId={paperId}
                             blockId={blk.id}
                             text={blk.text}
+                            isSample={paper.is_sample}
                             bionicEnabled={prefs.preset !== 'off'}
                             fixation={fixationOpts}
                             knownRefs={knownRefs}
@@ -1686,10 +1897,7 @@ export function ReaderPage({
                         {refBlocks.map((rb) => (
                           <li
                             key={rb.id}
-                            ref={(el) => {
-                              if (el) blockRefs.current.set(rb.id, el);
-                              else blockRefs.current.delete(rb.id);
-                            }}
+                            ref={blockSetters.get(rb.id)}
                             className={`scroll-mt-20 px-2 py-1 ${flashedBlockId === rb.id ? 'lede-flash' : ''}`}
                           >
                             {rb.text}
@@ -1741,11 +1949,11 @@ export function ReaderPage({
         </main>
 
         {/* Optional lazy-loaded Original PDF side comparison pane */}
-        {pdfOpen && (
+        {pdfOpen && paper && (
           <>
             <ResizableHandle
               side="right"
-              width={pdfWidth}
+              width={layout.pdf}
               min={320}
               max={680}
               defaultWidth={460}
@@ -1754,21 +1962,21 @@ export function ReaderPage({
             />
             <PdfComparePane
               paperId={paperId}
-              width={pdfWidth}
+              width={layout.pdf}
               syncedPageIdx={syncedPdf.pageIdx}
               syncedBbox={syncedPdf.bbox}
               syncSeq={syncedPdf.seq}
-              onClose={() => setPdfOpen(false)}
+              onClose={() => changePanel('pdf', false)}
             />
           </>
         )}
 
         {/* Right collapsible notes & highlights sidebar */}
-        {notesOpen && (
+        {notesOpen && paper && (
           <>
             <ResizableHandle
               side="right"
-              width={notesWidth}
+              width={layout.notes}
               min={280}
               max={680}
               defaultWidth={360}
@@ -1776,19 +1984,20 @@ export function ReaderPage({
               onCommit={(w) => localStorage.setItem('lede.notesW', String(w))}
             />
             <NotesSidebar
-              paperId={paperId}
-              width={notesWidth}
+              width={layout.notes}
               isWide={notesWidth >= 500}
               onToggleWide={() => {
                 const next = notesWidth >= 500 ? 360 : 540;
                 setNotesWidth(next);
                 localStorage.setItem('lede.notesW', String(next));
               }}
-              noteMd={noteMd}
-              noteSaving={noteSaving}
-              onNoteChange={handleNoteChange}
+              draft={draft}
+              onExportMd={exportMarkdown}
               highlights={highlights}
-              onJumpToBlock={(bid) => jumpToBlock(bid)}
+              onJumpToBlock={(bid) => {
+                if (layout.overlay) changePanel('notes', false);
+                jumpToBlock(bid);
+              }}
               onUpdateHighlight={async (id, body) => {
                 const upd = await api.updateHighlight(id, body);
                 setHighlights((prev) => prev.map((h) => (h.id === upd.id ? upd : h)));
@@ -1799,10 +2008,7 @@ export function ReaderPage({
               }}
               onQuoteToNote={handleQuoteToNote}
               onImportAllHighlights={handleImportAllHighlights}
-              onClose={() => {
-                setNotesOpen(false);
-                localStorage.setItem('lede.notesOpen', 'false');
-              }}
+              onClose={() => changePanel('notes', false, true)}
               activeTab={notesTab}
               onTabChange={setNotesTab}
             />
@@ -2266,7 +2472,19 @@ export function ReaderPage({
       )}
 
       {/* Inline Figure / Table / Algorithm Hover & Click Preview */}
-      {figureState && figureState.block.asset_url && (
+      {figureState?.fallback && (
+        <button
+          type="button"
+          data-floating-overlay="true"
+          className="fixed z-40 w-[260px] rounded-lg border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-[13px] text-[var(--accent)] shadow-[var(--shadow-popover)]"
+          style={clampFloatingPosition(figureState.info.rect, 260, 44, true)}
+          onClick={() => handleFigureInteract(figureState.info, 'click')}
+          onMouseLeave={() => setFigureState(null)}
+        >
+          {figureState.info.label} · {lang === 'zh' ? '查看原 PDF' : 'View PDF'} p.{figureState.block.page_idx + 1}
+        </button>
+      )}
+      {figureState && !figureState.fallback && figureState.block.asset_url && (
         <div
           data-floating-overlay="true"
           onMouseLeave={() => !figureState.locked && setFigureState(null)}

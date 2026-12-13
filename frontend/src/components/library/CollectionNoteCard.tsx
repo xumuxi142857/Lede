@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { BookText, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { RichNoteEditor, type NoteTemplateItem } from '../notes/RichNoteEditor';
+import { useNoteDraft } from '../notes/useNoteDraft';
 
 interface CollectionNoteCardProps {
   collectionId: string;
@@ -19,39 +20,7 @@ export function CollectionNoteCard({
   onClose,
 }: CollectionNoteCardProps) {
   const { t } = useI18n();
-  const [note, setNote] = useState(initialNote);
-  const [saving, setSaving] = useState(false);
-  const timerRef = useRef<number | null>(null);
-  const latestIdRef = useRef(collectionId);
-
-  useEffect(() => {
-    latestIdRef.current = collectionId;
-    setNote(initialNote);
-    if (timerRef.current) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, [collectionId, initialNote]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleChange = (next: string) => {
-    setNote(next);
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    const targetId = collectionId;
-    timerRef.current = window.setTimeout(async () => {
-      setSaving(true);
-      try {
-        await onSaveNote(targetId, next);
-      } finally {
-        if (latestIdRef.current === targetId) setSaving(false);
-      }
-    }, 650);
-  };
+  const draft = useNoteDraft('collection.' + collectionId, initialNote, (value) => onSaveNote(collectionId, value));
 
   const templates = useMemo<NoteTemplateItem[]>(
     () => [
@@ -84,9 +53,8 @@ export function CollectionNoteCard({
         </button>
       </div>
       <RichNoteEditor
-        value={note}
-        onChange={handleChange}
-        saving={saving}
+        key={collectionId}
+        draft={draft}
         compact
         placeholder={t.library.collectionNotePlaceholder}
         templates={templates}

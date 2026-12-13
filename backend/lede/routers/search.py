@@ -37,6 +37,19 @@ def _extract_plain_snippet(text: str, needle: str, radius: int = 70) -> str:
     return f"{prefix}{snippet}{suffix}"
 
 
+def _annotation_hit(conn, paper_id: str, term: str) -> tuple[str, str]:
+    rows = conn.execute(
+        "SELECT block_id, comment, quote FROM highlights WHERE paper_id = ? ORDER BY updated_at DESC",
+        (paper_id,),
+    )
+    for row in rows:
+        for field in ("comment", "quote"):
+            snippet = _extract_plain_snippet(row[field], term)
+            if snippet:
+                return row["block_id"], snippet
+    return "", ""
+
+
 @router.get("")
 def search_papers(
     q: str = Query(default="", max_length=200),
@@ -87,11 +100,15 @@ def search_papers(
                             snippet = val
                             match_field = field
                             break
+                    block_id = ""
+                    if match_field == "highlight":
+                        block_id, _ = _annotation_hit(conn, pid, term)
                     results.append(
                         {
                             "paper": _serialize_paper_row(conn, paper_row),
                             "snippet": snippet,
                             "match_field": match_field,
+                            "block_id": block_id,
                         }
                     )
             except Exception:
@@ -131,8 +148,14 @@ def search_papers(
                         snippet = sn
                         match_field = field
                         break
+                block_id = ""
+                if match_field in {"title", "body"}:
+                    block_id, annotation = _annotation_hit(conn, r["id"], term)
+                    if annotation:
+                        snippet, match_field = annotation, "highlight"
                 results.append(
                     {
+                        "block_id": block_id,
                         "paper": _serialize_paper_row(conn, r),
                         "snippet": snippet,
                         "match_field": match_field,

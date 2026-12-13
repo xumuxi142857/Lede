@@ -10,9 +10,11 @@ from logging.handlers import RotatingFileHandler
 import multiprocessing
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -277,29 +279,43 @@ def _make_desktop_bridge(port: int, get_window: Callable[[], object], webview_mo
             win = get_window()
             if win is None:
                 return {"ok": False, "error": "Window is not ready."}
+            pending: Path | None = None
             try:
-                with urllib.request.urlopen(value, timeout=120) as resp:
+                with urllib.request.urlopen(value, timeout=300) as resp:
                     disposition = resp.headers.get("Content-Disposition", "")
                     default_name = _filename_from_disposition(disposition, suggested_name)
-                    data = resp.read()
+                    dialog_enum = getattr(webview_mod, "FileDialog", None)
+                    save_mode = dialog_enum.SAVE if dialog_enum is not None else getattr(webview_mod, "SAVE_DIALOG")
+                    chosen = win.create_file_dialog(save_mode, save_filename=default_name)
+                    if not chosen:
+                        return {"ok": False, "cancelled": True}
+                    dest = chosen[0] if isinstance(chosen, (list, tuple)) else str(chosen)
+                    if not dest:
+                        return {"ok": False, "cancelled": True}
+                    # Avoid loading a whole library into memory or overwriting a good backup on interruption.
+                    with tempfile.NamedTemporaryFile(dir=Path(dest).parent, delete=False) as out:
+                        pending = Path(out.name)
+                        shutil.copyfileobj(resp, out, length=1024 * 1024)
+                        expected = resp.headers.get("Content-Length")
+                        if expected is not None and out.tell() != int(expected):
+                            raise OSError("Incomplete download. Please retry.")
+                pending.replace(dest)
+                return {"ok": True, "path": dest}
+            except urllib.error.HTTPError as exc:
+                try:
+                    detail = json.loads(exc.read(4096)).get("detail")
+                except (ValueError, AttributeError, OSError):
+                    detail = None
+                return {"ok": False, "error": str(detail or exc)}
             except Exception as exc:
-                LOGGER.warning("Download fetch failed for %s: %s", value, exc)
+                LOGGER.warning("Saving download failed: %s", exc)
                 return {"ok": False, "error": str(exc)}
-
-            dialog_enum = getattr(webview_mod, "FileDialog", None)
-            save_mode = dialog_enum.SAVE if dialog_enum is not None else getattr(webview_mod, "SAVE_DIALOG")
-            chosen = win.create_file_dialog(save_mode, save_filename=default_name)
-            if not chosen:
-                return {"ok": False, "cancelled": True}
-            dest = chosen[0] if isinstance(chosen, (list, tuple)) else str(chosen)
-            if not dest:
-                return {"ok": False, "cancelled": True}
-            try:
-                Path(dest).write_bytes(data)
-            except OSError as exc:
-                LOGGER.warning("Saving download to %s failed: %s", dest, exc)
-                return {"ok": False, "error": str(exc)}
-            return {"ok": True, "path": dest}
+            finally:
+                if pending is not None:
+                    try:
+                        pending.unlink(missing_ok=True)
+                    except OSError:
+                        LOGGER.warning("Could not clean up incomplete download.")
 
     return DesktopBridge()
 

@@ -14,7 +14,11 @@
   "abstract": "Real-world multimodal sentiment analysis frequently suffers from asynchronous acoustic cues and occluded facial frames. We introduce Decoupled Cross-Modal Gating (DCMG), a compact fusion architecture that factorizes each utterance into modality-invariant semantics and modality-specific affective nuances before dynamic weighting. Across CMU-MOSI and CMU-MOSEI, DCMG consistently improves robustness under missing-modality perturbations while trimming fusion parameters by 41%.",
   "one_liner": "先将文本/语音/视觉解耦为共享语义与模态特有情绪，再用置信度门控缓解缺失模态与异步噪声。",
   "collection": "多模态情感分析",
-  "tags": ["sample", "cross-modal", "fusion"],
+  "tags": [
+    "sample",
+    "cross-modal",
+    "fusion"
+  ],
   "pdf_filename": "Zhou2025_DCMG_Sample.pdf",
   "note_md": "### 核心启发\n- **解耦思路**：把模态共享表征与私有情绪特征显式分开，再加正交/重构约束，能明显抑制噪声模态污染文本主干。\n- **门控开销小**：只在 utterance 级做轻量化门控，融合层参数量减少 41%。\n\n### 待对比\n- 可以对照 MISA [2] 与 Self-MM [3] 在极端视觉缺失（> 50% 遮挡）下的衰减曲线。",
   "cached_words": [
@@ -55,6 +59,126 @@
           "pos": "v.",
           "meaning": "To make a harmful effect, noise, or performance drop less severe.",
           "note": "Frequent academic verb collocating with interference, noise, or bias (pre-cached demo entry)."
+        }
+      }
+    },
+    {
+      "word": "prosody",
+      "sentence": "Understanding human sentiment in conversational video requires integrating complementary signals from spoken language, vocal prosody, and facial expressions [1].",
+      "translations": {
+        "简体中文": {
+          "lemma": "prosody",
+          "phonetic": "/ˈprɒsədi/",
+          "pos": "n.",
+          "meaning": "韵律，语音中的重音、停顿与起伏",
+          "note": ""
+        },
+        "English": {
+          "lemma": "prosody",
+          "phonetic": "/ˈprɒsədi/",
+          "pos": "n.",
+          "meaning": "Patterns of stress, rhythm and intonation in speech.",
+          "note": ""
+        }
+      }
+    },
+    {
+      "word": "redundant",
+      "sentence": "Early approaches concatenated unaligned embeddings directly, leaving downstream classifiers vulnerable to distribution shift and redundant noise across sensory channels.",
+      "translations": {
+        "简体中文": {
+          "lemma": "redundant",
+          "phonetic": "/rɪˈdʌndənt/",
+          "pos": "adj.",
+          "meaning": "冗余的，多种信号里重复的部分",
+          "note": ""
+        },
+        "English": {
+          "lemma": "redundant",
+          "phonetic": "/rɪˈdʌndənt/",
+          "pos": "adj.",
+          "meaning": "Repeated across channels without adding information.",
+          "note": ""
+        }
+      }
+    },
+    {
+      "word": "disentanglement",
+      "sentence": "Recent representation disentanglement frameworks [2, 3] demonstrate that separating common semantic intent from channel-dependent affective style yields stronger generalization.",
+      "translations": {
+        "简体中文": {
+          "lemma": "disentanglement",
+          "phonetic": "/ˌdɪsɪnˈtæŋɡlmənt/",
+          "pos": "n.",
+          "meaning": "解耦，将共享与特有的表征分开",
+          "note": ""
+        },
+        "English": {
+          "lemma": "disentanglement",
+          "phonetic": "/ˌdɪsɪnˈtæŋɡlmənt/",
+          "pos": "n.",
+          "meaning": "Separating distinct factors of a representation.",
+          "note": ""
+        }
+      }
+    },
+    {
+      "word": "degraded",
+      "sentence": "However, existing dense cross-attention stacks treat degraded audio tracks and blurred frames identically to crisp textual transcripts, inflating compute while eroding calibration under partial modality dropout.",
+      "translations": {
+        "简体中文": {
+          "lemma": "degraded",
+          "phonetic": "/dɪˈɡreɪdɪd/",
+          "pos": "adj.",
+          "meaning": "质量下降的，这里指音频受损",
+          "note": ""
+        },
+        "English": {
+          "lemma": "degraded",
+          "phonetic": "/dɪˈɡreɪdɪd/",
+          "pos": "adj.",
+          "meaning": "Reduced in quality, here referring to audio.",
+          "note": ""
+        }
+      }
+    },
+    {
+      "word": "calibration",
+      "sentence": "However, existing dense cross-attention stacks treat degraded audio tracks and blurred frames identically to crisp textual transcripts, inflating compute while eroding calibration under partial modality dropout.",
+      "translations": {
+        "简体中文": {
+          "lemma": "calibration",
+          "phonetic": "/ˌkælɪˈbreɪʃn/",
+          "pos": "n.",
+          "meaning": "校准，预测置信度与实际准确率的吻合程度",
+          "note": ""
+        },
+        "English": {
+          "lemma": "calibration",
+          "phonetic": "/ˌkælɪˈbreɪʃn/",
+          "pos": "n.",
+          "meaning": "Agreement between confidence and observed accuracy.",
+          "note": ""
+        }
+      }
+    },
+    {
+      "word": "dropout",
+      "sentence": "However, existing dense cross-attention stacks treat degraded audio tracks and blurred frames identically to crisp textual transcripts, inflating compute while eroding calibration under partial modality dropout.",
+      "translations": {
+        "简体中文": {
+          "lemma": "dropout",
+          "phonetic": "/ˈdrɒpaʊt/",
+          "pos": "n.",
+          "meaning": "缺失，这里指部分模态不可用",
+          "note": ""
+        },
+        "English": {
+          "lemma": "dropout",
+          "phonetic": "/ˈdrɒpaʊt/",
+          "pos": "n.",
+          "meaning": "Loss of one or more input modalities.",
+          "note": ""
         }
       }
     }

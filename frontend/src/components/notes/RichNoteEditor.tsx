@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { markdownToHtml, tiptapJsonToMarkdown } from '../../utils/noteMarkdown';
+import type { NoteDraftState } from './useNoteDraft';
 
 export interface NoteTemplateItem {
   id: string;
@@ -43,10 +44,8 @@ export interface NoteQuickAction {
 }
 
 interface RichNoteEditorProps {
-  value: string;
-  onChange: (nextMd: string) => void;
+  draft: NoteDraftState;
   placeholder?: string;
-  saving?: boolean;
   compact?: boolean;
   templates?: NoteTemplateItem[];
   quickActions?: NoteQuickAction[];
@@ -63,17 +62,19 @@ interface SlashItem {
 }
 
 export function RichNoteEditor({
-  value,
-  onChange,
+  draft,
   placeholder,
-  saving = false,
   compact = false,
   templates = [],
   quickActions = [],
   toolbarRight,
   footerRight,
 }: RichNoteEditorProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const { value, change: onChange, status } = draft;
+  const isZh = lang === 'zh';
+  const hasRecovery = status === 'recovered' || status === 'conflict';
+  const [initialHtml] = useState(() => markdownToHtml(value));
   const [sourceMode, setSourceMode] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
   const [slashPos, setSlashPos] = useState<{ top: number; left: number } | null>(null);
@@ -97,7 +98,7 @@ export function RichNoteEditor({
         placeholder: placeholder || t.reader.notePlaceholder,
       }),
     ],
-    content: markdownToHtml(value),
+    content: initialHtml,
     editorProps: {
       attributes: {
         class: `lede-tiptap ${compact ? 'min-h-[120px]' : 'min-h-[240px]'}`,
@@ -297,6 +298,12 @@ export function RichNoteEditor({
   return (
     <div
       ref={rootRef}
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          if (!hasRecovery) void draft.retry();
+        }
+      }}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--elevated)] shadow-[var(--shadow-sm)] focus-within:border-[var(--accent)]"
     >
       {/* Visual WYSIWYG formatting toolbar — clean 2-tier layout with zero orphan rows */}
@@ -623,10 +630,38 @@ export function RichNoteEditor({
         </div>
       )}
 
-      {/* Subtle footer with autosave state & WYSIWYG/Markdown source switch */}
+      {(hasRecovery || status === 'failed') && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs">
+          <span className="flex-1 basis-36 text-[var(--ink-secondary)]">
+            {status === 'conflict'
+              ? (isZh ? '草稿与已存笔记不同。请选择要保留的版本。' : 'Draft differs from the saved note. Choose a version.')
+              : status === 'recovered'
+                ? (isZh ? '已恢复未保存的草稿' : 'Unsaved draft restored')
+                : draft.backedUp
+                  ? (isZh ? '保存失败，草稿已保留' : 'Save failed. Draft kept locally.')
+                  : (isZh ? '保存失败，请勿关闭' : 'Save failed. Keep this tab open.')}
+          </span>
+          {hasRecovery && (
+            <button type="button" onClick={draft.useSaved} className="underline underline-offset-2">
+              {isZh ? '使用已存版' : 'Use saved'}
+            </button>
+          )}
+          <button type="button" onClick={draft.retry} className="rounded bg-[var(--accent)] px-2 py-1 text-[var(--accent-contrast)]">
+            {hasRecovery ? (isZh ? '保存草稿' : 'Save draft') : (isZh ? '重试' : 'Retry')}
+          </button>
+        </div>
+      )}
+
+      {/* Only a confirmed server response may show "Saved". */}
       <div className="flex min-h-[28px] items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--surface-subtle)]/60 px-3 py-1 text-[11px] text-[var(--ink-faint)]">
         <div className="flex items-center gap-2">
-          <span>{saving ? t.reader.saving : value.trim() ? t.meta.saved : t.reader.noteAutosave}</span>
+          <span role="status">
+            {status === 'saving'
+              ? t.reader.saving
+              : status === 'saved'
+                ? (value.trim() ? t.meta.saved : t.reader.noteAutosave)
+                : (isZh ? '未保存' : 'Unsaved')}
+          </span>
           {value.length > 0 && <span className="tabular-nums">{value.length}</span>}
         </div>
         <div className="flex items-center gap-1.5">

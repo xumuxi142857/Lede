@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from contextlib import closing
 import json
+import logging
+import shutil
+import sqlite3
+import tempfile
 import os
 import sys
 import uuid
@@ -91,7 +96,7 @@ def ensure_writable_dir(target: Path) -> Path:
     return resolved
 
 
-def write_configured_data_dir(target: Path) -> Path:
+def write_configured_data_dir(target: Path, *, copy_from: Path | None = None) -> Path:
     resolved = ensure_writable_dir(target)
     cfg_path = get_launcher_config_path()
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
@@ -104,10 +109,59 @@ def write_configured_data_dir(target: Path) -> Path:
         except (OSError, ValueError):
             existing = {}
     existing["data_dir"] = str(resolved)
+    if copy_from is None:
+        existing.pop("copy_from", None)
+    else:
+        existing["copy_from"] = str(copy_from.resolve())
     tmp = cfg_path.with_name(f"{cfg_path.name}.{uuid.uuid4().hex}.tmp")
     tmp.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, cfg_path)
     return resolved
+
+
+_LIBRARY_FILES = ("papers", "models", "settings.json", "lede.db")
+
+
+def has_library_files(folder: Path) -> bool:
+    return any((folder / name).exists() for name in (*_LIBRARY_FILES, "lede.db-wal", "lede.db-shm"))
+
+
+def _finish_pending_copy(target: Path) -> Path:
+    """Run before the server starts. On failure keep using the original library."""
+    raw = json.loads(get_launcher_config_path().read_text(encoding="utf-8-sig"))
+    if not raw.get("copy_from"):
+        return target
+    source = Path(raw["copy_from"]).resolve()
+    if not (source / "lede.db").is_file():
+        raise FileNotFoundError(f"Cannot find the original Lede library at {source}")
+    try:
+        if source == target or source in target.parents or target in source.parents or has_library_files(target):
+            raise ValueError("The new data folder is no longer empty or overlaps the old library.")
+        ensure_writable_dir(target)
+        with tempfile.TemporaryDirectory(prefix=".lede-move-", dir=target) as work:
+            stage = Path(work)
+            with closing(sqlite3.connect(str(source / "lede.db"))) as src, closing(
+                sqlite3.connect(str(stage / "lede.db"))
+            ) as dst:
+                src.backup(dst)
+                if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("The copied database failed its integrity check.")
+            for name in ("papers", "models"):
+                if (source / name).is_dir():
+                    shutil.copytree(source / name, stage / name)
+            if (source / "settings.json").is_file():
+                shutil.copy2(source / "settings.json", stage / "settings.json")
+            for name in _LIBRARY_FILES:
+                if (stage / name).exists():
+                    if (target / name).exists():
+                        raise FileExistsError(name)
+                    (stage / name).rename(target / name)
+        write_configured_data_dir(target)
+        return target
+    except (OSError, sqlite3.Error, ValueError):
+        logging.getLogger(__name__).exception("Data migration failed. Retaining the original library.")
+        write_configured_data_dir(source)
+        return source
 
 
 def resolve_data_dir() -> tuple[Path, str]:
@@ -120,7 +174,7 @@ def resolve_data_dir() -> tuple[Path, str]:
     if is_frozen():
         configured = read_configured_data_dir()
         if configured is not None:
-            return configured, "launcher"
+            return _finish_pending_copy(configured), "launcher"
         if is_portable():
             return (get_exec_dir() / "data").resolve(), "portable"
         return (get_state_dir() / "data").resolve(), "default"

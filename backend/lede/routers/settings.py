@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import closing
-import shutil
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -32,25 +29,6 @@ def _enrich_settings_response(services: AppServices, public: dict) -> dict:
     public["pending_data_dir"] = pending_dir
     public["model_status"] = services.model_manager.get_status()
     return public
-
-
-def _copy_library_data(src_dir: Path, dst_dir: Path) -> None:
-    """Safely copy active SQLite DB, settings, papers, and downloaded models to dst_dir."""
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    src_db = src_dir / "lede.db"
-    dst_db = dst_dir / "lede.db"
-    if src_db.is_file():
-        with closing(sqlite3.connect(str(src_db))) as src_conn, closing(sqlite3.connect(str(dst_db))) as dst_conn:
-            src_conn.backup(dst_conn)
-
-    src_settings = src_dir / "settings.json"
-    if src_settings.is_file():
-        shutil.copy2(src_settings, dst_dir / "settings.json")
-
-    for sub in ("papers", "models"):
-        src_sub = src_dir / sub
-        if src_sub.is_dir():
-            shutil.copytree(src_sub, dst_dir / sub, dirs_exist_ok=True)
 
 
 @router.get("")
@@ -166,7 +144,7 @@ async def change_data_dir(
             },
         )
 
-    if payload.copy_existing and (target / "lede.db").is_file():
+    if payload.copy_existing and app_config.has_library_files(target):
         raise HTTPException(
             status_code=409,
             detail={
@@ -177,9 +155,8 @@ async def change_data_dir(
 
     try:
         app_config.ensure_writable_dir(target)
-        if payload.copy_existing:
-            await asyncio.to_thread(_copy_library_data, active, target)
-        app_config.write_configured_data_dir(target)
+        # Snapshot at next startup, after the last pending note and parser writes have stopped.
+        app_config.write_configured_data_dir(target, copy_from=active if payload.copy_existing else None)
     except OSError as exc:
         raise HTTPException(
             status_code=400, detail={"code": "DATA_DIR_WRITE_FAILED", "message": str(exc)}

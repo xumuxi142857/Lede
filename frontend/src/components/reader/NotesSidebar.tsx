@@ -12,15 +12,14 @@ import {
 import type { Highlight, HighlightColor } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { RichNoteEditor, type NoteQuickAction, type NoteTemplateItem } from '../notes/RichNoteEditor';
+import type { NoteDraftState } from '../notes/useNoteDraft';
 
 interface NotesSidebarProps {
-  paperId: string;
   width: number;
   isWide?: boolean;
   onToggleWide?: () => void;
-  noteMd: string;
-  noteSaving: boolean;
-  onNoteChange: (val: string) => void;
+  draft: NoteDraftState;
+  onExportMd: () => void;
   highlights: Highlight[];
   onJumpToBlock: (blockId: string) => void;
   onUpdateHighlight: (id: string, body: { color?: HighlightColor; comment?: string }) => Promise<void>;
@@ -40,13 +39,11 @@ const SWATCH_BAR: Record<HighlightColor, string> = {
 };
 
 export function NotesSidebar({
-  paperId,
   width,
   isWide = false,
   onToggleWide,
-  noteMd,
-  noteSaving,
-  onNoteChange,
+  draft,
+  onExportMd,
   highlights,
   onJumpToBlock,
   onUpdateHighlight,
@@ -103,7 +100,7 @@ export function NotesSidebar({
   };
 
   return (
-    <aside style={{ width }} className="flex h-full shrink-0 flex-col bg-[var(--shell)]">
+    <aside style={{ width }} className="lede-reader-notes flex h-full shrink-0 flex-col bg-[var(--shell)]">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
         <div className="inline-flex rounded-lg bg-[var(--surface-subtle)] p-0.5 text-[12px]">
           <button
@@ -157,22 +154,20 @@ export function NotesSidebar({
       {activeTab === 'note' ? (
         <div className="flex min-h-0 flex-1 flex-col p-3">
           <RichNoteEditor
-            value={noteMd}
-            onChange={onNoteChange}
-            saving={noteSaving}
+            draft={draft}
             placeholder={t.reader.notePlaceholder}
             templates={templates}
             quickActions={quickActions}
             footerRight={
-              <a
-                href={`/api/papers/${encodeURIComponent(paperId)}/export`}
-                download
+              <button
+                type="button"
+                onClick={onExportMd}
                 title={t.reader.exportMd}
                 className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)] no-underline transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
               >
                 <Download className="h-3 w-3" aria-hidden="true" />
                 <span>.md</span>
-              </a>
+              </button>
             }
           />
         </div>

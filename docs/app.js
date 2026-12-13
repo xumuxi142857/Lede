@@ -4,18 +4,18 @@
   var REPO = 'xumuxi142857/Lede';
   var PRESETS = {
     off: { ratio: 0, tail: 100 },
-    light: { ratio: 0.3, tail: 96 },
-    medium: { ratio: 0.38, tail: 92 },
-    heavy: { ratio: 0.48, tail: 84 },
+    light: { ratio: 0.28, tail: 96, weight: 550 },
+    medium: { ratio: 0.36, tail: 93, weight: 585 },
+    heavy: { ratio: 0.46, tail: 87, weight: 645 },
   };
 
   var FONT_VARS = {
-    serif: 'var(--font-serif)',
-    latex: 'var(--font-latex)',
+    serif: 'var(--font-latex)',
+    latex: '"Literata", Georgia, serif',
     palatino: 'var(--font-palatino)',
-    cambria: 'var(--font-cambria)',
+    source: '"Source Serif 4", Georgia, serif',
     sans: 'var(--font-ui)',
-    humanist: 'var(--font-humanist)',
+    newsreader: 'var(--font-serif)',
   };
 
   var STOPWORDS = new Set([
@@ -112,7 +112,7 @@
       eyebrow: 'Windows 桌面端 · 纯本地 · MIT 开源',
       heroLine1: '本地读英文论文。',
       heroLine2: '词首轻加粗，生词随手查。',
-      heroSub: '不翻全文，不上传文件，装完直接离线拆解 PDF。',
+      heroSub: '导入后先看原 PDF，本机完成排版后切换到精读。',
       downloadSetup: '下载安装版',
       downloadPortable: '绿色版',
       allReleases: '全部版本',
@@ -123,6 +123,7 @@
       presetHeavy: '重',
       colSingle: '单栏',
       colTwo: '双栏',
+      tryWord: '试点虚线词 prosody，查看本句释义',
       demoHint: '可交互：切「关 / 轻 / 中 / 重」、点虚线单词、点 [1] 或 Fig. 1，也可切到左上角「主页」看专栏树。',
       libHint: '支持论文拖进专栏、专题笔记、arXiv 编号拉取与重复 PDF 提醒。',
       backReader: '回到阅读预览 →',
@@ -180,7 +181,7 @@
       otherPlatforms: 'macOS / Linux 可从源码通过 start.sh 或 Docker 运行。',
       faqTitle: '问答',
       q1: '完全离线也能用吗？',
-      a1: '解析、阅读、高亮、笔记和搜索全部离线。点词译句时填入自己的 API Key（或接本地 Ollama）即可。',
+      a1: 'PDF 解析、阅读、高亮、笔记和搜索可离线使用。题录联网查询和模型提取默认关闭。查词译句时将所选内容和语境交给你配置的模型，也可连接本机 Ollama。',
       q2: 'Windows 提示“未知发布者”怎么办？',
       a2: '未购商业代码签名，点「更多信息 → 仍要运行」即可。安装包由 GitHub Actions 公开构建，可核对 SHA256SUMS.txt。',
       q3: '关掉窗口后程序去哪了？',
@@ -199,7 +200,7 @@
       eyebrow: 'Windows Desktop · Local-First · MIT',
       heroLine1: 'Read English papers locally.',
       heroLine2: 'Light bold leads, instant word lookup.',
-      heroSub: 'No full-text translation, no cloud uploads. Offline PDF parsing built in.',
+      heroSub: 'Open the original PDF while Lede prepares the reading view on your computer.',
       downloadSetup: 'Installer',
       downloadPortable: 'Portable',
       allReleases: 'All releases',
@@ -210,6 +211,7 @@
       presetHeavy: 'Heavy',
       colSingle: '1 col',
       colTwo: '2 col',
+      tryWord: 'Try the underlined word prosody to see its meaning in context.',
       demoHint: 'Interactive: switch intensity, click dotted words, [1], or Fig. 1, or switch to the Home tab.',
       libHint: 'Drag papers into collections, write topic notes, import by arXiv ID, and catch duplicate PDFs.',
       backReader: 'Back to reader →',
@@ -267,7 +269,7 @@
       otherPlatforms: 'On macOS / Linux, run from source via start.sh or Docker.',
       faqTitle: 'FAQ',
       q1: 'Does it work offline?',
-      a1: 'Parsing, reading, highlights, notes, and search work offline. Add your own API key (or local Ollama) for word lookup.',
+      a1: 'Read, annotate and search offline. Network metadata lookup and model extraction are opt-in. Lookups send selected text and context to your chosen model, which can be local Ollama.',
       q2: 'Why does Windows show SmartScreen?',
       a2: 'Releases are unsigned open-source builds. Pick "More info → Run anyway", or verify SHA256SUMS.txt.',
       q3: 'Where does it go when I close the window?',
@@ -428,6 +430,7 @@
     var cfg = PRESETS[state.preset] || PRESETS.medium;
     document.documentElement.style.setProperty('--bionic-tail-pct', cfg.tail + '%');
     document.documentElement.style.setProperty('--demo-font', FONT_VARS[state.font] || FONT_VARS.serif);
+    demoArticle.style.setProperty('--lead-weight', String(cfg.weight || 400));
     demoArticle.setAttribute('data-cols', state.cols);
     renderParagraph(demoP1, P1_SEGMENTS);
     renderParagraph(demoP2, P2_SEGMENTS);

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import hashlib
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -410,16 +410,17 @@ def merge_formula_numbers(regions: list[DetectedRegion]) -> list[DetectedRegion]
 
 
 def pair_captions(page_blocks: list[dict]) -> list[dict]:
-    """Attach adjacent figure_title blocks to their nearest asset block on the same column lane."""
-    consumed: set[int] = set()
+    """Match captions one-to-one, including tables with a caption between them."""
+    candidates: dict[int, list[tuple[float, int]]] = {}
     for i, blk in enumerate(page_blocks):
         if blk["_label"] != "figure_title" or not blk.get("text"):
             continue
         cb = blk["_box"]
-        best_idx = -1
-        best_dist = 0.085
+        label = re.match(r"^(tab(?:le)?|fig(?:ure)?|algorithm)\.?\s*\d", blk["text"], re.I)
+        choices = []
         for j, candidate in enumerate(page_blocks):
-            if candidate["type"] != "asset":
+            kind = candidate.get("asset_label")
+            if candidate["type"] != "asset" or kind in ("inline_formula", "display_formula"):
                 continue
             ab = candidate["_box"]
             min_w = min(cb.width, ab.width)
@@ -429,13 +430,26 @@ def pair_captions(page_blocks: list[dict]) -> list[dict]:
             if overlap_x / min_w < 0.35:
                 continue
             dist = min(abs(cb.y1 - ab.y2), abs(ab.y1 - cb.y2))
-            if dist < best_dist:
-                best_dist = dist
-                best_idx = j
-        if best_idx >= 0:
-            existing = page_blocks[best_idx].get("caption", "")
-            page_blocks[best_idx]["caption"] = f"{existing} {blk['text']}".strip()
-            consumed.add(i)
+            if dist > 0.085:
+                continue
+            if label:
+                expected = {"tab": ("table",), "fig": ("image", "chart"), "alg": ("algorithm",)}
+                if kind not in expected[label[1][:3].lower()]:
+                    dist += 0.08
+            choices.append((dist, j))
+        if choices:
+            candidates[i] = sorted(choices)
+
+    # Resolve the least ambiguous pairs first. A caption directly below a table
+    # must not displace another caption whose only possible match is that table.
+    assigned: dict[int, int] = {}
+    for i in sorted(candidates, key=lambda k: (len(candidates[k]), candidates[k][0][0])):
+        for _, j in candidates[i]:
+            if j not in assigned:
+                assigned[j] = i
+                page_blocks[j]["caption"] = page_blocks[i]["text"]
+                break
+    consumed = set(assigned.values())
     return [b for idx, b in enumerate(page_blocks) if idx not in consumed]
 
 
@@ -536,7 +550,17 @@ def build_page_blocks(
     spans: list[TextSpan],
     high_img: Image.Image | None,
     assets_dir: Path,
+    version_assets: bool = False,
 ) -> list[dict]:
+    def save_crop(crop: Image.Image, stem: str) -> str:
+        # Different crops must never reuse a URL served with immutable caching.
+        if version_assets:
+            digest = hashlib.sha256(crop.tobytes()).hexdigest()[:16]
+            stem += f"-{crop.width}x{crop.height}-{digest}"
+        name = f"{stem}.png"
+        crop.save(assets_dir / name, format="PNG")
+        return name
+
     merged_regions = merge_formula_numbers(regions)
 
     # Identify bibliography containers wrapping individual reference_content rows.
@@ -646,9 +670,8 @@ def build_page_blocks(
         ireg = merged_regions[ii]
         if needs_inline_image(grp) and high_img is not None:
             inline_counter += 1
-            fname = f"p{page_idx + 1}-if{inline_counter}.png"
             cropped = crop_region(high_img, ireg.box, pad=2)
-            cropped.save(assets_dir / fname, format="PNG")
+            fname = save_crop(cropped, f"p{page_idx + 1}-if{inline_counter}")
             region_spans[parent_idx].append(
                 TextSpan(
                     text=f"[[INLINE_IMG:{fname}|{cropped.width}|{cropped.height}]]",
@@ -677,9 +700,8 @@ def build_page_blocks(
                 continue
             block_seq += 1
             block_id = f"p{page_idx + 1}-b{block_seq}"
-            fname = f"{block_id}.png"
             cropped = crop_region(high_img, reg.box, pad=CROP_PADDING_PX)
-            cropped.save(assets_dir / fname, format="PNG")
+            fname = save_crop(cropped, block_id)
             blocks.append(
                 {
                     "id": block_id,
@@ -784,8 +806,6 @@ def parse_pdf_document(
     on_progress: Callable[[int], None] | None = None,
 ) -> dict:
     assets_dir = paper_dir / "assets"
-    if assets_dir.exists():
-        shutil.rmtree(assets_dir)
     assets_dir.mkdir(parents=True, exist_ok=True)
 
     doc = pdfium.PdfDocument(str(pdf_path))
@@ -827,6 +847,7 @@ def parse_pdf_document(
                     spans=spans,
                     high_img=high_img,
                     assets_dir=assets_dir,
+                    version_assets=True,
                 )
                 all_blocks.extend(page_blocks)
             finally:
