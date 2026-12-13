@@ -1,11 +1,13 @@
-import { Fragment, useCallback, useEffect, useState, type DragEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   AlertCircle,
   BookMarked,
   BookOpen,
+  BookText,
   ChevronRight,
   Columns2,
   FileText,
+  FolderMinus,
   Highlighter,
   Loader2,
   Plus,
@@ -21,6 +23,7 @@ import {
 import { api } from '../api/client';
 import type {
   Collection,
+  DuplicateUpload,
   LibraryCounts,
   ModelStatus,
   Paper,
@@ -30,21 +33,30 @@ import type {
   ThemeId,
   UpdateCheckResult,
 } from '../api/types';
+import { CollectionNoteCard } from '../components/library/CollectionNoteCard';
+import { collectionColorHex } from '../components/library/collectionColors';
 import { LibrarySidebar, type LibraryFilter } from '../components/library/LibrarySidebar';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
 import { ImportModal } from '../components/modals/ImportModal';
+import { ModalDialog } from '../components/ui/ModalDialog';
 import { ResizableHandle } from '../components/ui/ResizableHandle';
 import { useI18n } from '../i18n';
 
 export interface OpenPaperOptions {
   panel?: 'note' | 'highlights';
   openPdf?: boolean;
+  title?: string;
 }
 
 interface LibraryPageProps {
+  isActive?: boolean;
   onOpenPaper: (paperId: string, opts?: OpenPaperOptions) => void;
   onOpenVocab: (paperId?: string) => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (focusApiKey?: boolean) => void;
+  onPaperDeleted?: (paperId: string) => void;
+  onBackgroundPaperReady?: (paperId: string, title: string) => void;
+  showLlmGuide?: boolean;
+  onDismissLlmGuide?: () => void;
   modelStatus: ModelStatus | null;
   updateInfo?: UpdateCheckResult | null;
   onDismissUpdate?: (version: string) => void;
@@ -52,6 +64,8 @@ interface LibraryPageProps {
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
 }
+
+type StatusOverlay = 'all' | ReadingStatus | 'starred';
 
 function renderSnippet(raw: string) {
   const parts = raw.split(/(\[\[H\]\].*?\[\[\/H\]\])/g);
@@ -73,9 +87,14 @@ const NEXT_STATUS: Record<ReadingStatus, ReadingStatus> = {
 };
 
 export function LibraryPage({
+  isActive = true,
   onOpenPaper,
   onOpenVocab,
   onOpenSettings,
+  onPaperDeleted,
+  onBackgroundPaperReady,
+  showLlmGuide = false,
+  onDismissLlmGuide,
   modelStatus,
   updateInfo = null,
   onDismissUpdate,
@@ -89,10 +108,17 @@ export function LibraryPage({
     return raw >= 190 && raw <= 360 ? raw : 246;
   });
   const [filter, setFilter] = useState<LibraryFilter>({ kind: 'all' });
+  const [statusOverlay, setStatusOverlay] = useState<StatusOverlay>('all');
   const [sort, setSort] = useState('created_desc');
   const [papers, setPapers] = useState<Paper[]>([]);
   const [counts, setCounts] = useState<LibraryCounts>({
-    total: 0, starred: 0, unread: 0, reading: 0, done: 0, active_jobs: 0,
+    total: 0,
+    uncategorized: 0,
+    starred: 0,
+    unread: 0,
+    reading: 0,
+    done: 0,
+    active_jobs: 0,
   });
   const [collections, setCollections] = useState<Collection[]>([]);
   const [tags, setTags] = useState<TagItem[]>([]);
@@ -106,6 +132,16 @@ export function LibraryPage({
   const [windowDrag, setWindowDrag] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [noteCardOpen, setNoteCardOpen] = useState(false);
+  const [toast, setToast] = useState('');
+  const [pendingDups, setPendingDups] = useState<{
+    collectionId: string | null;
+    items: Array<DuplicateUpload & { file?: File }>;
+  } | null>(null);
+
+  const prevParsingRef = useRef<Map<string, string>>(new Map());
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
 
   const toggleRowExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -115,19 +151,24 @@ export function LibraryPage({
       return next;
     });
   };
-  const [toast, setToast] = useState('');
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600);
-  };
+  }, []);
 
   const loadAll = useCallback(async () => {
+    const effectiveStarred = filter.kind === 'starred' || statusOverlay === 'starred';
+    const effectiveStatus =
+      statusOverlay === 'unread' || statusOverlay === 'reading' || statusOverlay === 'done'
+        ? statusOverlay
+        : null;
     const params = {
       collection_id: filter.kind === 'collection' ? filter.id : null,
+      uncategorized: filter.kind === 'uncategorized' ? true : undefined,
       tag: filter.kind === 'tag' ? filter.name : null,
-      status: filter.kind === 'status' ? filter.status : null,
-      starred: filter.kind === 'starred' ? true : undefined,
+      status: effectiveStatus,
+      starred: effectiveStarred ? true : undefined,
       sort,
     };
     const [pRes, cRes, tRes, vRes] = await Promise.all([
@@ -136,13 +177,27 @@ export function LibraryPage({
       api.listTags(),
       api.listVocab({}),
     ]);
+
+    // Detect papers that just finished background parsing while user is on another tab.
+    const nextParsing = new Map<string, string>();
+    for (const p of pRes.items) {
+      if (p.parse_status !== 'ready' && p.parse_status !== 'failed') {
+        nextParsing.set(p.id, p.title);
+      } else if (p.parse_status === 'ready' && prevParsingRef.current.has(p.id)) {
+        if (!isActiveRef.current) {
+          onBackgroundPaperReady?.(p.id, p.title);
+        }
+      }
+    }
+    prevParsingRef.current = nextParsing;
+
     setPapers(pRes.items);
     setCounts(pRes.counts);
     setCollections(cRes.items);
     setTags(tRes.items);
     setVocabCount(vRes.total);
     setLoading(false);
-  }, [filter, sort]);
+  }, [filter, statusOverlay, sort, onBackgroundPaperReady]);
 
   useEffect(() => {
     loadAll().catch(() => setLoading(false));
@@ -153,7 +208,7 @@ export function LibraryPage({
     if (counts.active_jobs <= 0) return;
     const timer = window.setInterval(() => {
       loadAll().catch(() => {});
-    }, 1200);
+    }, 1300);
     return () => window.clearInterval(timer);
   }, [counts.active_jobs, loadAll]);
 
@@ -175,13 +230,37 @@ export function LibraryPage({
     return () => window.clearTimeout(timer);
   }, [query, refreshSignal]);
 
+  const activeCollection = useMemo(
+    () => (filter.kind === 'collection' ? collections.find((c) => c.id === filter.id) ?? null : null),
+    [collections, filter],
+  );
+
+  // Close topic note panel when leaving collections or switching to a collection with no note.
+  useEffect(() => {
+    if (!activeCollection) setNoteCardOpen(false);
+  }, [activeCollection]);
+
+  const collectionBreadcrumbs = useMemo(() => {
+    if (!activeCollection) return [];
+    const byId = new Map(collections.map((c) => [c.id, c]));
+    const chain: Collection[] = [];
+    let cur: Collection | undefined = activeCollection;
+    const guard = new Set<string>();
+    while (cur && !guard.has(cur.id)) {
+      guard.add(cur.id);
+      chain.unshift(cur);
+      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined;
+    }
+    return chain;
+  }, [activeCollection, collections]);
+
   const handleLoadSample = async () => {
     if (loadingSample) return;
     setLoadingSample(true);
     try {
       const res = await api.loadSample();
       await loadAll();
-      onOpenPaper(res.paper.id);
+      onOpenPaper(res.paper.id, { title: res.paper.title });
     } finally {
       setLoadingSample(false);
     }
@@ -205,42 +284,94 @@ export function LibraryPage({
     loadAll().catch(() => {});
   };
 
-  const headingLabel = () => {
-    if (query.trim()) return `“${query.trim()}”`;
-    if (filter.kind === 'all') return t.nav.allPapers;
-    if (filter.kind === 'starred') return t.nav.starred;
-    if (filter.kind === 'tag') return `#${filter.name}`;
-    if (filter.kind === 'status') {
-      return filter.status === 'unread'
-        ? t.nav.unread
-        : filter.status === 'reading'
-          ? t.nav.reading
-          : t.nav.done;
-    }
-    return collections.find((c) => c.id === filter.id)?.name ?? t.nav.collections;
-  };
+  const uploadDroppedFiles = useCallback(
+    async (pdfs: File[], targetCol: string | null) => {
+      try {
+        const res = await api.uploadPdfs(pdfs, targetCol, false);
+        if (res.items.length > 0) {
+          showToast(`${t.library.dropUploaded} (${res.items.length})`);
+          loadAll().catch(() => {});
+        }
+        const dups = res.duplicates ?? [];
+        if (dups.length > 0) {
+          const byName = new Map(pdfs.map((f) => [f.name, f]));
+          setPendingDups({
+            collectionId: targetCol,
+            items: dups.map((d) => ({ ...d, file: byName.get(d.filename) })),
+          });
+        }
+      } catch {
+        setDroppedFiles(pdfs);
+        setImportOpen(true);
+      }
+    },
+    [loadAll, showToast, t.library.dropUploaded],
+  );
 
   const handleDropOnMain = async (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setWindowDrag(false);
+    // Ignore internal paper/collection drag events.
+    if (
+      e.dataTransfer.types.includes('application/x-lede-paper') ||
+      e.dataTransfer.types.includes('application/x-lede-collection')
+    ) {
+      return;
+    }
     const pdfs = Array.from(e.dataTransfer.files).filter((f) => f.name.toLowerCase().endsWith('.pdf'));
     if (pdfs.length === 0) return;
-    // Direct drop uploads immediately into the active collection — zero extra dialog clicks.
     const targetCol = filter.kind === 'collection' ? filter.id : null;
-    try {
-      await api.uploadPdfs(pdfs, targetCol);
-      showToast(`${t.library.dropUploaded} (${pdfs.length})`);
-      loadAll().catch(() => {});
-    } catch {
-      setDroppedFiles(pdfs);
-      setImportOpen(true);
-    }
+    await uploadDroppedFiles(pdfs, targetCol);
+  };
+
+  const handleDropPaperToCollection = async (paperId: string, collectionId: string) => {
+    await api.addPaperToCollection(collectionId, paperId);
+    const colName = collections.find((c) => c.id === collectionId)?.name ?? '';
+    showToast(`${t.library.addedToCollection} ${colName}`);
+    loadAll().catch(() => {});
+  };
+
+  const handleMoveCollection = async (collectionId: string, targetParentId: string | null) => {
+    await api.updateCollection(
+      collectionId,
+      targetParentId === null ? { move_to_root: true } : { parent_id: targetParentId },
+    );
+    showToast(t.library.movedCollection);
+    loadAll().catch(() => {});
+  };
+
+  const handleRemoveFromCollection = async (paper: Paper) => {
+    if (filter.kind !== 'collection') return;
+    await api.removePaperFromCollection(filter.id, paper.id);
+    showToast(t.library.removedFromCollection);
+    loadAll().catch(() => {});
   };
 
   const handleQuickDelete = async (paper: Paper) => {
     if (!window.confirm(t.library.deleteConfirm)) return;
     await api.deletePaper(paper.id);
+    onPaperDeleted?.(paper.id);
     loadAll().catch(() => {});
+  };
+
+  const handleSaveCollectionNote = async (collectionId: string, noteMd: string) => {
+    const updated = await api.updateCollection(collectionId, { note_md: noteMd });
+    setCollections((prev) =>
+      prev.map((c) =>
+        c.id === collectionId
+          ? { ...c, note_md: updated.note_md ?? noteMd, has_note: Boolean((updated.note_md ?? noteMd).trim()) }
+          : c,
+      ),
+    );
+  };
+
+  const headingLabel = () => {
+    if (query.trim()) return `“${query.trim()}”`;
+    if (filter.kind === 'all') return t.nav.allPapers;
+    if (filter.kind === 'uncategorized') return t.nav.uncategorized;
+    if (filter.kind === 'starred') return t.nav.starred;
+    if (filter.kind === 'tag') return `#${filter.name}`;
+    return activeCollection?.name ?? t.nav.collections;
   };
 
   const displayRows: Array<{ paper: Paper; snippet?: string; matchField?: string }> =
@@ -279,7 +410,9 @@ export function LibraryPage({
         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--danger)]">
           <span className="inline-flex items-center gap-1" title={tip}>
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            {paper.parse_error_code === 'SCANNED_PDF_UNSUPPORTED' ? t.library.scannedError : `${t.library.parseFailed}: ${tip || 'Error'}`}
+            {paper.parse_error_code === 'SCANNED_PDF_UNSUPPORTED'
+              ? t.library.scannedError
+              : `${t.library.parseFailed}: ${tip || 'Error'}`}
           </span>
           <button
             type="button"
@@ -316,11 +449,17 @@ export function LibraryPage({
     return t.library.matchBody;
   };
 
+  const activeColorHex = collectionColorHex(activeCollection?.color);
+
   return (
     <div
-      className="lede-shell flex h-full w-full overflow-hidden"
+      className="lede-shell flex h-full overflow-hidden"
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
+        if (
+          e.dataTransfer.types.includes('Files') &&
+          !e.dataTransfer.types.includes('application/x-lede-paper') &&
+          !e.dataTransfer.types.includes('application/x-lede-collection')
+        ) {
           e.preventDefault();
           setWindowDrag(true);
         }
@@ -336,13 +475,19 @@ export function LibraryPage({
         onFilterChange={(next) => {
           setQuery('');
           setFilter(next);
+          if (next.kind === 'starred' && statusOverlay === 'starred') {
+            setStatusOverlay('all');
+          }
         }}
         counts={counts}
         collections={collections}
         tags={tags}
         onRefresh={() => loadAll().catch(() => {})}
+        onDropPaperToCollection={handleDropPaperToCollection}
+        onDropFilesToCollection={(files, colId) => uploadDroppedFiles(files, colId)}
+        onMoveCollection={handleMoveCollection}
         onOpenVocab={() => onOpenVocab()}
-        onOpenSettings={onOpenSettings}
+        onOpenSettings={() => onOpenSettings(false)}
         vocabCount={vocabCount}
         updateInfo={updateInfo}
         onDismissUpdate={onDismissUpdate}
@@ -360,68 +505,177 @@ export function LibraryPage({
 
       {/* Primary paper surface */}
       <main className="relative flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-7 py-4">
-          <div className="flex items-baseline gap-2.5">
-            <h1
-              className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]"
-              style={{ fontFamily: 'var(--font-reading-serif)' }}
-            >
-              {headingLabel()}
-            </h1>
-            <span className="text-[12.5px] tabular-nums text-[var(--ink-faint)]">{displayRows.length}</span>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <div className="relative w-64 sm:w-76">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-faint)]" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t.library.searchPlaceholder}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] py-1.5 pr-8 pl-8.5 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:bg-[var(--elevated)] focus:outline-none"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Clear search"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+        <header className="border-b border-[var(--border)] px-7 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              {collectionBreadcrumbs.length > 1 && !query.trim() && (
+                <div className="mb-1 flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--ink-faint)]">
+                  {collectionBreadcrumbs.slice(0, -1).map((bc) => (
+                    <Fragment key={bc.id}>
+                      <button
+                        type="button"
+                        onClick={() => setFilter({ kind: 'collection', id: bc.id })}
+                        className="hover:text-[var(--ink)] hover:underline"
+                      >
+                        {bc.name}
+                      </button>
+                      <span>/</span>
+                    </Fragment>
+                  ))}
+                </div>
               )}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {activeColorHex && !query.trim() && (
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: activeColorHex }}
+                  />
+                )}
+                <h1
+                  className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]"
+                  style={{ fontFamily: 'var(--font-reading-serif)' }}
+                >
+                  {headingLabel()}
+                </h1>
+                <span className="text-[12.5px] tabular-nums text-[var(--ink-faint)]">{displayRows.length}</span>
+                {activeCollection && !query.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setNoteCardOpen((v) => !v)}
+                    className={`ml-1 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                      noteCardOpen
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border)] bg-[var(--elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <BookText className="h-3.5 w-3.5" />
+                    <span>{t.library.collectionNote}</span>
+                    {activeCollection.has_note && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
 
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-              aria-label="Sort papers"
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
-            >
-              <option value="created_desc">{t.library.sortNewest}</option>
-              <option value="updated_desc">{t.library.sortUpdated}</option>
-              <option value="year_desc">{t.library.sortYearDesc}</option>
-              <option value="year_asc">{t.library.sortYearAsc}</option>
-              <option value="title_asc">{t.library.sortTitle}</option>
-              <option value="venue_asc">{t.library.sortVenue}</option>
-            </select>
+            <div className="flex items-center gap-2.5">
+              <div className="relative w-60 sm:w-72">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-faint)]" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t.library.searchPlaceholder}
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] py-1.5 pr-8 pl-8.5 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:bg-[var(--elevated)] focus:outline-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label="Clear search"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDroppedFiles(undefined);
-                setImportOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
-            >
-              <Plus className="h-4 w-4" />
-              {t.library.importPdf}
-            </button>
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+                aria-label="Sort papers"
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
+              >
+                <option value="created_desc">{t.library.sortNewest}</option>
+                <option value="updated_desc">{t.library.sortUpdated}</option>
+                <option value="year_desc">{t.library.sortYearDesc}</option>
+                <option value="year_asc">{t.library.sortYearAsc}</option>
+                <option value="title_asc">{t.library.sortTitle}</option>
+                <option value="venue_asc">{t.library.sortVenue}</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDroppedFiles(undefined);
+                  setImportOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
+              >
+                <Plus className="h-4 w-4" />
+                {t.library.importPdf}
+              </button>
+            </div>
           </div>
+
+          {/* Composable reading-status filter pills (stack cleanly with collections/tags) */}
+          {!query.trim() && counts.total > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['all', t.library.filterAll],
+                  ['unread', t.nav.unread],
+                  ['reading', t.nav.reading],
+                  ['done', t.nav.done],
+                  ...(filter.kind !== 'starred' ? ([['starred', t.nav.starred]] as const) : []),
+                ] as const
+              ).map(([id, label]) => {
+                const active = statusOverlay === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setStatusOverlay(id)}
+                    className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors ${
+                      active
+                        ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)] ring-1 ring-[var(--accent-ring)]'
+                        : 'text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </header>
 
         <div className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
+          {showLlmGuide && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-[12.5px] text-[var(--ink-secondary)]">
+              <span>{t.library.llmGuideText}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenSettings(true)}
+                  className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[12px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
+                >
+                  {t.library.llmGuideBtn}
+                </button>
+                {onDismissLlmGuide && (
+                  <button
+                    type="button"
+                    onClick={onDismissLlmGuide}
+                    aria-label="Dismiss"
+                    className="rounded p-0.5 text-[var(--ink-faint)] hover:text-[var(--ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeCollection && noteCardOpen && !query.trim() && (
+            <CollectionNoteCard
+              collectionId={activeCollection.id}
+              collectionName={activeCollection.name}
+              initialNote={activeCollection.note_md ?? ''}
+              onSaveNote={handleSaveCollectionNote}
+              onClose={() => setNoteCardOpen(false)}
+            />
+          )}
+
           {loading ? (
             <div className="flex h-52 items-center justify-center text-[var(--ink-faint)]">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -461,7 +715,11 @@ export function LibraryPage({
                   onClick={handleLoadSample}
                   className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-5 py-2.5 text-[13.5px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)]"
                 >
-                  {loadingSample ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-[var(--accent)]" />}
+                  {loadingSample ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+                  )}
                   {loadingSample ? t.library.loadingSample : t.library.trySample}
                 </button>
               </div>
@@ -477,6 +735,7 @@ export function LibraryPage({
                 type="button"
                 onClick={() => {
                   setQuery('');
+                  setStatusOverlay('all');
                   setFilter({ kind: 'all' });
                 }}
                 className="mt-3 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
@@ -495,7 +754,7 @@ export function LibraryPage({
                     <th className="w-28 py-2.5 pr-3">{t.library.colVenue}</th>
                     <th className="w-16 py-2.5 pr-3">{t.library.colYear}</th>
                     <th className="w-24 py-2.5 pr-2">{t.library.colStatus}</th>
-                    <th className="w-18 py-2.5" />
+                    <th className="w-24 py-2.5" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -507,16 +766,26 @@ export function LibraryPage({
                       paper.note_excerpt ||
                       (paper.note_md || '')
                         .split('\n')
-                        .map((ln) => ln.replace(/^\s*(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)/, '').replace(/[*_`~]+/g, '').trim())
+                        .map((ln) =>
+                          ln.replace(/^\s*(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)/, '').replace(/[*_`~]+/g, '').trim(),
+                        )
                         .find((ln) => ln && ln !== '---') ||
                       '';
                     const hlCount = paper.highlight_count ?? 0;
                     const vbCount = paper.vocab_count ?? 0;
                     const hasExtras = hasNote || hlCount > 0 || vbCount > 0;
+                    const inActiveCollection =
+                      filter.kind === 'collection' && paper.collection_ids.includes(filter.id);
+
                     return (
                       <Fragment key={paper.id}>
                         <tr
-                          onClick={() => isReady && onOpenPaper(paper.id)}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('application/x-lede-paper', paper.id);
+                            e.dataTransfer.effectAllowed = 'copyMove';
+                          }}
+                          onClick={() => isReady && onOpenPaper(paper.id, { title: paper.title })}
                           className={`group transition-colors ${
                             isReady ? 'cursor-pointer hover:bg-[var(--surface-subtle)]' : 'opacity-90'
                           } ${isExpanded ? 'bg-[var(--surface-subtle)]/40' : ''}`}
@@ -664,6 +933,19 @@ export function LibraryPage({
                               >
                                 <SlidersHorizontal className="h-3.5 w-3.5" />
                               </button>
+                              {inActiveCollection && (
+                                <button
+                                  type="button"
+                                  title={t.library.removeFromCollection}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveFromCollection(paper);
+                                  }}
+                                  className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+                                >
+                                  <FolderMinus className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 title={t.nav.delete}
@@ -687,7 +969,7 @@ export function LibraryPage({
                                   <button
                                     type="button"
                                     disabled={!isReady}
-                                    onClick={() => isReady && onOpenPaper(paper.id)}
+                                    onClick={() => isReady && onOpenPaper(paper.id, { title: paper.title })}
                                     className="flex min-w-0 flex-1 items-center gap-2 text-left text-[var(--ink)] disabled:cursor-default disabled:opacity-60"
                                   >
                                     <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
@@ -706,7 +988,7 @@ export function LibraryPage({
                                   {isReady && (
                                     <button
                                       type="button"
-                                      onClick={() => onOpenPaper(paper.id, { openPdf: true })}
+                                      onClick={() => onOpenPaper(paper.id, { openPdf: true, title: paper.title })}
                                       className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11.5px] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
                                     >
                                       <Columns2 className="h-3 w-3" />
@@ -719,7 +1001,7 @@ export function LibraryPage({
                                   <button
                                     type="button"
                                     disabled={!isReady}
-                                    onClick={() => isReady && onOpenPaper(paper.id, { panel: 'note' })}
+                                    onClick={() => isReady && onOpenPaper(paper.id, { panel: 'note', title: paper.title })}
                                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:cursor-default disabled:opacity-60"
                                   >
                                     <StickyNote className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
@@ -734,7 +1016,9 @@ export function LibraryPage({
                                   <button
                                     type="button"
                                     disabled={!isReady}
-                                    onClick={() => isReady && onOpenPaper(paper.id, { panel: 'highlights' })}
+                                    onClick={() =>
+                                      isReady && onOpenPaper(paper.id, { panel: 'highlights', title: paper.title })
+                                    }
                                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:cursor-default disabled:opacity-60"
                                   >
                                     <Highlighter className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
@@ -794,7 +1078,10 @@ export function LibraryPage({
           setEditingPaper(updated);
           loadAll().catch(() => {});
         }}
-        onDeleted={() => loadAll().catch(() => {})}
+        onDeleted={() => {
+          if (editingPaper) onPaperDeleted?.(editingPaper.id);
+          loadAll().catch(() => {});
+        }}
       />
 
       <ImportModal
@@ -805,7 +1092,76 @@ export function LibraryPage({
         modelStatus={modelStatus}
         initialFiles={droppedFiles}
         onImported={() => loadAll().catch(() => {})}
+        onOpenPaper={(pid, title) => onOpenPaper(pid, { title })}
       />
+
+      {/* Duplicate PDF confirmation modal for direct drag-and-drop */}
+      <ModalDialog
+        open={Boolean(pendingDups)}
+        onClose={() => setPendingDups(null)}
+        title={t.library.duplicateTitle}
+        footer={
+          <button
+            type="button"
+            onClick={() => setPendingDups(null)}
+            className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
+          >
+            {t.settings.close}
+          </button>
+        }
+      >
+        {pendingDups && (
+          <div className="space-y-3">
+            <p className="text-[13px] text-[var(--ink-secondary)]">{t.library.duplicateDesc}</p>
+            <div className="space-y-2">
+              {pendingDups.items.map((dup, idx) => (
+                <div
+                  key={`${dup.filename}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13.5px] font-medium text-[var(--ink)]">
+                      {dup.existing_paper.title}
+                    </div>
+                    <div className="truncate text-[11.5px] text-[var(--ink-faint)]">{dup.filename}</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingDups(null);
+                        onOpenPaper(dup.existing_paper.id, { title: dup.existing_paper.title });
+                      }}
+                      className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
+                    >
+                      {t.library.openExisting}
+                    </button>
+                    {dup.file && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!dup.file) return;
+                          await api.uploadPdfs([dup.file], pendingDups.collectionId, true);
+                          showToast(`${t.library.dropUploaded} (1)`);
+                          loadAll().catch(() => {});
+                          setPendingDups((prev) => {
+                            if (!prev) return null;
+                            const next = prev.items.filter((x) => x !== dup);
+                            return next.length > 0 ? { ...prev, items: next } : null;
+                          });
+                        }}
+                        className="rounded-lg border border-[var(--border-strong)] bg-[var(--elevated)] px-3 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
+                      >
+                        {t.library.importCopy}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 }

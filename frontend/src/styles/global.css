@@ -321,6 +321,17 @@
   text-decoration: underline;
 }
 
+.lede-find-hit {
+  background: rgba(236, 186, 62, 0.34);
+  border-radius: 2px;
+}
+
+.lede-find-active {
+  background: rgba(232, 152, 34, 0.62);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 /* Monochrome PDF crops (equations, tables, algorithms) blend seamlessly into the page paper */
 .asset-ink {
   mix-blend-mode: multiply;

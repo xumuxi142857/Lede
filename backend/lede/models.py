@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 ReadingStatus = Literal["unread", "reading", "done"]
 HighlightColor = Literal["amber", "sage", "slate", "rose"]
+CollectionColor = Literal["", "sage", "amber", "slate", "rose", "violet", "teal"]
 
 
 class PaperUpdateRequest(BaseModel):
@@ -32,6 +33,7 @@ class PaperUpdateRequest(BaseModel):
 class CollectionCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     parent_id: str | None = None
+    color: CollectionColor = ""
 
     @field_validator("name")
     @classmethod
@@ -47,6 +49,8 @@ class CollectionUpdateRequest(BaseModel):
     parent_id: str | None = None
     move_to_root: bool = False
     sort_order: int | None = None
+    color: CollectionColor | None = None
+    note_md: str | None = Field(default=None, max_length=500000)
 
     @field_validator("name")
     @classmethod
@@ -153,3 +157,9 @@ class TestLLMRequest(BaseModel):
 class DataDirUpdateRequest(BaseModel):
     path: str = Field(min_length=1, max_length=1000)
     copy_existing: bool = True
+
+
+class ArxivImportRequest(BaseModel):
+    items: list[str] = Field(min_length=1, max_length=20)
+    collection_id: str | None = None
+    force: bool = False

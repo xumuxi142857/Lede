@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Keyboard,
   ListTree,
   MoreHorizontal,
   RectangleVertical,
@@ -42,6 +43,7 @@ interface ReaderTopBarProps {
   onEditMeta: () => void;
   onReparse: () => void;
   onViewExtractedText: () => void;
+  onOpenShortcuts: () => void;
 }
 
 type PopoverEl = HTMLDivElement & {
@@ -88,6 +90,7 @@ export function ReaderTopBar({
   onEditMeta,
   onReparse,
   onViewExtractedText,
+  onOpenShortcuts,
 }: ReaderTopBarProps) {
   const { t, lang } = useI18n();
   const typoId = useId();
@@ -579,6 +582,17 @@ export function ReaderTopBar({
                 {t.reader.reparsePdf}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                closeMore();
+                onOpenShortcuts();
+              }}
+              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+              {t.reader.shortcutsBtn}
+            </button>
             <hr className="my-1 border-[var(--border)]" />
             <a
               href={`/api/papers/${encodeURIComponent(paperId)}/export`}

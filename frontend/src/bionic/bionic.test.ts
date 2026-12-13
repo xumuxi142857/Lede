@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitWordFixation } from './fixation';
-import { expandCitationKeys, parseInlineNodes } from './inlineParser';
+import { expandCitationKeys, extractCaptionFigureKey, parseInlineNodes } from './inlineParser';
 import { mergeRangeDecorations } from './segmentMerger';
 import { findSentenceAtOffset, tokenizeTextRun } from './tokenizer';
 
@@ -21,6 +21,23 @@ describe('inlineParser', () => {
       expect(cite.keys).toEqual(['1', '3', '4', '5']);
     }
     expect(expandCitationKeys('2, 4–6')).toEqual(['2', '4', '5', '6']);
+  });
+
+  it('detects Figure/Table/Algorithm mentions only when present in knownFigures', () => {
+    expect(extractCaptionFigureKey('Figure 2: Overview of gating architecture.')).toBe('fig:2');
+    expect(extractCaptionFigureKey('Table 1: Main metrics on CMU-MOSI.')).toBe('table:1');
+    expect(extractCaptionFigureKey('Algorithm 3: Adaptive routing.')).toBe('alg:3');
+
+    const text = 'As shown in Fig. 2 and Table 1, unlike Figure 99, Algorithm 3 converges.';
+    const knownFigs = new Set(['fig:2', 'table:1', 'alg:3']);
+    const nodes = parseInlineNodes(text, new Set(), knownFigs);
+    const figRefs = nodes.filter((n) => n.kind === 'figref');
+    expect(figRefs.map((n) => (n.kind === 'figref' ? n.figKey : ''))).toEqual(['fig:2', 'table:1', 'alg:3']);
+    expect(nodes[0].start).toBe(0);
+    for (let i = 1; i < nodes.length; i++) {
+      expect(nodes[i].start).toBe(nodes[i - 1].end);
+    }
+    expect(nodes[nodes.length - 1].end).toBe(text.length);
   });
 });
 

@@ -33,6 +33,19 @@ export interface ClickedCitationInfo {
   rect: DOMRect;
 }
 
+export interface ClickedFigureInfo {
+  figKey: string;
+  label: string;
+  sourceBlockId: string;
+  rect: DOMRect;
+}
+
+export interface FindMatchSpan {
+  start: number;
+  end: number;
+  active: boolean;
+}
+
 interface BionicTextProps {
   paperId: string;
   blockId: string;
@@ -40,14 +53,29 @@ interface BionicTextProps {
   bionicEnabled: boolean;
   fixation: FixationOptions;
   knownRefs: ReadonlySet<string>;
+  knownFigures?: ReadonlySet<string>;
   highlights: readonly HighlightRange[];
   vocabs: readonly VocabRange[];
+  findMatches?: readonly FindMatchSpan[];
   activeWordRange?: { start: number; end: number } | null;
   onWordClick: (info: ClickedWordInfo) => void;
   onHighlightClick?: (info: ClickedHighlightInfo) => void;
   onSentenceShiftClick: (info: ClickedSentenceInfo) => void;
   onCitationInteract: (info: ClickedCitationInfo, trigger: 'hover' | 'click') => void;
+  onFigureInteract?: (info: ClickedFigureInfo, trigger: 'hover' | 'click') => void;
   wasDragged: () => boolean;
+}
+
+function findHitClass(start: number, end: number, matches?: readonly FindMatchSpan[]): string {
+  if (!matches || matches.length === 0) return '';
+  let hit = false;
+  for (const m of matches) {
+    if (m.end > start && m.start < end) {
+      if (m.active) return 'lede-find-active';
+      hit = true;
+    }
+  }
+  return hit ? 'lede-find-hit' : '';
 }
 
 export const BionicText = memo(function BionicText({
@@ -57,16 +85,22 @@ export const BionicText = memo(function BionicText({
   bionicEnabled,
   fixation,
   knownRefs,
+  knownFigures,
   highlights,
   vocabs,
+  findMatches,
   activeWordRange,
   onWordClick,
   onHighlightClick,
   onSentenceShiftClick,
   onCitationInteract,
+  onFigureInteract,
   wasDragged,
 }: BionicTextProps) {
-  const inlineNodes = useMemo(() => parseInlineNodes(text, knownRefs), [text, knownRefs]);
+  const inlineNodes = useMemo(
+    () => parseInlineNodes(text, knownRefs, knownFigures),
+    [text, knownRefs, knownFigures],
+  );
 
   const handleWordMouseClick = (
     e: MouseEvent<HTMLSpanElement>,
@@ -134,7 +168,7 @@ export const BionicText = memo(function BionicText({
               tabIndex={0}
               data-os={node.start}
               data-oe={node.end}
-              className="lede-cite"
+              className={`lede-cite ${findHitClass(node.start, node.end, findMatches)}`}
               onMouseEnter={(e) =>
                 onCitationInteract(
                   { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
@@ -153,6 +187,58 @@ export const BionicText = memo(function BionicText({
                   e.preventDefault();
                   onCitationInteract(
                     { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
+                    'click',
+                  );
+                }
+              }}
+            >
+              {node.raw}
+            </span>
+          );
+        }
+
+        if (node.kind === 'figref') {
+          return (
+            <span
+              key={node.start}
+              role="button"
+              tabIndex={0}
+              data-os={node.start}
+              data-oe={node.end}
+              className={`lede-cite ${findHitClass(node.start, node.end, findMatches)}`}
+              onMouseEnter={(e) =>
+                onFigureInteract?.(
+                  {
+                    figKey: node.figKey,
+                    label: node.raw,
+                    sourceBlockId: blockId,
+                    rect: e.currentTarget.getBoundingClientRect(),
+                  },
+                  'hover',
+                )
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onFigureInteract?.(
+                  {
+                    figKey: node.figKey,
+                    label: node.raw,
+                    sourceBlockId: blockId,
+                    rect: e.currentTarget.getBoundingClientRect(),
+                  },
+                  'click',
+                );
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onFigureInteract?.(
+                    {
+                      figKey: node.figKey,
+                      label: node.raw,
+                      sourceBlockId: blockId,
+                      rect: e.currentTarget.getBoundingClientRect(),
+                    },
                     'click',
                   );
                 }
@@ -191,6 +277,7 @@ export const BionicText = memo(function BionicText({
                       piece.lead ? 'b-lead' : 'b-tail',
                       sl.highlightColor ? `lede-hl-${sl.highlightColor}` : '',
                       sl.vocabId ? 'lede-vocab-mark' : '',
+                      findHitClass(sl.start, sl.end, findMatches),
                     ]
                       .filter(Boolean)
                       .join(' ');
@@ -218,6 +305,7 @@ export const BionicText = memo(function BionicText({
               bionicEnabled && tok.kind !== 'space' ? 'b-tail' : '',
               sl.highlightColor ? `lede-hl-${sl.highlightColor}` : '',
               sl.vocabId ? 'lede-vocab-mark' : '',
+              findHitClass(sl.start, sl.end, findMatches),
             ]
               .filter(Boolean)
               .join(' ');

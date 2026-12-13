@@ -210,3 +210,107 @@ def test_paper_list_exposes_note_excerpt_and_child_counts(tmp_path: Path) -> Non
         assert target["highlight_count"] == 1
         assert target["vocab_count"] == 1
 
+
+def test_v03_collections_color_note_links_and_composable_filters(tmp_path: Path) -> None:
+    cfg = app_config.AppConfig(
+        host="127.0.0.1",
+        port=8421,
+        data_dir=tmp_path / "data",
+        layout_model_env_path="",
+        max_upload_bytes=10 * 1024 * 1024,
+        bundled_models_dir=tmp_path / "no_models",
+    )
+    app = create_app(cfg, frontend_dist=tmp_path / "no_dist")
+    with TestClient(app) as client:
+        client.post("/api/papers/load-sample")
+        paper_id = client.get("/api/papers").json()["items"][0]["id"]
+
+        # Clear sample paper's pre-assigned collection to verify uncategorized filtering
+        client.patch(f"/api/papers/{paper_id}", json={"collection_ids": []})
+        uncat = client.get("/api/papers?uncategorized=true").json()
+        assert len(uncat["items"]) == 1
+        assert uncat["counts"]["uncategorized"] == 1
+
+        # Create collection with color, update its topic note, link paper
+        col = client.post("/api/collections", json={"name": "多模态情感", "color": "sage"}).json()
+        assert col["color"] == "sage"
+        upd_col = client.patch(
+            f"/api/collections/{col['id']}",
+            json={"note_md": "## 对比\n- DCMG vs MISA", "color": "teal"},
+        ).json()
+        assert upd_col["color"] == "teal"
+        assert upd_col["has_note"] is True
+
+        added = client.post(f"/api/collections/{col['id']}/papers/{paper_id}")
+        assert added.status_code == 200
+        assert client.get("/api/papers?uncategorized=true").json()["items"] == []
+
+        # Composable collection + status + starred filtering
+        client.patch(f"/api/papers/{paper_id}", json={"reading_status": "reading", "starred": True})
+        filtered_hit = client.get(
+            f"/api/papers?collection_id={col['id']}&status=reading&starred=true"
+        ).json()["items"]
+        assert len(filtered_hit) == 1
+        filtered_miss = client.get(
+            f"/api/papers?collection_id={col['id']}&status=done"
+        ).json()["items"]
+        assert filtered_miss == []
+
+        # Removing from collection preserves the paper itself
+        removed = client.delete(f"/api/collections/{col['id']}/papers/{paper_id}")
+        assert removed.status_code == 200
+        assert len(client.get("/api/papers?uncategorized=true").json()["items"]) == 1
+
+
+def test_v03_duplicate_pdf_detection_and_arxiv_parser(tmp_path: Path) -> None:
+    from lede.routers.papers import parse_arxiv_id
+
+    assert parse_arxiv_id("2405.12345") == "2405.12345"
+    assert parse_arxiv_id("arXiv:2405.12345v2") == "2405.12345v2"
+    assert parse_arxiv_id("https://arxiv.org/abs/2405.12345") == "2405.12345"
+    assert parse_arxiv_id("https://arxiv.org/pdf/2405.12345v1.pdf") == "2405.12345v1"
+    assert parse_arxiv_id("https://arxiv.org/abs/cs/0102034") == "cs/0102034"
+    assert parse_arxiv_id("https://example.com/not-arxiv") is None
+
+    cfg = app_config.AppConfig(
+        host="127.0.0.1",
+        port=8421,
+        data_dir=tmp_path / "data",
+        layout_model_env_path="",
+        max_upload_bytes=10 * 1024 * 1024,
+        bundled_models_dir=tmp_path / "no_models",
+    )
+    app = create_app(cfg, frontend_dist=tmp_path / "no_dist")
+    # Stub queue enqueue so background worker does not parse fake bytes.
+    app.state.services.job_queue.enqueue = lambda _pid: None
+
+    fake_pdf = b"%PDF-1.4\n% minimal test bytes for sha256 dedup\n"
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/papers/upload",
+            files={"files": ("demo.pdf", fake_pdf, "application/pdf")},
+        )
+        assert first.status_code == 200
+        assert len(first.json()["items"]) == 1
+        assert first.json()["duplicates"] == []
+
+        # Second identical upload returns duplicate instead of creating a copy
+        second = client.post(
+            "/api/papers/upload",
+            files={"files": ("demo-copy.pdf", fake_pdf, "application/pdf")},
+        )
+        assert second.status_code == 200
+        assert second.json()["items"] == []
+        assert len(second.json()["duplicates"]) == 1
+        assert second.json()["duplicates"][0]["existing_paper"]["id"] == first.json()["items"][0]["id"]
+
+        # Force upload creates a separate copy when explicitly requested
+        forced = client.post(
+            "/api/papers/upload",
+            files={"files": ("demo-copy.pdf", fake_pdf, "application/pdf")},
+            data={"force": "true"},
+        )
+        assert forced.status_code == 200
+        assert len(forced.json()["items"]) == 1
+        assert forced.json()["duplicates"] == []
+

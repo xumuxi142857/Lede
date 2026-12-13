@@ -27,6 +27,7 @@ interface NotesSidebarProps {
   onJumpToBlock: (blockId: string) => void;
   onUpdateHighlight: (id: string, body: { color?: HighlightColor; comment?: string }) => Promise<void>;
   onDeleteHighlight: (id: string) => Promise<void>;
+  onQuoteToNote?: (hl: Highlight) => void;
   onClose: () => void;
   activeTab: 'note' | 'highlights';
   onTabChange: (tab: 'note' | 'highlights') => void;
@@ -50,6 +51,7 @@ export function NotesSidebar({
   onJumpToBlock,
   onUpdateHighlight,
   onDeleteHighlight,
+  onQuoteToNote,
   onClose,
   activeTab,
   onTabChange,
@@ -413,6 +415,16 @@ export function NotesSidebar({
                         ))}
                       </div>
                       <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100">
+                        {onQuoteToNote && (
+                          <button
+                            type="button"
+                            onClick={() => onQuoteToNote(hl)}
+                            title={t.reader.quoteToNote}
+                            className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                          >
+                            <Quote className="h-3 w-3" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

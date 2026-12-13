@@ -2,6 +2,7 @@ export type ThemeId = 'editorial' | 'sepia' | 'mist' | 'graphite';
 export type LangId = 'zh' | 'en';
 export type ReadingStatus = 'unread' | 'reading' | 'done';
 export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
+export type CollectionColor = '' | 'sage' | 'amber' | 'slate' | 'rose' | 'violet' | 'teal';
 export type BionicPreset = 'off' | 'light' | 'medium' | 'heavy';
 export type ReadingFontId = 'paper' | 'latex' | 'palatino' | 'cambria' | 'sans' | 'humanist';
 
@@ -60,6 +61,7 @@ export interface Paper {
 
 export interface LibraryCounts {
   total: number;
+  uncategorized?: number;
   starred: number;
   unread: number;
   reading: number;
@@ -67,11 +69,31 @@ export interface LibraryCounts {
   active_jobs: number;
 }
 
+export interface DuplicateUpload {
+  filename: string;
+  arxiv_id?: string;
+  existing_paper: Paper;
+}
+
+export interface UploadPdfResponse {
+  items: Paper[];
+  duplicates?: DuplicateUpload[];
+}
+
+export interface ArxivImportResponse {
+  items: Paper[];
+  duplicates: DuplicateUpload[];
+  errors: Array<{ input: string; arxiv_id?: string; message: string }>;
+}
+
 export interface Collection {
   id: string;
   name: string;
   parent_id: string | null;
   sort_order: number;
+  color?: CollectionColor;
+  note_md?: string;
+  has_note?: boolean;
   direct_count: number;
   paper_count: number;
   created_at: string;

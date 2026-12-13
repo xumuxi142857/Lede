@@ -149,6 +149,11 @@ class ParseJobQueue:
 
         self._update_status(paper_id, "extracting_meta", 90)
         fallback_title = Path(row["pdf_filename"] or row["title"]).stem.replace("_", " ").strip() or row["title"]
+        existing_meta = (
+            EnrichedMetadata(arxiv_id=row["arxiv_id"])
+            if row["arxiv_id"]
+            else None
+        )
         meta = await enrich_paper_metadata(
             front_matter=parsed.get("front_matter_text", ""),
             blocks=parsed.get("blocks", []),
@@ -156,6 +161,7 @@ class ParseJobQueue:
             fallback_title=fallback_title,
             llm_settings=settings.llm,
             llm_client=self.llm_client,
+            existing=existing_meta,
         )
 
         # Persist only if the paper was not deleted while parsing.

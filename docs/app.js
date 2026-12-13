@@ -9,6 +9,15 @@
     heavy: { ratio: 0.48, tail: 84 },
   };
 
+  var FONT_VARS = {
+    serif: 'var(--font-serif)',
+    latex: 'var(--font-latex)',
+    palatino: 'var(--font-palatino)',
+    cambria: 'var(--font-cambria)',
+    sans: 'var(--font-ui)',
+    humanist: 'var(--font-humanist)',
+  };
+
   var STOPWORDS = new Set([
     'a', 'an', 'the', 'and', 'or', 'but', 'of', 'in', 'on', 'at', 'to', 'for',
     'from', 'by', 'with', 'as', 'is', 'are', 'was', 'were', 'be', 'that', 'this',
@@ -19,38 +28,38 @@
     prosody: {
       phonetic: '/ˈprɒsədi/',
       pos: 'n.',
-      zh: '韵律；语调（语音中的重音、停顿与起伏特征）',
-      en: 'Stress, rhythm, and intonation patterns in spoken language.',
+      zh: '韵律；语调（语音里的重音、停顿与起伏）',
+      en: 'Stress, rhythm, and intonation patterns in speech.',
     },
     redundant: {
       phonetic: '/rɪˈdʌndənt/',
       pos: 'adj.',
       zh: '冗余的；重复多余的',
-      en: 'Duplicative or unnecessary relative to signal already captured.',
+      en: 'Unnecessarily duplicative across channels.',
     },
     disentanglement: {
       phonetic: '/ˌdɪsɪnˈtæŋɡlmənt/',
       pos: 'n.',
-      zh: '解耦；表征分离（将混合因素拆分到独立子空间）',
-      en: 'Separating mixed latent factors into distinct representations.',
+      zh: '解耦；表征分离',
+      en: 'Separating mixed latent factors into independent subspaces.',
     },
     degraded: {
       phonetic: '/dɪˈɡreɪdɪd/',
       pos: 'adj.',
-      zh: '退化的；质量受损的（如带噪音频）',
-      en: 'Lowered in fidelity due to noise, blur, or missing signal.',
+      zh: '退化的；质量受损的',
+      en: 'Lowered in fidelity by noise or blur.',
     },
     calibration: {
       phonetic: '/ˌkælɪˈbreɪʃn/',
       pos: 'n.',
-      zh: '校准度（预测置信度与真实准确率的吻合程度）',
+      zh: '校准度（预测置信度与真实准确率的吻合度）',
       en: 'Alignment between predicted confidence and empirical accuracy.',
     },
     dropout: {
       phonetic: '/ˈdrɒpaʊt/',
       pos: 'n.',
-      zh: '缺失；丢弃（此处指测试时部分模态不可用）',
-      en: 'Unavailability or omission of a modality or unit at runtime.',
+      zh: '缺失；丢弃（测试时部分模态不可用）',
+      en: 'Omission or unavailability of a modality at runtime.',
     },
   };
 
@@ -72,19 +81,21 @@
     { word: 'prosody' },
     { text: ', and facial expressions ' },
     { cite: '[1]' },
-    { text: '. Early approaches concatenated unaligned embeddings directly, leaving downstream classifiers vulnerable to distribution shift and ' },
+    { text: '. Early approaches concatenated unaligned embeddings directly, leaving classifiers vulnerable to ' },
     { word: 'redundant' },
     { text: ' noise across sensory channels.' },
   ];
 
   var P2_SEGMENTS = [
-    { text: 'Recent representation ' },
+    { text: 'As illustrated in ' },
+    { fig: 'Fig. 1' },
+    { text: ', recent representation ' },
     { word: 'disentanglement' },
     { text: ' frameworks ' },
     { cite: '[2]' },
-    { text: ' show that separating common semantic intent from channel-specific style improves generalization. However, dense cross-attention treats ' },
+    { text: ' separate shared intent from channel-specific style. Dense cross-attention still treats ' },
     { word: 'degraded' },
-    { text: ' audio and blurred frames identically to crisp transcripts, hurting ' },
+    { text: ' audio like crisp text, hurting ' },
     { word: 'calibration' },
     { text: ' under partial modality ' },
     { word: 'dropout' },
@@ -93,150 +104,176 @@
 
   var COPY = {
     zh: {
-      title: 'Lede — 纯本地英文文献仿生阅读器',
+      title: 'Lede — 本地英文论文阅读器',
       langBtn: 'EN',
-      navFeatures: '功能',
+      navSpec: '排版',
       navDownload: '下载',
-      navFaq: '常见问题',
-      eyebrow: 'Windows 独立桌面端 · 纯本地运行 · MIT 开源',
-      heroTitle: '自己读完英文论文，只在卡壳处停一下。',
-      heroSub:
-        '把科研 PDF 在本机拆成适合长读的正文，用柔和的仿生词首加粗带视线前进。不做全文机翻，需要时再点词查义或译一句，顺手留好原 PDF 对照、Markdown 笔记和生词清单。',
-      downloadSetup: '下载 Windows 安装版',
-      downloadPortable: '绿色免安装版',
-      heroNoteOffline: '已内置 67 MB 本地版面模型，装完免配环境',
+      navFaq: '问答',
+      eyebrow: 'Windows 桌面端 · 纯本地 · MIT 开源',
+      heroLine1: '本地读英文论文。',
+      heroLine2: '词首轻加粗，生词随手查。',
+      heroSub: '不翻全文，不上传文件，装完直接离线拆解 PDF。',
+      downloadSetup: '下载安装版',
+      downloadPortable: '绿色版',
       allReleases: '全部版本',
-      demoBack: '← 回到主页',
+      tabHome: '主页',
       presetOff: '关',
       presetLight: '轻',
       presetMedium: '中',
       presetHeavy: '重',
       colSingle: '单栏',
       colTwo: '双栏',
-      demoHint: '上面可直接试用：切换「关 / 轻 / 中 / 重」、换顶部纸色，或点击带虚线的英文词与 [1] 引用。',
+      demoHint: '可交互：切「关 / 轻 / 中 / 重」、点虚线单词、点 [1] 或 Fig. 1，也可切到左上角「主页」看专栏树。',
+      libHint: '支持论文拖进专栏、专题笔记、arXiv 编号拉取与重复 PDF 提醒。',
+      backReader: '回到阅读预览 →',
       saveWord: '记入生词本',
       savedWord: '已收录',
+      figCaption: 'Fig. 1: Decoupled Cross-Modal Gating 架构示意（点击正文里的图表引用直接预览）。',
       vocabSavedCount: function (n) {
-        return n > 0 ? '示例已记 ' + n + ' 词' : '';
+        return n > 0 ? '已记 ' + n + ' 词' : '';
       },
-      featuresTitle: '只保留读论文真正用得上的东西',
-      f1Title: '纯本地 PDF 解析',
-      f1Desc:
-        '用 pypdfium2 配合内置的 PP-DocLayoutV3-FP16 模型（约 67 MB，SHA-256 校验）直接在本机处理，不上传文件，也不消耗解析 token。自动去掉页眉页脚、修复断行连字符并按阅读顺序重组双栏；公式、复杂表格、算法框与图表裁成高清图融纸显示。',
-      f2Title: '不发虚的仿生阅读',
-      f2Desc:
-        '未加粗部分用混色实墨而不是半透明，长时间看字不糊；默认跳过常见虚词（the、and、of 等），词首加粗强度、字号、行距、栏宽都能细调。内置 6 种常见英文字体与白纸、暖纸、青纸、深灰四套纸色，不影响复制粘贴与搜索。',
-      f3Title: '点词即译，不做全文翻',
-      f3Desc:
-        '单击单词看当前语境释义，划选或 Shift+点击 翻译整句并可折叠钉在段落下方，译文缓存在本地 SQLite，重复点击不再花钱。内置 DeepSeek、通义千问、智谱、Kimi、硅基流动、Gemini、OpenAI、Ollama 与自定义接口，Key 只留在你自己的硬盘里。',
-      f4Title: '原 PDF 对照与实时笔记',
-      f4Desc:
-        '要核对图表或页码时一键拉开连续滚动的原 PDF，正文停稳后自动滚到对应位置。右侧笔记栏带常用格式工具栏，支持编辑、实时、预览三种视图（拉宽自动左右分栏）；生词本只保留词条、释义和来源原句回跳，没有打卡和记忆曲线。',
-      f5Title: '像目录一样管理论文和笔记',
-      f5Desc:
-        '支持多级专栏、标签、星标、阅读状态与全文搜索。主页每篇论文都可以像 Zotero 一样点箭头展开，正文阅读、原 PDF 对照、写过的笔记摘要、高亮数和生词数收在同一条目下，点一下直接定位过去。',
-      treePdf: 'PDF 正文阅读',
+      sideAll: '全部论文',
+      sideUncat: '未分类',
+      sideStar: '星标',
+      sideCols: '专栏',
+      col1: '多模态情感分析',
+      col1Sub: '基准与数据集',
+      col2: '大语言模型推理',
+      pillAll: '全部',
+      pillUnread: '未读',
+      pillReading: '在读',
+      pillDone: '已读',
+      treePdf: 'PDF 正文',
       treeSplit: '对照原 PDF',
       treeNote: '笔记',
-      treeNoteSample: '把模态共享表征与私有情绪特征拆开后，残缺视觉输入下掉点小很多',
-      treeHighlights: '高亮与批注',
+      treeNoteSample: '模态共享与私有特征拆分后，缺失视觉输入下掉点小很多',
+      treeHighlights: '高亮',
       treeVocab: '生词',
-      treeEmpty: '阅读时记笔记、高亮或存生词后会显示在这里',
-      downloadTitle: '下载 Lede',
-      downloadSub: '适用 Windows 10 / 11（64 位），数据完全保存在你自己指定的目录中。',
+      treeEmpty: '记笔记、高亮或存生词后会出现在这里',
+      t1Title: '四套纸色，六种字体',
+      t1Sub: '混色实墨而非半透明，久读不发虚。',
+      thEditorial: '白纸',
+      thSepia: '暖纸',
+      thMist: '青纸',
+      thGraphite: '深灰',
+      t2Title: '离线拆解双栏与图表',
+      t2Sub: '内置 67 MB 版面模型，零上传，零解析费。',
+      pipeOut: '正文 · 公式 · 图表',
+      t3Title: '按需查词，不翻全文',
+      t3Sub: '填自己的 Key 或接 Ollama，译文缓存在本地。',
+      t4Title: '文件留在你的硬盘里',
+      t4Sub: '无账号，目录任选，支持整库 .zip 备份。',
+      t5Title: '对照、笔记与生词',
+      t5Sub: '原 PDF 同步滚动，高亮一键引用到实时笔记。',
+      kBionic: '仿生',
+      kSpace: '看原文',
+      kPdf: '原 PDF',
+      kNote: '笔记',
+      kFind: '搜本文',
+      downloadTitle: '下载',
+      downloadSub: 'Windows 10 / 11（64 位），已内置离线版面模型。',
       cardSetupTitle: '安装版',
       recommended: '推荐',
-      cardSetupDesc:
-        '安装向导中可直接挑选数据保存位置（默认在 %LOCALAPPDATA%\\Lede\\data），支持免管理员权限安装与桌面快捷方式。以后覆盖升级或卸载都不会删除论文数据。',
-      cardPortableTitle: '绿色免安装版',
-      cardPortableDesc:
-        '解压后双击 Lede.exe 即可启动，数据默认保存在同级 data 文件夹里（依赖同级 portable.flag），适合放进移动硬盘或自己的同步目录。',
-      otherPlatforms: 'macOS / Linux 目前可通过仓库内的 start.sh 或 Docker 从源码运行。',
-      faqTitle: '常见问题',
-      q1: '软件免费吗？需要联网才能用吗？',
-      a1: 'Lede 按 MIT 协议免费开源。PDF 解析模型已经打进安装包里，导入、阅读、高亮、记笔记和检索都完全离线；只有查词、译句和在线补全题录时需要联网，并填写你自己的大模型 API Key（也可以接本地 Ollama）。',
-      q2: 'Windows 提示“未知发布者 / 已保护你的电脑”怎么办？',
-      a2: '个人开源项目没有购买商业代码签名证书，SmartScreen 首次拦截属常见现象。点击提示里的「更多信息 → 仍要运行」即可。所有安装包均由 GitHub Actions 公开构建，可随时对照 SHA256SUMS.txt 或从源码自行打包。',
-      q3: '论文、笔记和 API Key 存在哪里？',
-      a3: '全部存在你自己本机的数据目录里（lede.db、settings.json 与 papers 文件夹），没有账号系统，也不上传任何私人数据。在右上角「设置 → 备份与恢复」可以随时打开目录、迁移到别的盘，或导出不含密钥的 .zip 备份。',
-      q4: '关闭窗口后程序去哪了？怎么升级？',
-      a4: '点窗口右上角 × 会最小化到右下角系统托盘，方便随时点开继续读；右键托盘图标可以显示窗口、在浏览器打开、打开数据目录、重启或彻底退出。有新版本时软件左下角和设置页会提示，下载新版覆盖安装即可保留全部数据。',
-      q5: '支持纯图片扫描版 PDF 吗？',
-      a5: '目前面向带有原生文字层的数字版英文论文 PDF；纯扫描件在导入时会被识别并提示暂不支持。',
-      issues: '问题反馈',
+      cardSetupDesc: '向导里自选数据目录，免管理员权限，覆盖升级不删论文。',
+      cardPortableTitle: '绿色便携版',
+      cardPortableDesc: '解压双击即用，数据默认存在同级 data 目录。',
+      otherPlatforms: 'macOS / Linux 可从源码通过 start.sh 或 Docker 运行。',
+      faqTitle: '问答',
+      q1: '完全离线也能用吗？',
+      a1: '解析、阅读、高亮、笔记和搜索全部离线。点词译句时填入自己的 API Key（或接本地 Ollama）即可。',
+      q2: 'Windows 提示“未知发布者”怎么办？',
+      a2: '未购商业代码签名，点「更多信息 → 仍要运行」即可。安装包由 GitHub Actions 公开构建，可核对 SHA256SUMS.txt。',
+      q3: '关掉窗口后程序去哪了？',
+      a3: '点 × 会收到右下角系统托盘，单击恢复窗口，右键可打开数据目录、重启或退出。',
+      q4: '支持纯扫描件 PDF 吗？',
+      a4: '仅支持带原生文字层的数字版 PDF，纯图片扫描件导入时会提示不支持。',
+      issues: '反馈',
       themes: { editorial: '白纸', sepia: '暖纸', mist: '青纸', graphite: '深灰' },
     },
     en: {
       title: 'Lede — Local Bionic Paper Reader',
       langBtn: '中文',
-      navFeatures: 'Features',
+      navSpec: 'Design',
       navDownload: 'Download',
       navFaq: 'FAQ',
-      eyebrow: 'Windows Desktop · Local-First · MIT Open Source',
-      heroTitle: 'Read English papers yourself. Pause only where it counts.',
-      heroSub:
-        'Lede parses research PDFs locally into clean readable text with subtle bionic word anchors. No full-text machine translation — look up only the words or sentences you miss, alongside the original PDF, live Markdown notes, and a minimal word ledger.',
-      downloadSetup: 'Download for Windows',
-      downloadPortable: 'Portable Archive',
-      heroNoteOffline: 'Includes the verified 67 MB local layout model — no Python or Node setup',
+      eyebrow: 'Windows Desktop · Local-First · MIT',
+      heroLine1: 'Read English papers locally.',
+      heroLine2: 'Light bold leads, instant word lookup.',
+      heroSub: 'No full-text translation, no cloud uploads. Offline PDF parsing built in.',
+      downloadSetup: 'Installer',
+      downloadPortable: 'Portable',
       allReleases: 'All releases',
-      demoBack: '← Home',
+      tabHome: 'Home',
       presetOff: 'Off',
       presetLight: 'Light',
       presetMedium: 'Med',
       presetHeavy: 'Heavy',
       colSingle: '1 col',
       colTwo: '2 col',
-      demoHint: 'Try it above: switch Off / Light / Med / Heavy, change the paper tone, or click a dotted word or [1].',
+      demoHint: 'Interactive: switch intensity, click dotted words, [1], or Fig. 1, or switch to the Home tab.',
+      libHint: 'Drag papers into collections, write topic notes, import by arXiv ID, and catch duplicate PDFs.',
+      backReader: 'Back to reader →',
       saveWord: 'Save word',
       savedWord: 'Saved',
+      figCaption: 'Fig. 1: Decoupled Cross-Modal Gating overview (inline figure preview on click).',
       vocabSavedCount: function (n) {
-        return n > 0 ? n + ' saved in demo' : '';
+        return n > 0 ? n + ' saved' : '';
       },
-      featuresTitle: 'Only what helps while reading a paper',
-      f1Title: 'Local PDF extraction',
-      f1Desc:
-        'Built on pypdfium2 and the bundled PP-DocLayoutV3-FP16 model (~67 MB, SHA-256 verified). Papers never leave your drive and cost zero parser tokens. Headers, footers, and broken soft hyphens are cleaned automatically; equations, tables, algorithms, and figures stay crisp as cropped assets.',
-      f2Title: 'Crisp bionic anchors',
-      f2Desc:
-        'Trailing letters use solid color-mixed ink instead of hazy opacity, and common stopwords are skipped by default. Tune fixation length, tail tone, size, line height, and column width across 6 reading fonts and 4 paper tones without breaking copy or Ctrl+F.',
-      f3Title: 'On-demand lookup only',
-      f3Desc:
-        'Click any word for a context-aware gloss, or select / Shift+click a sentence to translate and pin it collapsed below the paragraph. Translations cache in SQLite. Preset cards cover DeepSeek, Qwen, GLM, Kimi, SiliconFlow, Gemini, OpenAI, Ollama, and custom endpoints.',
-      f4Title: 'Split PDF & live notes',
-      f4Desc:
-        'Open a smooth multi-page view of the original PDF whenever you need to double-check a table or page number; it aligns as your reading scroll settles. The notes pane offers edit, live preview, and preview modes, and the vocabulary list stays plain with source jump-back — no flashcards or streaks.',
-      f5Title: 'Expandable library rows',
-      f5Desc:
-        'Organize with nested collections, tags, stars, reading status, and full-text search. Expand any row like Zotero to jump straight to the reader, split PDF view, saved note excerpt, highlight count, or paper-filtered vocabulary.',
+      sideAll: 'All Papers',
+      sideUncat: 'Uncategorized',
+      sideStar: 'Starred',
+      sideCols: 'Collections',
+      col1: 'Multimodal Sentiment',
+      col1Sub: 'Benchmarks',
+      col2: 'LLM Reasoning',
+      pillAll: 'All',
+      pillUnread: 'Unread',
+      pillReading: 'Reading',
+      pillDone: 'Done',
       treePdf: 'PDF / Reader',
-      treeSplit: 'Split original PDF',
+      treeSplit: 'Split PDF',
       treeNote: 'Note',
-      treeNoteSample: 'Separating invariant and private cues cuts drop under missing visual input',
+      treeNoteSample: 'Separating shared and private cues lowers drop under missing visual input',
       treeHighlights: 'Highlights',
       treeVocab: 'Vocabulary',
-      treeEmpty: 'Notes, highlights, and saved words appear here as you read',
-      downloadTitle: 'Download Lede',
-      downloadSub: 'For 64-bit Windows 10 / 11. All files stay in a local folder you choose.',
+      treeEmpty: 'Notes, highlights, and saved words show up here',
+      t1Title: 'Four paper tones, six fonts',
+      t1Sub: 'Solid color-mixed ink instead of hazy opacity.',
+      thEditorial: 'Paper',
+      thSepia: 'Warm',
+      thMist: 'Mist',
+      thGraphite: 'Graphite',
+      t2Title: 'Offline layout & figure crops',
+      t2Sub: '67 MB layout model bundled. Zero uploads or parser tokens.',
+      pipeOut: 'Text · Math · Figures',
+      t3Title: 'On-demand lookup only',
+      t3Sub: 'Bring your own API key or local Ollama. Cached in SQLite.',
+      t4Title: 'Files stay on your drive',
+      t4Sub: 'No accounts, custom folder path, .zip library backup.',
+      t5Title: 'Split PDF, notes & vocab',
+      t5Sub: 'Synced original PDF and one-click quote-to-note.',
+      kBionic: 'Bionic',
+      kSpace: 'Peek',
+      kPdf: 'PDF',
+      kNote: 'Notes',
+      kFind: 'Find',
+      downloadTitle: 'Download',
+      downloadSub: 'Windows 10 / 11 (64-bit) with offline layout model included.',
       cardSetupTitle: 'Installer',
       recommended: 'Recommended',
-      cardSetupDesc:
-        'Pick your own data folder during setup (defaults to %LOCALAPPDATA%\\Lede\\data), with per-user install (no admin prompt required) and desktop shortcut. Upgrading or uninstalling never deletes your library.',
+      cardSetupDesc: 'Pick your data folder during setup. Upgrades keep all papers intact.',
       cardPortableTitle: 'Portable (.zip)',
-      cardPortableDesc:
-        'Unzip and run Lede.exe directly. Stores data beside the executable in .\\data via portable.flag — handy for USB drives or synced folders.',
-      otherPlatforms: 'On macOS / Linux, run from source via start.sh or Docker in the repository.',
-      faqTitle: 'Frequently asked questions',
-      q1: 'Is Lede free? Does it work offline?',
-      a1: 'Yes, MIT open source. The layout model is bundled inside the download, so importing, reading, highlights, notes, and search all work offline. Internet access is only needed for word/sentence lookup with your own API key (or use local Ollama) and metadata lookup.',
-      q2: 'Why does Windows SmartScreen warn about an unknown publisher?',
-      a2: 'Releases are unsigned open-source builds without a paid code-signing certificate. Choose "More info → Run anyway", or verify SHA256SUMS.txt against the public GitHub Actions build log.',
-      q3: 'Where are my papers, notes, and API keys stored?',
-      a3: 'Strictly inside your chosen local folder (lede.db, settings.json, and papers/). There are no accounts or telemetry. Open or relocate the folder anytime in Settings, or export a .zip backup (keys excluded).',
-      q4: 'Where does the app go when I close the window?',
-      a4: 'Clicking × hides Lede to the Windows system tray so you can resume quickly. Right-click the tray icon to show the window, open in a browser, open your data folder, restart, or quit. New releases show up in the sidebar and Settings.',
-      q5: 'Does it support scanned image-only PDFs?',
-      a5: 'Lede currently targets digital research PDFs with an embedded text layer; scanned PDFs are detected and flagged as unsupported.',
+      cardPortableDesc: 'Unzip and launch Lede.exe directly. Stores data beside the app.',
+      otherPlatforms: 'On macOS / Linux, run from source via start.sh or Docker.',
+      faqTitle: 'FAQ',
+      q1: 'Does it work offline?',
+      a1: 'Parsing, reading, highlights, notes, and search work offline. Add your own API key (or local Ollama) for word lookup.',
+      q2: 'Why does Windows show SmartScreen?',
+      a2: 'Releases are unsigned open-source builds. Pick "More info → Run anyway", or verify SHA256SUMS.txt.',
+      q3: 'Where does it go when I close the window?',
+      a3: 'Closing hides Lede to the system tray. Click the icon to reopen, or right-click to open data folder or quit.',
+      q4: 'Are scanned PDFs supported?',
+      a4: 'Only digital PDFs with a text layer are supported right now.',
       issues: 'Issues',
       themes: { editorial: 'Paper', sepia: 'Warm', mist: 'Mist', graphite: 'Graphite' },
     },
@@ -247,6 +284,8 @@
     theme: document.documentElement.getAttribute('data-theme') || 'editorial',
     preset: 'medium',
     cols: 'single',
+    font: 'serif',
+    appTab: 'reader',
     savedWords: new Set(['disentanglement']),
     activeWord: null,
   };
@@ -258,11 +297,62 @@
   var popover = document.getElementById('demo-popover');
   var popWord = document.getElementById('pop-word');
   var popPhonetic = document.getElementById('pop-phonetic');
+  var popFigure = document.getElementById('pop-figure');
   var popMeaning = document.getElementById('pop-meaning');
   var popFoot = document.getElementById('pop-foot');
   var popPos = document.getElementById('pop-pos');
   var popSave = document.getElementById('pop-save');
   var vocabCountEl = document.getElementById('demo-vocab-count');
+
+  function buildMiniFigureSvg() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 280 96');
+    var boxes = [
+      { x: 8, y: 10, w: 66, h: 22, fill: '#eef4f1', stroke: '#9ab9ab', label: 'Text' },
+      { x: 8, y: 38, w: 66, h: 22, fill: '#f6f0e4', stroke: '#cbb894', label: 'Audio' },
+      { x: 8, y: 66, w: 66, h: 22, fill: '#edf1f6', stroke: '#9fb4cb', label: 'Vision' },
+      { x: 102, y: 20, w: 82, h: 56, fill: '#2d5a4e', stroke: '#2d5a4e', label: 'Gated Fusion', light: true },
+      { x: 210, y: 34, w: 62, h: 28, fill: '#f8f7f2', stroke: '#ccc8bc', label: 'Score y' },
+    ];
+    var lines = [
+      [74, 21, 102, 36],
+      [74, 49, 102, 48],
+      [74, 77, 102, 60],
+      [184, 48, 210, 48],
+    ];
+    lines.forEach(function (pts) {
+      var ln = document.createElementNS(ns, 'line');
+      ln.setAttribute('x1', String(pts[0]));
+      ln.setAttribute('y1', String(pts[1]));
+      ln.setAttribute('x2', String(pts[2]));
+      ln.setAttribute('y2', String(pts[3]));
+      ln.setAttribute('stroke', '#9b988e');
+      ln.setAttribute('stroke-width', '1.3');
+      svg.appendChild(ln);
+    });
+    boxes.forEach(function (b) {
+      var rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', String(b.x));
+      rect.setAttribute('y', String(b.y));
+      rect.setAttribute('width', String(b.w));
+      rect.setAttribute('height', String(b.h));
+      rect.setAttribute('rx', '6');
+      rect.setAttribute('fill', b.fill);
+      rect.setAttribute('stroke', b.stroke);
+      svg.appendChild(rect);
+      var txt = document.createElementNS(ns, 'text');
+      txt.setAttribute('x', String(b.x + b.w / 2));
+      txt.setAttribute('y', String(b.y + b.h / 2 + 4));
+      txt.setAttribute('text-anchor', 'middle');
+      txt.setAttribute('font-size', '10');
+      txt.setAttribute('font-family', 'system-ui, sans-serif');
+      txt.setAttribute('fill', b.light ? '#f8f7f2' : '#2a2a26');
+      txt.textContent = b.label;
+      svg.appendChild(txt);
+    });
+    return svg;
+  }
 
   function appendBionicWord(parent, word, ratio) {
     if (ratio <= 0 || word.length <= 1 || STOPWORDS.has(word.toLowerCase())) {
@@ -323,6 +413,13 @@
         cbtn.textContent = seg.cite;
         cbtn.addEventListener('click', onCiteClick);
         el.appendChild(cbtn);
+      } else if (seg.fig) {
+        var fbtn = document.createElement('button');
+        fbtn.type = 'button';
+        fbtn.className = 'demo-cite';
+        fbtn.textContent = seg.fig;
+        fbtn.addEventListener('click', onFigClick);
+        el.appendChild(fbtn);
       }
     }
   }
@@ -330,6 +427,7 @@
   function renderDemo() {
     var cfg = PRESETS[state.preset] || PRESETS.medium;
     document.documentElement.style.setProperty('--bionic-tail-pct', cfg.tail + '%');
+    document.documentElement.style.setProperty('--demo-font', FONT_VARS[state.font] || FONT_VARS.serif);
     demoArticle.setAttribute('data-cols', state.cols);
     renderParagraph(demoP1, P1_SEGMENTS);
     renderParagraph(demoP2, P2_SEGMENTS);
@@ -340,8 +438,8 @@
     popover.hidden = false;
     var sRect = demoSurface.getBoundingClientRect();
     var aRect = anchor.getBoundingClientRect();
-    var pWidth = popover.offsetWidth || 280;
-    var pHeight = popover.offsetHeight || 110;
+    var pWidth = popover.offsetWidth || 300;
+    var pHeight = popover.offsetHeight || 120;
     var left = aRect.left - sRect.left;
     if (left + pWidth > sRect.width - 12) left = sRect.width - pWidth - 12;
     if (left < 12) left = 12;
@@ -369,6 +467,7 @@
     state.activeWord = word;
     popWord.textContent = word;
     popPhonetic.textContent = entry.phonetic;
+    popFigure.hidden = true;
     popMeaning.textContent = state.lang === 'en' ? entry.en : entry.zh;
     popPos.textContent = entry.pos;
     popFoot.hidden = false;
@@ -384,7 +483,21 @@
     state.activeWord = null;
     popWord.textContent = cite.title;
     popPhonetic.textContent = '';
+    popFigure.hidden = true;
     popMeaning.textContent = cite.body;
+    popFoot.hidden = true;
+    placePopover(e.currentTarget);
+  }
+
+  function onFigClick(e) {
+    e.stopPropagation();
+    state.activeWord = null;
+    popWord.textContent = 'Fig. 1';
+    popPhonetic.textContent = '';
+    popFigure.textContent = '';
+    popFigure.appendChild(buildMiniFigureSvg());
+    popFigure.hidden = false;
+    popMeaning.textContent = COPY[state.lang].figCaption;
     popFoot.hidden = true;
     placePopover(e.currentTarget);
   }
@@ -396,23 +509,41 @@
 
   popSave.addEventListener('click', function () {
     if (!state.activeWord) return;
-    if (state.savedWords.has(state.activeWord)) {
-      state.savedWords.delete(state.activeWord);
-    } else {
-      state.savedWords.add(state.activeWord);
-    }
+    if (state.savedWords.has(state.activeWord)) state.savedWords.delete(state.activeWord);
+    else state.savedWords.add(state.activeWord);
     updateSaveButton();
     renderDemo();
   });
 
   document.getElementById('pop-close').addEventListener('click', closePopover);
   document.addEventListener('click', function (e) {
-    if (!popover.hidden && !popover.contains(e.target)) {
-      closePopover();
-    }
+    if (!popover.hidden && !popover.contains(e.target)) closePopover();
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closePopover();
+  });
+
+  function switchAppTab(tab) {
+    state.appTab = tab;
+    closePopover();
+    document.getElementById('pane-reader').hidden = tab !== 'reader';
+    document.getElementById('pane-library').hidden = tab !== 'library';
+    document.getElementById('reader-controls').hidden = tab !== 'reader';
+    document.querySelectorAll('[data-app-tab]').forEach(function (btn) {
+      var active = btn.dataset.appTab === tab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  document.querySelectorAll('[data-app-tab]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      switchAppTab(btn.dataset.appTab);
+    });
+  });
+
+  document.getElementById('back-to-reader').addEventListener('click', function () {
+    switchAppTab('reader');
   });
 
   function applyTheme(next) {
@@ -421,8 +552,8 @@
     try {
       localStorage.setItem('lede.site.theme', next);
     } catch (e) {}
-    document.querySelectorAll('.theme-dot').forEach(function (dot) {
-      dot.classList.toggle('is-active', dot.dataset.setTheme === next);
+    document.querySelectorAll('[data-set-theme]').forEach(function (el) {
+      el.classList.toggle('is-active', el.dataset.setTheme === next);
     });
   }
 
@@ -438,7 +569,11 @@
     document.querySelectorAll('[data-i18n]').forEach(function (el) {
       var key = el.dataset.i18n;
       if (typeof dict[key] === 'string') {
-        el.textContent = dict[key];
+        if (el.childNodes.length === 2 && el.lastChild.nodeName === 'SPAN') {
+          el.firstChild.nodeValue = dict[key];
+        } else {
+          el.textContent = dict[key];
+        }
       }
     });
     document.querySelectorAll('.theme-dot').forEach(function (dot) {
@@ -455,9 +590,19 @@
     vocabCountEl.textContent = dict.vocabSavedCount(state.savedWords.size);
   }
 
-  document.querySelectorAll('.theme-dot').forEach(function (dot) {
-    dot.addEventListener('click', function () {
-      applyTheme(dot.dataset.setTheme);
+  document.querySelectorAll('[data-set-theme]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      applyTheme(el.dataset.setTheme);
+    });
+  });
+
+  document.querySelectorAll('[data-demo-font]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.font = btn.dataset.demoFont;
+      document.querySelectorAll('[data-demo-font]').forEach(function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      renderDemo();
     });
   });
 
@@ -556,9 +701,7 @@
           document.getElementById('checksum-link').href = sums.browser_download_url;
         }
       })
-      .catch(function () {
-        // Keep safe releases/latest fallback links when offline or rate-limited.
-      });
+      .catch(function () {});
   }
 
   applyTheme(state.theme);

@@ -36,6 +36,7 @@ import uvicorn  # noqa: E402
 from lede.config import (  # noqa: E402
     FRONTEND_DIST_DIR,
     get_bundle_root,
+    get_launcher_config_path,
     get_state_dir,
     is_frozen,
     is_portable,
@@ -48,7 +49,30 @@ LOGGER = logging.getLogger("lede.launcher")
 HOST = "127.0.0.1"
 ERROR_ALREADY_EXISTS = 183
 SHOW_WINDOW_MSG_NAME = "LedeShowMainWindow_v1"
+TRAY_BALLOON_MSG_NAME = "LedeShowTrayBalloon_v1"
 WM_CLOSE = 0x0010
+
+
+def _consume_first_tray_hint() -> bool:
+    """Return True once per installation/portable folder and persist the flag."""
+    cfg_path = get_launcher_config_path()
+    existing: dict = {}
+    if cfg_path.is_file():
+        try:
+            loaded = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            existing = {}
+    if existing.get("tray_hint_shown") is True:
+        return False
+    existing["tray_hint_shown"] = True
+    try:
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+    return True
 
 
 def _ensure_stdio() -> None:
@@ -312,10 +336,13 @@ def _run_tray_loop(
     WM_CONTEXTMENU = 0x007B
 
     NIM_ADD = 0x00000000
+    NIM_MODIFY = 0x00000001
     NIM_DELETE = 0x00000002
     NIF_MESSAGE = 0x00000001
     NIF_ICON = 0x00000002
     NIF_TIP = 0x00000004
+    NIF_INFO = 0x00000010
+    NIIF_INFO = 0x00000001
 
     IMAGE_ICON = 1
     LR_LOADFROMFILE = 0x0010
@@ -462,6 +489,7 @@ def _run_tray_loop(
 
     wm_taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
     wm_show_window = user32.RegisterWindowMessageW(SHOW_WINDOW_MSG_NAME)
+    wm_tray_balloon = user32.RegisterWindowMessageW(TRAY_BALLOON_MSG_NAME)
     nid = NOTIFYICONDATAW()
 
     def _add_tray_icon(hwnd: int) -> None:
@@ -473,6 +501,22 @@ def _run_tray_loop(
         nid.hIcon = hicon
         nid.szTip = "Lede" if desktop_mode else f"Lede ({url.replace('http://', '')})"[:127]
         shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
+
+    def _show_balloon(hwnd: int) -> None:
+        zh = _prefer_chinese(data_dir)
+        info_nid = NOTIFYICONDATAW()
+        info_nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+        info_nid.hWnd = hwnd
+        info_nid.uID = 1
+        info_nid.uFlags = NIF_INFO
+        info_nid.szInfoTitle = "Lede"
+        info_nid.szInfo = (
+            "已收起至右下角系统托盘，点击图标恢复窗口，右键可彻底退出。"
+            if zh
+            else "Lede is still running in the system tray. Click to reopen, or right-click to quit."
+        )
+        info_nid.dwInfoFlags = NIIF_INFO
+        shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(info_nid))
 
     def _show_menu(hwnd: int) -> None:
         zh = _prefer_chinese(data_dir)
@@ -506,6 +550,9 @@ def _run_tray_loop(
             return 0
         if msg == wm_show_window and wm_show_window != 0:
             threading.Thread(target=on_primary, daemon=True).start()
+            return 0
+        if msg == wm_tray_balloon and wm_tray_balloon != 0:
+            _show_balloon(hwnd)
             return 0
         if msg == WM_TRAY:
             event = lparam & 0xFFFF
@@ -613,6 +660,14 @@ def _run_desktop_window(
             return True
         # Defer hide slightly past WinForms FormClosing cancellation so taskbar icon hides cleanly.
         threading.Timer(0.02, lambda: window.hide()).start()
+        if sys.platform == "win32" and tray_hwnd_holder[0] and _consume_first_tray_hint():
+            user32 = ctypes.windll.user32
+            user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+            user32.RegisterWindowMessageW.restype = wintypes.UINT
+            user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.PostMessageW.restype = wintypes.BOOL
+            balloon_msg = user32.RegisterWindowMessageW(TRAY_BALLOON_MSG_NAME)
+            user32.PostMessageW(tray_hwnd_holder[0], balloon_msg, 0, 0)
         return False
 
     def _request_exit(restart: bool) -> None:

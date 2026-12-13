@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS papers (
     parse_error TEXT NOT NULL DEFAULT '',
     page_count INTEGER NOT NULL DEFAULT 0,
     pdf_filename TEXT NOT NULL DEFAULT '',
+    pdf_sha256 TEXT NOT NULL DEFAULT '',
     last_block_id TEXT NOT NULL DEFAULT '',
     scroll_ratio REAL NOT NULL DEFAULT 0.0,
     note_md TEXT NOT NULL DEFAULT '',
@@ -51,6 +52,8 @@ CREATE TABLE IF NOT EXISTS collections (
     name TEXT NOT NULL,
     parent_id TEXT REFERENCES collections(id) ON DELETE CASCADE,
     sort_order INTEGER NOT NULL DEFAULT 0,
+    color TEXT NOT NULL DEFAULT '',
+    note_md TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -177,8 +180,20 @@ class Database:
     def init_schema(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Non-destructive incremental column migrations for v0.1/v0.2 databases.
+            paper_cols = {r["name"] for r in conn.execute("PRAGMA table_info(papers)").fetchall()}
+            if "pdf_sha256" not in paper_cols:
+                conn.execute("ALTER TABLE papers ADD COLUMN pdf_sha256 TEXT NOT NULL DEFAULT ''")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_sha256 ON papers(pdf_sha256)")
+
+            col_cols = {r["name"] for r in conn.execute("PRAGMA table_info(collections)").fetchall()}
+            if "color" not in col_cols:
+                conn.execute("ALTER TABLE collections ADD COLUMN color TEXT NOT NULL DEFAULT ''")
+            if "note_md" not in col_cols:
+                conn.execute("ALTER TABLE collections ADD COLUMN note_md TEXT NOT NULL DEFAULT ''")
+
             conn.execute(
-                "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('version', '1')"
+                "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('version', '2')"
             )
 
     def recover_stranded_jobs(self) -> int:

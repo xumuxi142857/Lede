@@ -2,13 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import {
   Bookmark,
   BookmarkCheck,
+  Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   CornerUpLeft,
   Languages,
   Loader2,
   MessageSquarePlus,
   Pin,
+  Quote,
+  Search,
   Settings,
   Trash2,
   Volume2,
@@ -22,6 +26,7 @@ import type {
   Highlight,
   HighlightColor,
   Paper,
+  PaperBlock,
   PaperContent,
   PinnedTranslation,
   ReadingStatus,
@@ -32,33 +37,43 @@ import type {
   WordTranslationResult,
 } from '../api/types';
 import { BIONIC_PREFS_VERSION, DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
+import { extractCaptionFigureKey } from '../bionic/inlineParser';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
 import {
   BionicText,
   type ClickedCitationInfo,
+  type ClickedFigureInfo,
   type ClickedHighlightInfo,
   type ClickedSentenceInfo,
   type ClickedWordInfo,
+  type FindMatchSpan,
 } from '../components/reader/BionicText';
 import { NotesSidebar } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { ReaderTopBar } from '../components/reader/ReaderTopBar';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { ResizableHandle } from '../components/ui/ResizableHandle';
+import { ShortcutsModal } from '../components/ui/ShortcutsModal';
 import { useI18n } from '../i18n';
 import { speakEnglish } from '../utils/safeMarkdown';
 import { captureSelectionAnchor, clampFloatingPosition, type SelectionAnchor } from '../utils/selectionAnchor';
 
 interface ReaderPageProps {
   paperId: string;
+  isActive?: boolean;
   initialBlockId?: string | null;
   initialPanel?: 'note' | 'highlights' | null;
   initialPdfOpen?: boolean;
+  navSeq?: number;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
   onBack: () => void;
   onOpenVocab: () => void;
   onOpenSettings: (focusApiKey?: boolean) => void;
+  onTitleLoaded?: (title: string) => void;
+  onPaperDeleted?: () => void;
+  showLlmGuide?: boolean;
+  onDismissLlmGuide?: () => void;
 }
 
 const PRESET_ORDER: readonly BionicPreset[] = ['off', 'light', 'medium', 'heavy'];
@@ -101,14 +116,20 @@ function loadBionicPrefs(): BionicPrefs {
 
 export function ReaderPage({
   paperId,
+  isActive = true,
   initialBlockId,
   initialPanel = null,
   initialPdfOpen = false,
+  navSeq = 0,
   theme,
   onThemeChange,
   onBack,
   onOpenVocab,
   onOpenSettings,
+  onTitleLoaded,
+  onPaperDeleted,
+  showLlmGuide = false,
+  onDismissLlmGuide,
 }: ReaderPageProps) {
   const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -162,13 +183,13 @@ export function ReaderPage({
       setNotesOpen(true);
       setNotesTab(initialPanel);
     }
-  }, [paperId, initialPanel]);
+  }, [paperId, initialPanel, navSeq]);
 
   useEffect(() => {
     if (initialPdfOpen) {
       setPdfOpen(true);
     }
-  }, [paperId, initialPdfOpen]);
+  }, [paperId, initialPdfOpen, navSeq]);
 
   const [activeBlockId, setActiveBlockId] = useState('');
   const [activePageIdx, setActivePageIdx] = useState(0);
@@ -241,12 +262,26 @@ export function ReaderPage({
     window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2400);
   };
 
+  const [figureState, setFigureState] = useState<{
+    info: ClickedFigureInfo;
+    block: PaperBlock;
+    locked: boolean;
+  } | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findIndex, setFindIndex] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [oneLinerDraft, setOneLinerDraft] = useState('');
+  const [oneLinerSaving, setOneLinerSaving] = useState(false);
+
   const dismissFloating = useCallback(() => {
     setWordState(null);
     setSelAnchor(null);
     setCommentComposer(null);
     setSentenceState(null);
     setCitationState(null);
+    setFigureState(null);
     setActiveHl(null);
   }, []);
 
@@ -283,6 +318,8 @@ export function ReaderPage({
       const [p, cols] = await Promise.all([api.getPaper(paperId), api.listCollections()]);
       setPaper(p);
       setNoteMd(p.note_md);
+      setOneLinerDraft(p.one_liner || '');
+      onTitleLoaded?.(p.title);
       setCollections(cols.items);
       if (p.parse_status !== 'ready') {
         setContent(null);
@@ -379,13 +416,34 @@ export function ReaderPage({
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!isActive) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFindOpen(true);
+        window.requestAnimationFrame(() => {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        });
+        return;
+      }
       if (e.key === 'Escape') {
+        if (findOpen) {
+          setFindOpen(false);
+          setFindQuery('');
+          return;
+        }
         dismissFloating();
         setLightbox(null);
+        setShortcutsOpen(false);
         return;
       }
       if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const keyLow = e.key.toLowerCase();
+      if ((e.key === '?' || e.key === '？' || (e.code === 'Slash' && e.shiftKey)) && !e.repeat) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
       if (keyLow === 'b' && !e.repeat) {
         e.preventDefault();
         setPrefs((prev) => {
@@ -427,6 +485,7 @@ export function ReaderPage({
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (!isActive) return;
       if (e.code === 'Space') setPeeking(false);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -435,7 +494,7 @@ export function ReaderPage({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [dismissFloating]);
+  }, [dismissFloating, findOpen, isActive]);
 
   // Scroll listener: tracks active heading/page, syncs PDF only after 220ms settle (NeoRead pattern), saves progress.
   const handleCanvasScroll = () => {
@@ -786,6 +845,116 @@ export function ReaderPage({
     [content],
   );
 
+  const figureMap = useMemo(() => {
+    const map = new Map<string, PaperBlock>();
+    for (const blk of content?.blocks ?? []) {
+      if (blk.type === 'asset' && blk.asset_url && blk.caption) {
+        const key = extractCaptionFigureKey(blk.caption);
+        if (key && !map.has(key)) map.set(key, blk);
+      }
+    }
+    return map;
+  }, [content]);
+
+  const knownFigures = useMemo(() => new Set(figureMap.keys()), [figureMap]);
+
+  const handleFigureInteract = useCallback(
+    (info: ClickedFigureInfo, trigger: 'hover' | 'click') => {
+      const blk = figureMap.get(info.figKey);
+      if (!blk) return;
+      setFigureState((prev) => {
+        if (trigger === 'hover' && prev?.locked) return prev;
+        return { info, block: blk, locked: trigger === 'click' };
+      });
+    },
+    [figureMap],
+  );
+
+  const handleQuoteToNote = useCallback(
+    (hl: Highlight) => {
+      const blk = content?.blocks.find((b) => b.id === hl.block_id);
+      const pageLabel = blk ? `p.${blk.page_idx + 1}` : '';
+      const cleanQuote = hl.quote.replace(/\s+/g, ' ').trim();
+      const lines = [`> ${cleanQuote}`];
+      if (pageLabel) lines.push(`> — ${pageLabel}`);
+      if (hl.comment.trim()) lines.push('', hl.comment.trim());
+      const snippet = lines.join('\n');
+      const nextNote = noteMd.trim() ? `${noteMd.trimEnd()}\n\n${snippet}\n` : `${snippet}\n`;
+      handleNoteChange(nextNote);
+      setNotesOpen(true);
+      localStorage.setItem('lede.notesOpen', 'true');
+      setNotesTab('note');
+      setActiveHl(null);
+      showToast(t.reader.quotedToNote);
+    },
+    [content, handleNoteChange, noteMd, t.reader.quotedToNote],
+  );
+
+  const findHits = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!findOpen || !q || !content) return [] as Array<{ blockId: string; start: number; end: number }>;
+    const hits: Array<{ blockId: string; start: number; end: number }> = [];
+    for (const blk of content.blocks) {
+      const hay = (blk.type === 'asset' ? blk.caption || '' : blk.text || '').toLowerCase();
+      if (!hay) continue;
+      let idx = 0;
+      while (idx <= hay.length - q.length) {
+        const pos = hay.indexOf(q, idx);
+        if (pos === -1) break;
+        hits.push({ blockId: blk.id, start: pos, end: pos + q.length });
+        idx = pos + Math.max(1, q.length);
+      }
+    }
+    return hits;
+  }, [content, findOpen, findQuery]);
+
+  const safeFindIdx = findHits.length > 0 ? ((findIndex % findHits.length) + findHits.length) % findHits.length : 0;
+
+  const findSpansByBlock = useMemo(() => {
+    const map = new Map<string, FindMatchSpan[]>();
+    if (findHits.length === 0) return map;
+    findHits.forEach((hit, idx) => {
+      const arr = map.get(hit.blockId) ?? [];
+      arr.push({ start: hit.start, end: hit.end, active: idx === safeFindIdx });
+      map.set(hit.blockId, arr);
+    });
+    return map;
+  }, [findHits, safeFindIdx]);
+
+  useEffect(() => {
+    setFindIndex(0);
+  }, [findQuery]);
+
+  useEffect(() => {
+    if (!findOpen || findHits.length === 0) return;
+    const activeHit = findHits[safeFindIdx];
+    if (activeHit) {
+      jumpToBlock(activeHit.blockId);
+    }
+  }, [findOpen, findHits, safeFindIdx, jumpToBlock]);
+
+  const saveOneLiner = async (nextVal?: string) => {
+    if (!paper) return;
+    const cleaned = (nextVal ?? oneLinerDraft).trim();
+    if (cleaned === (paper.one_liner || '').trim()) return;
+    setOneLinerSaving(true);
+    try {
+      const upd = await api.updatePaper(paper.id, { one_liner: cleaned });
+      setPaper(upd);
+      setOneLinerDraft(upd.one_liner || '');
+      showToast(t.meta.saved);
+    } finally {
+      setOneLinerSaving(false);
+    }
+  };
+
+  const markPaperDone = async () => {
+    if (!paper) return;
+    const nextStatus: ReadingStatus = paper.reading_status === 'done' ? 'reading' : 'done';
+    const upd = await api.updatePaper(paper.id, { reading_status: nextStatus });
+    setPaper(upd);
+  };
+
   const isTwoCol = prefs.columns === 'two';
   const proseStyle = {
     '--reader-font': resolveReadingFont(prefs.fontFamily).cssVar,
@@ -839,6 +1008,7 @@ export function ReaderPage({
         onEditMeta={() => setMetaDrawerOpen(true)}
         onReparse={() => handleReparse().catch(() => {})}
         onViewExtractedText={() => openExtractedText().catch(() => {})}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -945,6 +1115,30 @@ export function ReaderPage({
               >
                 {/* Editorial masthead */}
                 <header className="lede-ui-reset mb-10 border-b border-[var(--border)] pb-8">
+                  {showLlmGuide && (
+                    <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-[12px] text-[var(--ink-secondary)]">
+                      <span>{t.library.llmGuideText}</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenSettings(true)}
+                          className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
+                        >
+                          {t.library.llmGuideBtn}
+                        </button>
+                        {onDismissLlmGuide && (
+                          <button
+                            type="button"
+                            onClick={onDismissLlmGuide}
+                            aria-label="Dismiss"
+                            className="rounded p-0.5 text-[var(--ink-faint)] hover:text-[var(--ink)]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
                     {paper.venue_short && (
                       <span
@@ -1119,13 +1313,16 @@ export function ReaderPage({
                                 bionicEnabled={prefs.preset !== 'off'}
                                 fixation={fixationOpts}
                                 knownRefs={knownRefs}
+                                knownFigures={knownFigures}
                                 highlights={blkHighlights}
                                 vocabs={blkVocab}
+                                findMatches={findSpansByBlock.get(blk.id)}
                                 activeWordRange={activeWordRange}
                                 onWordClick={handleWordClick}
                                 onHighlightClick={handleHighlightClick}
                                 onSentenceShiftClick={handleSentenceShiftClick}
                                 onCitationInteract={handleCitationInteract}
+                                onFigureInteract={handleFigureInteract}
                                 wasDragged={wasDragged}
                               />
                             </figcaption>
@@ -1176,13 +1373,16 @@ export function ReaderPage({
                             bionicEnabled={prefs.preset !== 'off'}
                             fixation={fixationOpts}
                             knownRefs={knownRefs}
+                            knownFigures={knownFigures}
                             highlights={blkHighlights}
                             vocabs={blkVocab}
+                            findMatches={findSpansByBlock.get(blk.id)}
                             activeWordRange={activeWordRange}
                             onWordClick={handleWordClick}
                             onHighlightClick={handleHighlightClick}
                             onSentenceShiftClick={handleSentenceShiftClick}
                             onCitationInteract={handleCitationInteract}
+                            onFigureInteract={handleFigureInteract}
                             wasDragged={wasDragged}
                           />
                         </p>
@@ -1251,6 +1451,44 @@ export function ReaderPage({
                     </section>
                   ))}
                 </div>
+
+                {/* Quiet end-of-body wrap-up strip */}
+                <section className="lede-ui-reset mt-12 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">
+                      {t.reader.wrapUpTitle}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={markPaperDone}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                        paper.reading_status === 'done'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent-ring)]'
+                          : 'bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {paper.reading_status === 'done' ? t.reader.wrapUpDone : t.reader.wrapUpMarkDone}
+                    </button>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={oneLinerDraft}
+                      onChange={(e) => setOneLinerDraft(e.target.value)}
+                      onBlur={() => saveOneLiner()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          saveOneLiner();
+                        }
+                      }}
+                      placeholder={t.reader.wrapUpOneLiner}
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                    {oneLinerSaving && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent)]" />}
+                  </div>
+                </section>
 
                 {/* Collapsible References section */}
                 {refBlocks.length > 0 && (
@@ -1371,6 +1609,7 @@ export function ReaderPage({
                 await api.deleteHighlight(id);
                 setHighlights((prev) => prev.filter((h) => h.id !== id));
               }}
+              onQuoteToNote={handleQuoteToNote}
               onClose={() => {
                 setNotesOpen(false);
                 localStorage.setItem('lede.notesOpen', 'false');
@@ -1558,6 +1797,14 @@ export function ReaderPage({
                     />
                   ))}
                   <span className="mx-0.5 h-4 w-px bg-[var(--border)]" />
+                  <button
+                    type="button"
+                    title={t.reader.quoteToNote}
+                    onClick={() => handleQuoteToNote(currentHl)}
+                    className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                  >
+                    <Quote className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="button"
                     title={t.reader.annotate}
@@ -1765,6 +2012,122 @@ export function ReaderPage({
         </div>
       )}
 
+      {/* In-app Ctrl+F Find Bar */}
+      {findOpen && (
+        <div
+          data-floating-overlay="true"
+          className="fixed top-22 right-6 z-40 flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-2.5 py-1.5 text-[12.5px] shadow-[var(--shadow-popover)]"
+        >
+          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--ink-faint)]" />
+          <input
+            ref={findInputRef}
+            autoFocus
+            type="text"
+            value={findQuery}
+            onChange={(e) => setFindQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && findHits.length > 0) {
+                e.preventDefault();
+                setFindIndex((i) => i + (e.shiftKey ? -1 : 1));
+              } else if (e.key === 'Escape') {
+                setFindOpen(false);
+                setFindQuery('');
+              }
+            }}
+            placeholder={t.reader.findPlaceholder}
+            className="w-44 border-0 bg-transparent text-[12.5px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+          />
+          <span className="min-w-[44px] text-right text-[11.5px] tabular-nums text-[var(--ink-faint)]">
+            {findQuery.trim()
+              ? findHits.length > 0
+                ? `${safeFindIdx + 1}/${findHits.length}`
+                : t.reader.findNoMatch
+              : ''}
+          </span>
+          <button
+            type="button"
+            disabled={findHits.length === 0}
+            onClick={() => setFindIndex((i) => i - 1)}
+            aria-label="Previous match"
+            className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:opacity-35"
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={findHits.length === 0}
+            onClick={() => setFindIndex((i) => i + 1)}
+            aria-label="Next match"
+            className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:opacity-35"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFindOpen(false);
+              setFindQuery('');
+            }}
+            aria-label="Close find"
+            className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Inline Figure / Table / Algorithm Hover & Click Preview */}
+      {figureState && figureState.block.asset_url && (
+        <div
+          data-floating-overlay="true"
+          onMouseLeave={() => !figureState.locked && setFigureState(null)}
+          style={clampFloatingPosition(figureState.info.rect, 400, 290, true)}
+          className="fixed z-40 w-[min(92vw,400px)] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3 text-[12px] shadow-[var(--shadow-popover)]"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--accent)]">{figureState.info.label}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const src = figureState.info.sourceBlockId;
+                  const target = figureState.block.id;
+                  setFigureState(null);
+                  jumpToBlock(target, src);
+                }}
+                className="text-[11.5px] font-medium text-[var(--accent)] hover:underline"
+              >
+                {t.reader.jumpToFigure} →
+              </button>
+              <button
+                type="button"
+                onClick={() => setFigureState(null)}
+                aria-label="Close preview"
+                className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          <div className="max-h-52 overflow-auto rounded-lg border border-[var(--border)] bg-white p-2">
+            <img
+              src={figureState.block.asset_url}
+              alt={figureState.block.caption || figureState.info.label}
+              onClick={() => {
+                setLightbox({ url: figureState.block.asset_url!, caption: figureState.block.caption || '' });
+                setFigureState(null);
+              }}
+              className="mx-auto block max-h-48 max-w-full cursor-zoom-in object-contain"
+            />
+          </div>
+          {figureState.block.caption && (
+            <p className="mt-2 line-clamp-3 leading-relaxed text-[var(--ink-secondary)]">
+              {figureState.block.caption}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Inline Citation Hover / Click Preview */}
       {citationState && (
         <div
@@ -1829,9 +2192,15 @@ export function ReaderPage({
         paper={metaDrawerOpen ? paper : null}
         collections={collections}
         onClose={() => setMetaDrawerOpen(false)}
-        onUpdated={(upd) => setPaper(upd)}
-        onDeleted={onBack}
+        onUpdated={(upd) => {
+          setPaper(upd);
+          setOneLinerDraft(upd.one_liner || '');
+          onTitleLoaded?.(upd.title);
+        }}
+        onDeleted={() => (onPaperDeleted ? onPaperDeleted() : onBack())}
       />
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <ModalDialog
         open={extractedModal.open}

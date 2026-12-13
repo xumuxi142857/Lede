@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import {
   ArrowUpCircle,
   BookMarked,
-  BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Circle,
+  CornerLeftUp,
   Folder,
   FolderPlus,
   Hash,
+  Inbox,
   Library,
+  MoreHorizontal,
   Pencil,
   Plus,
   Settings,
@@ -19,13 +19,21 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import type { Collection, LibraryCounts, ReadingStatus, TagItem, ThemeId, UpdateCheckResult } from '../../api/types';
+import type {
+  Collection,
+  CollectionColor,
+  LibraryCounts,
+  TagItem,
+  ThemeId,
+  UpdateCheckResult,
+} from '../../api/types';
 import { useI18n } from '../../i18n';
+import { COLLECTION_COLORS, collectionColorHex } from './collectionColors';
 
 export type LibraryFilter =
   | { kind: 'all' }
+  | { kind: 'uncategorized' }
   | { kind: 'starred' }
-  | { kind: 'status'; status: ReadingStatus }
   | { kind: 'collection'; id: string }
   | { kind: 'tag'; name: string };
 
@@ -37,6 +45,9 @@ interface LibrarySidebarProps {
   collections: Collection[];
   tags: TagItem[];
   onRefresh: () => void;
+  onDropPaperToCollection: (paperId: string, collectionId: string) => void;
+  onDropFilesToCollection: (files: File[], collectionId: string) => void;
+  onMoveCollection: (collectionId: string, targetParentId: string | null) => void;
   onOpenVocab: () => void;
   onOpenSettings: () => void;
   vocabCount: number;
@@ -44,6 +55,12 @@ interface LibrarySidebarProps {
   onDismissUpdate?: (version: string) => void;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
+}
+
+interface MenuState {
+  collection: Collection;
+  x: number;
+  y: number;
 }
 
 export function LibrarySidebar({
@@ -54,6 +71,9 @@ export function LibrarySidebar({
   collections,
   tags,
   onRefresh,
+  onDropPaperToCollection,
+  onDropFilesToCollection,
+  onMoveCollection,
   onOpenVocab,
   onOpenSettings,
   vocabCount,
@@ -68,14 +88,42 @@ export function LibrarySidebar({
   const [draftName, setDraftName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null); // collectionId or '__root__'
+  const [draggingColId, setDraggingColId] = useState<string | null>(null);
 
   const byParent = new Map<string | null, Collection[]>();
+  const byId = new Map<string, Collection>();
   for (const c of collections) {
+    byId.set(c.id, c);
     const key = c.parent_id ?? null;
     const list = byParent.get(key) ?? [];
     list.push(c);
     byParent.set(key, list);
   }
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null);
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
+
+  const isDescendant = (ancestorId: string, candidateId: string): boolean => {
+    let cur: string | null = candidateId;
+    while (cur) {
+      if (cur === ancestorId) return true;
+      cur = byId.get(cur)?.parent_id ?? null;
+    }
+    return false;
+  };
 
   const toggleExpand = (id: string) => {
     setCollapsed((prev) => {
@@ -113,13 +161,60 @@ export function LibrarySidebar({
     onRefresh();
   };
 
+  const handleSetColor = async (c: Collection, color: CollectionColor) => {
+    setMenu(null);
+    await api.updateCollection(c.id, { color });
+    onRefresh();
+  };
+
   const handleDelete = async (c: Collection) => {
+    setMenu(null);
     if (!window.confirm(t.library.deleteCollectionConfirm)) return;
     await api.deleteCollection(c.id);
     if (filter.kind === 'collection' && filter.id === c.id) {
       onFilterChange({ kind: 'all' });
     }
     onRefresh();
+  };
+
+  const openMenuAt = (e: MouseEvent, c: Collection) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuW = 204;
+    const menuH = 236;
+    const x = Math.min(Math.max(8, e.clientX), Math.max(8, window.innerWidth - menuW - 8));
+    const y = Math.min(Math.max(8, e.clientY), Math.max(8, window.innerHeight - menuH - 8));
+    setMenu({ collection: c, x, y });
+  };
+
+  const handleDropOnCollection = (e: DragEvent, targetColId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverId(null);
+    const paperId = e.dataTransfer.getData('application/x-lede-paper');
+    if (paperId) {
+      onDropPaperToCollection(paperId, targetColId);
+      return;
+    }
+    const colId = e.dataTransfer.getData('application/x-lede-collection');
+    if (colId && colId !== targetColId && !isDescendant(colId, targetColId)) {
+      onMoveCollection(colId, targetColId);
+      return;
+    }
+    const pdfs = Array.from(e.dataTransfer.files).filter((f) => f.name.toLowerCase().endsWith('.pdf'));
+    if (pdfs.length > 0) {
+      onDropFilesToCollection(pdfs, targetColId);
+    }
+  };
+
+  const handleDropToRoot = (e: DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverId(null);
+    const colId = e.dataTransfer.getData('application/x-lede-collection');
+    if (colId) {
+      onMoveCollection(colId, null);
+    }
   };
 
   const navItem = (active: boolean, icon: ReactNode, label: string, count: number, onClick: () => void) => (
@@ -143,12 +238,15 @@ export function LibrarySidebar({
   const renderTree = (parentId: string | null, depth: number): ReactNode => {
     const nodes = byParent.get(parentId) ?? [];
     return (
-      <>
+      <div className={depth > 0 ? 'ml-3.5 border-l border-[var(--border)] pl-1.5' : ''}>
         {nodes.map((c) => {
           const children = byParent.get(c.id) ?? [];
           const hasChildren = children.length > 0;
           const isOpen = !collapsed.has(c.id);
           const isActive = filter.kind === 'collection' && filter.id === c.id;
+          const isDropTarget = dragOverId === c.id;
+          const dotHex = collectionColorHex(c.color);
+
           return (
             <div key={c.id}>
               {renamingId === c.id ? (
@@ -157,8 +255,7 @@ export function LibrarySidebar({
                     e.preventDefault();
                     commitRename();
                   }}
-                  style={{ paddingLeft: `${8 + depth * 14}px` }}
-                  className="py-0.5 pr-1"
+                  className="px-1.5 py-0.5"
                 >
                   <input
                     autoFocus
@@ -171,11 +268,36 @@ export function LibrarySidebar({
                 </form>
               ) : (
                 <div
-                  style={{ paddingLeft: `${6 + depth * 14}px` }}
-                  className={`group flex items-center rounded-lg pr-1.5 text-[13px] transition-colors ${
-                    isActive
-                      ? 'bg-[var(--shell-active)] font-medium text-[var(--ink)]'
-                      : 'text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('application/x-lede-collection', c.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    setDraggingColId(c.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingColId(null);
+                    setDragOverId(null);
+                  }}
+                  onDragOver={(e) => {
+                    if (draggingColId && (draggingColId === c.id || isDescendant(draggingColId, c.id))) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragOverId !== c.id) setDragOverId(c.id);
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                    if (dragOverId === c.id) setDragOverId(null);
+                  }}
+                  onDrop={(e) => handleDropOnCollection(e, c.id)}
+                  onContextMenu={(e) => openMenuAt(e, c)}
+                  className={`group flex items-center rounded-lg px-1.5 text-[13px] transition-colors ${
+                    isDropTarget
+                      ? 'bg-[var(--accent-soft)] text-[var(--ink)] ring-1 ring-[var(--accent)]'
+                      : isActive
+                        ? 'bg-[var(--shell-active)] font-medium text-[var(--ink)]'
+                        : 'text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
                   }`}
                 >
                   <button
@@ -193,44 +315,31 @@ export function LibrarySidebar({
                     onClick={() => onFilterChange({ kind: 'collection', id: c.id })}
                     className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
                   >
-                    <Folder className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'}`} />
+                    {dotHex ? (
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: dotHex }}
+                      />
+                    ) : (
+                      <Folder
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isActive ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'
+                        }`}
+                      />
+                    )}
                     <span className="truncate">{c.name}</span>
                   </button>
                   <span className="ml-1 text-[11.5px] tabular-nums text-[var(--ink-faint)] group-hover:hidden">
                     {c.paper_count > 0 ? c.paper_count : ''}
                   </span>
-                  <div className="hidden items-center gap-0.5 group-hover:flex">
-                    <button
-                      type="button"
-                      title={t.nav.newSubCollection}
-                      onClick={() => {
-                        setCreatingParent(c.id);
-                        setDraftName('');
-                      }}
-                      className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--elevated)] hover:text-[var(--ink)]"
-                    >
-                      <FolderPlus className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      title={t.nav.rename}
-                      onClick={() => {
-                        setRenamingId(c.id);
-                        setRenameText(c.name);
-                      }}
-                      className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--elevated)] hover:text-[var(--ink)]"
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      title={t.nav.delete}
-                      onClick={() => handleDelete(c)}
-                      className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    aria-label="Collection actions"
+                    onClick={(e) => openMenuAt(e, c)}
+                    className="hidden rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--elevated)] hover:text-[var(--ink)] group-hover:flex"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               )}
               {isOpen && hasChildren && renderTree(c.id, depth + 1)}
@@ -240,8 +349,7 @@ export function LibrarySidebar({
                     e.preventDefault();
                     commitCreate();
                   }}
-                  style={{ paddingLeft: `${24 + depth * 14}px` }}
-                  className="py-1 pr-1.5"
+                  className="ml-5 border-l border-[var(--border)] py-1 pr-1.5 pl-2.5"
                 >
                   <input
                     autoFocus
@@ -257,7 +365,7 @@ export function LibrarySidebar({
             </div>
           );
         })}
-      </>
+      </div>
     );
   };
 
@@ -267,7 +375,7 @@ export function LibrarySidebar({
       className="flex h-full shrink-0 flex-col bg-[var(--shell)] select-none"
     >
       {/* Brand header */}
-      <div className="flex items-center justify-between px-4 pt-5 pb-4">
+      <div className="flex items-center justify-between px-4 pt-4 pb-3.5">
         <div className="flex items-center gap-2.5">
           <div
             className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)] text-[15px] font-bold text-[var(--accent-contrast)]"
@@ -301,37 +409,37 @@ export function LibrarySidebar({
           {navItem(filter.kind === 'all', <Library className="h-4 w-4" />, t.nav.allPapers, counts.total, () =>
             onFilterChange({ kind: 'all' }),
           )}
+          {navItem(
+            filter.kind === 'uncategorized',
+            <Inbox className="h-4 w-4" />,
+            t.nav.uncategorized,
+            counts.uncategorized ?? 0,
+            () => onFilterChange({ kind: 'uncategorized' }),
+          )}
           {navItem(filter.kind === 'starred', <Star className="h-4 w-4" />, t.nav.starred, counts.starred, () =>
             onFilterChange({ kind: 'starred' }),
           )}
-          {navItem(
-            filter.kind === 'status' && filter.status === 'reading',
-            <BookOpen className="h-4 w-4" />,
-            t.nav.reading,
-            counts.reading,
-            () => onFilterChange({ kind: 'status', status: 'reading' }),
-          )}
-          {navItem(
-            filter.kind === 'status' && filter.status === 'unread',
-            <Circle className="h-3.5 w-3.5" />,
-            t.nav.unread,
-            counts.unread,
-            () => onFilterChange({ kind: 'status', status: 'unread' }),
-          )}
-          {navItem(
-            filter.kind === 'status' && filter.status === 'done',
-            <CheckCircle2 className="h-3.5 w-3.5" />,
-            t.nav.done,
-            counts.done,
-            () => onFilterChange({ kind: 'status', status: 'done' }),
-          )}
         </div>
 
-        {/* Collections */}
+        {/* Collections — primary focus */}
         <div>
-          <div className="mb-1 flex items-center justify-between px-2.5">
+          <div
+            onDragOver={(e) => {
+              if (!draggingColId) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (dragOverId !== '__root__') setDragOverId('__root__');
+            }}
+            onDragLeave={() => {
+              if (dragOverId === '__root__') setDragOverId(null);
+            }}
+            onDrop={handleDropToRoot}
+            className={`mb-1 flex items-center justify-between rounded-md px-2.5 py-1 transition-colors ${
+              dragOverId === '__root__' ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]' : ''
+            }`}
+          >
             <span className="text-[11px] font-semibold tracking-[0.06em] uppercase text-[var(--ink-faint)]">
-              {t.nav.collections}
+              {dragOverId === '__root__' ? t.nav.dropToRoot : t.nav.collections}
             </span>
             <button
               type="button"
@@ -346,14 +454,28 @@ export function LibrarySidebar({
             </button>
           </div>
           <div className="space-y-0.5">
-            {renderTree(null, 0)}
+            {collections.length === 0 && creatingParent !== null ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingParent(null);
+                  setDraftName('');
+                }}
+                className="flex w-full items-center gap-2 rounded-lg border border-dashed border-[var(--border-strong)] px-2.5 py-2 text-left text-[12px] text-[var(--ink-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--ink)]"
+              >
+                <FolderPlus className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                <span className="truncate">{t.nav.emptyCollections}</span>
+              </button>
+            ) : (
+              renderTree(null, 0)
+            )}
             {creatingParent === null && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   commitCreate();
                 }}
-                className="px-2 py-1"
+                className="px-1.5 py-1"
               >
                 <input
                   autoFocus
@@ -464,6 +586,91 @@ export function LibrarySidebar({
           </div>
         </div>
       </div>
+
+      {/* Collection context menu */}
+      {menu && (
+        <div
+          style={{ left: menu.x, top: menu.y }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-52 rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-1.5 text-[12.5px] shadow-[var(--shadow-popover)]"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const target = menu.collection;
+              setMenu(null);
+              setCollapsed((prev) => {
+                const next = new Set(prev);
+                next.delete(target.id);
+                return next;
+              });
+              setCreatingParent(target.id);
+              setDraftName('');
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+            {t.nav.newSubCollection}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const target = menu.collection;
+              setMenu(null);
+              setRenamingId(target.id);
+              setRenameText(target.name);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            {t.nav.rename}
+          </button>
+          {menu.collection.parent_id !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = menu.collection;
+                setMenu(null);
+                onMoveCollection(target.id, null);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+            >
+              <CornerLeftUp className="h-3.5 w-3.5" />
+              {t.nav.moveToRoot}
+            </button>
+          )}
+          <div className="my-1 border-t border-[var(--border)]" />
+          <div className="px-2.5 py-1">
+            <div className="mb-1.5 text-[11px] text-[var(--ink-faint)]">{t.nav.collectionColor}</div>
+            <div className="flex items-center gap-1.5">
+              {COLLECTION_COLORS.map((swatch) => {
+                const selected = (menu.collection.color || '') === swatch.id;
+                return (
+                  <button
+                    key={swatch.id || 'none'}
+                    type="button"
+                    title={lang === 'en' ? swatch.labelEn : swatch.labelZh}
+                    onClick={() => handleSetColor(menu.collection, swatch.id)}
+                    style={swatch.hex ? { backgroundColor: swatch.hex } : undefined}
+                    className={`h-4 w-4 rounded-full border transition-transform ${
+                      swatch.hex ? 'border-transparent' : 'border-[var(--border-strong)] bg-[var(--surface)]'
+                    } ${selected ? 'scale-115 ring-2 ring-[var(--accent-ring)]' : 'opacity-80 hover:opacity-100'}`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+          <div className="my-1 border-t border-[var(--border)]" />
+          <button
+            type="button"
+            onClick={() => handleDelete(menu.collection)}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {t.nav.delete}
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

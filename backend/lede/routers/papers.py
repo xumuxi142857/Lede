@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -7,12 +8,13 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from ..config import safe_resolve
 from ..db import delete_paper_fts, get_descendant_collection_ids, sync_paper_fts, utc_now
-from ..models import PaperUpdateRequest
+from ..models import ArxivImportRequest, PaperUpdateRequest
 from ..services.exporter import export_paper_markdown
 from ..services.metadata_enricher import EnrichedMetadata, enrich_paper_metadata
 from ..services.sample_loader import load_sample_paper
@@ -23,6 +25,56 @@ router = APIRouter(prefix="/papers", tags=["papers"])
 
 ALLOWED_ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".svg"}
 PDF_MAGIC = b"%PDF-"
+_ARXIV_NEW_RE = re.compile(r"(?:^|/|arxiv:|abs/|pdf/)(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?(?:\?.*|#.*)?$", re.IGNORECASE)
+_ARXIV_OLD_RE = re.compile(r"(?:^|/|arxiv:|abs/|pdf/)([a-z-]+(?:\.[a-z-]+)?/\d{7}(?:v\d+)?)(?:\.pdf)?(?:\?.*|#.*)?$", re.IGNORECASE)
+
+
+def parse_arxiv_id(raw: str) -> str | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    for rx in (_ARXIV_NEW_RE, _ARXIV_OLD_RE):
+        m = rx.search(text)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _find_duplicate_paper(conn, services: AppServices, digest: str, arxiv_id: str = ""):
+    if digest:
+        existing = conn.execute("SELECT * FROM papers WHERE pdf_sha256 = ? LIMIT 1", (digest,)).fetchone()
+        if existing is not None:
+            return existing
+        # Lazily backfill pdf_sha256 for papers imported before v0.3.0.
+        unhashed = conn.execute("SELECT id FROM papers WHERE pdf_sha256 = ''").fetchall()
+        for r in unhashed:
+            pid = r["id"]
+            src = services.config.paper_dir(pid) / "source.pdf"
+            if src.is_file():
+                try:
+                    calc = _sha256_file(src)
+                except OSError:
+                    continue
+                conn.execute("UPDATE papers SET pdf_sha256 = ? WHERE id = ?", (calc, pid))
+                if calc == digest:
+                    return conn.execute("SELECT * FROM papers WHERE id = ?", (pid,)).fetchone()
+    if arxiv_id:
+        base_id = re.sub(r"v\d+$", "", arxiv_id, flags=re.IGNORECASE)
+        existing = conn.execute(
+            "SELECT * FROM papers WHERE arxiv_id = ? OR arxiv_id LIKE ? LIMIT 1",
+            (arxiv_id, f"{base_id}v%"),
+        ).fetchone()
+        if existing is not None:
+            return existing
+    return None
 
 
 def _extract_note_excerpt(note_md: str, limit: int = 96) -> str:
@@ -141,6 +193,7 @@ def _content_disposition(filename: str, fallback: str) -> str:
 @router.get("")
 def list_papers(
     collection_id: str | None = Query(default=None),
+    uncategorized: bool | None = Query(default=None),
     tag: str | None = Query(default=None),
     status: str | None = Query(default=None),
     starred: bool | None = Query(default=None),
@@ -161,7 +214,9 @@ def list_papers(
     with services.db.connect() as conn:
         clauses: list[str] = []
         params: list = []
-        if collection_id:
+        if uncategorized is True:
+            clauses.append("p.id NOT IN (SELECT DISTINCT paper_id FROM paper_collections)")
+        elif collection_id:
             desc_ids = get_descendant_collection_ids(conn, collection_id)
             placeholders = ",".join("?" for _ in desc_ids)
             clauses.append(
@@ -201,8 +256,14 @@ def list_papers(
             FROM papers
             """
         ).fetchone()
+        uncat_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM papers WHERE id NOT IN (SELECT DISTINCT paper_id FROM paper_collections)"
+            ).fetchone()[0]
+        )
         counts = {
             "total": int(counts_row["total"] or 0),
+            "uncategorized": uncat_count,
             "starred": int(counts_row["starred"] or 0),
             "unread": int(counts_row["unread"] or 0),
             "reading": int(counts_row["reading"] or 0),
@@ -216,12 +277,14 @@ def list_papers(
 async def upload_pdfs(
     files: list[UploadFile] = File(...),
     collection_id: str | None = Form(default=None),
+    force: bool = Form(default=False),
     services: AppServices = Depends(get_services),
 ) -> dict:
     if not files:
         raise HTTPException(status_code=400, detail="Please select at least one PDF file.")
 
     created_items: list[dict] = []
+    duplicates: list[dict] = []
     max_bytes = services.config.max_upload_bytes
 
     for upload in files:
@@ -236,6 +299,7 @@ async def upload_pdfs(
 
         total_read = 0
         header = b""
+        hasher = hashlib.sha256()
         try:
             with pdf_path.open("wb") as out:
                 while True:
@@ -250,6 +314,7 @@ async def upload_pdfs(
                             status_code=413,
                             detail=f"{orig_name} exceeds the {max_bytes // (1024 * 1024)} MB upload limit.",
                         )
+                    hasher.update(chunk)
                     out.write(chunk)
             if not header.startswith(PDF_MAGIC):
                 raise HTTPException(status_code=400, detail=f"{orig_name} is not a valid PDF document.")
@@ -259,16 +324,28 @@ async def upload_pdfs(
         finally:
             await upload.close()
 
+        digest = hasher.hexdigest()
         initial_title = Path(orig_name).stem.replace("_", " ").strip() or "Untitled Paper"
         now = utc_now()
         with services.db.connect() as conn:
+            if not force:
+                dup = _find_duplicate_paper(conn, services, digest)
+                if dup is not None:
+                    shutil.rmtree(paper_dir, ignore_errors=True)
+                    duplicates.append(
+                        {
+                            "filename": orig_name,
+                            "existing_paper": _serialize_paper_row(conn, dup),
+                        }
+                    )
+                    continue
             conn.execute(
                 """
                 INSERT INTO papers(
-                    id, title, parse_status, parse_progress, pdf_filename, created_at, updated_at
-                ) VALUES (?, ?, 'queued', 0, ?, ?, ?)
+                    id, title, parse_status, parse_progress, pdf_filename, pdf_sha256, created_at, updated_at
+                ) VALUES (?, ?, 'queued', 0, ?, ?, ?, ?)
                 """,
-                (paper_id, initial_title, orig_name, now, now),
+                (paper_id, initial_title, orig_name, digest, now, now),
             )
             if collection_id:
                 _set_paper_collections(conn, paper_id, [collection_id])
@@ -278,7 +355,114 @@ async def upload_pdfs(
 
         services.job_queue.enqueue(paper_id)
 
-    return {"items": created_items}
+    return {"items": created_items, "duplicates": duplicates}
+
+
+@router.post("/import-arxiv")
+async def import_arxiv_papers(
+    payload: ArxivImportRequest,
+    services: AppServices = Depends(get_services),
+) -> dict:
+    created_items: list[dict] = []
+    duplicates: list[dict] = []
+    errors: list[dict] = []
+    max_bytes = services.config.max_upload_bytes
+
+    seen_ids: set[str] = set()
+    timeout = httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0)
+    async with httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=timeout,
+        headers={"User-Agent": "Lede/0.3.0 (Local Paper Reader)"},
+    ) as client:
+        for raw_entry in payload.items:
+            arxiv_id = parse_arxiv_id(raw_entry)
+            if not arxiv_id:
+                errors.append({"input": raw_entry, "message": "Invalid arXiv ID or URL."})
+                continue
+            if arxiv_id in seen_ids:
+                continue
+            seen_ids.add(arxiv_id)
+
+            if not payload.force:
+                with services.db.connect() as conn:
+                    dup = _find_duplicate_paper(conn, services, "", arxiv_id=arxiv_id)
+                    if dup is not None:
+                        duplicates.append(
+                            {
+                                "filename": f"arXiv:{arxiv_id}",
+                                "arxiv_id": arxiv_id,
+                                "existing_paper": _serialize_paper_row(conn, dup),
+                            }
+                        )
+                        continue
+
+            pdf_url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+            paper_id = f"p_{uuid.uuid4().hex[:12]}"
+            paper_dir = services.config.paper_dir(paper_id)
+            paper_dir.mkdir(parents=True, exist_ok=True)
+            pdf_path = paper_dir / "source.pdf"
+            orig_name = f"{arxiv_id.replace('/', '_')}.pdf"
+
+            total_read = 0
+            header = b""
+            hasher = hashlib.sha256()
+            try:
+                async with client.stream("GET", pdf_url) as resp:
+                    if resp.status_code != 200:
+                        raise ValueError(f"arXiv returned HTTP {resp.status_code}")
+                    with pdf_path.open("wb") as out:
+                        async for chunk in resp.aiter_bytes(chunk_size=262_144):
+                            if not chunk:
+                                continue
+                            if len(header) < len(PDF_MAGIC):
+                                header += chunk[: len(PDF_MAGIC) - len(header)]
+                            total_read += len(chunk)
+                            if total_read > max_bytes:
+                                raise ValueError(
+                                    f"PDF exceeds {max_bytes // (1024 * 1024)} MB upload limit."
+                                )
+                            hasher.update(chunk)
+                            out.write(chunk)
+                if not header.startswith(PDF_MAGIC):
+                    raise ValueError("arXiv did not return a valid PDF document.")
+            except Exception as exc:
+                shutil.rmtree(paper_dir, ignore_errors=True)
+                errors.append({"input": raw_entry, "arxiv_id": arxiv_id, "message": str(exc)})
+                continue
+
+            digest = hasher.hexdigest()
+            now = utc_now()
+            with services.db.connect() as conn:
+                if not payload.force:
+                    dup = _find_duplicate_paper(conn, services, digest, arxiv_id=arxiv_id)
+                    if dup is not None:
+                        shutil.rmtree(paper_dir, ignore_errors=True)
+                        duplicates.append(
+                            {
+                                "filename": orig_name,
+                                "arxiv_id": arxiv_id,
+                                "existing_paper": _serialize_paper_row(conn, dup),
+                            }
+                        )
+                        continue
+                conn.execute(
+                    """
+                    INSERT INTO papers(
+                        id, title, arxiv_id, parse_status, parse_progress, pdf_filename, pdf_sha256, created_at, updated_at
+                    ) VALUES (?, ?, ?, 'queued', 0, ?, ?, ?, ?)
+                    """,
+                    (paper_id, f"arXiv:{arxiv_id}", arxiv_id, orig_name, digest, now, now),
+                )
+                if payload.collection_id:
+                    _set_paper_collections(conn, paper_id, [payload.collection_id])
+                sync_paper_fts(conn, paper_id)
+                row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+                created_items.append(_serialize_paper_row(conn, row))
+
+            services.job_queue.enqueue(paper_id)
+
+    return {"items": created_items, "duplicates": duplicates, "errors": errors}
 
 
 @router.post("/load-sample")

@@ -1,5 +1,7 @@
 import type {
+  ArxivImportResponse,
   Collection,
+  CollectionColor,
   Highlight,
   HighlightColor,
   LibraryCounts,
@@ -13,6 +15,7 @@ import type {
   SelectionTranslationResult,
   TagItem,
   UpdateCheckResult,
+  UploadPdfResponse,
   VocabEntry,
   WordTranslationResult,
 } from './types';
@@ -61,13 +64,15 @@ function jsonInit(method: string, body?: unknown): RequestInit {
 export const api = {
   listPapers(params: {
     collection_id?: string | null;
+    uncategorized?: boolean;
     tag?: string | null;
     status?: ReadingStatus | null;
     starred?: boolean;
     sort?: string;
   }) {
     const qs = new URLSearchParams();
-    if (params.collection_id) qs.set('collection_id', params.collection_id);
+    if (params.uncategorized) qs.set('uncategorized', 'true');
+    else if (params.collection_id) qs.set('collection_id', params.collection_id);
     if (params.tag) qs.set('tag', params.tag);
     if (params.status) qs.set('status', params.status);
     if (params.starred) qs.set('starred', 'true');
@@ -90,11 +95,16 @@ export const api = {
     );
   },
 
-  uploadPdfs(files: File[], collectionId?: string | null) {
+  uploadPdfs(files: File[], collectionId?: string | null, force = false) {
     const form = new FormData();
     for (const f of files) form.append('files', f);
     if (collectionId) form.append('collection_id', collectionId);
-    return request<{ items: Paper[] }>('/api/papers/upload', { method: 'POST', body: form });
+    if (force) form.append('force', 'true');
+    return request<UploadPdfResponse>('/api/papers/upload', { method: 'POST', body: form });
+  },
+
+  importArxiv(body: { items: string[]; collection_id?: string | null; force?: boolean }) {
+    return request<ArxivImportResponse>('/api/papers/import-arxiv', jsonInit('POST', body));
   },
 
   loadSample() {
@@ -121,16 +131,39 @@ export const api = {
     return request<{ items: Collection[] }>('/api/collections');
   },
 
-  createCollection(name: string, parent_id: string | null = null) {
-    return request<Collection>('/api/collections', jsonInit('POST', { name, parent_id }));
+  createCollection(name: string, parent_id: string | null = null, color: CollectionColor = '') {
+    return request<Collection>('/api/collections', jsonInit('POST', { name, parent_id, color }));
   },
 
-  updateCollection(id: string, body: { name?: string; parent_id?: string | null; move_to_root?: boolean }) {
+  updateCollection(
+    id: string,
+    body: {
+      name?: string;
+      parent_id?: string | null;
+      move_to_root?: boolean;
+      color?: CollectionColor;
+      note_md?: string;
+    },
+  ) {
     return request<Collection>(`/api/collections/${encodeURIComponent(id)}`, jsonInit('PATCH', body));
   },
 
   deleteCollection(id: string) {
     return request<{ ok: boolean }>(`/api/collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  addPaperToCollection(collectionId: string, paperId: string) {
+    return request<{ ok: boolean }>(
+      `/api/collections/${encodeURIComponent(collectionId)}/papers/${encodeURIComponent(paperId)}`,
+      { method: 'POST' },
+    );
+  },
+
+  removePaperFromCollection(collectionId: string, paperId: string) {
+    return request<{ ok: boolean }>(
+      `/api/collections/${encodeURIComponent(collectionId)}/papers/${encodeURIComponent(paperId)}`,
+      { method: 'DELETE' },
+    );
   },
 
   listTags() {
