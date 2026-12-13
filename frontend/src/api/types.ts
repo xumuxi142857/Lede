@@ -310,8 +310,12 @@ export interface UpdateCheckResult {
   has_update: boolean;
   release_url: string;
   download_url: string;
+  download_source?: 'cos' | 'github';
+  github_repo?: string;
+  github_download_url?: string;
   asset_name: string;
   asset_size?: number;
+  asset_sha256?: string;
   package_pending?: boolean;
   published_at: string;
   notes: string;

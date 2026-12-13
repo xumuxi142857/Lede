@@ -2,6 +2,12 @@
 
 All notable changes to **Lede** are documented in this file.
 
+## [0.6.1] - 2026-12-13
+
+- Windows 版从这次更新起优先通过腾讯云检查新版本。国内线路暂时不可用时，Lede 会向 GitHub 查询。
+- 更新窗口会根据你正在使用的安装版或便携版，提供对应的国内下载和 GitHub 备用链接。可以在窗口里查看文件的 SHA-256 校验值。
+- 如果你正在用 0.6.0 或更早版本，GitHub 下载慢时可以先从 [Lede 官网](https://xumuxi142857.github.io/Lede/#download) 下载 0.6.1。安装前请从系统托盘退出 Lede，便携版请保留原来的 data 文件夹。
+
 ## [0.6.0] - 2026-12-13
 
 - 在论文两侧滚动就能调页宽。顶栏可切换八种纸色，还能搭配自己的颜色和本机字体。

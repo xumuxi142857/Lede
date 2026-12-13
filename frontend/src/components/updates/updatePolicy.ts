@@ -26,7 +26,7 @@ export function releaseText(notes: string) {
   return { text, summary };
 }
 
-// The backend owns the two-hour GitHub cache. These inexpensive local checks
+// The backend owns the release cache. These inexpensive local checks
 // also catch a cache that expired while the desktop window was in the tray.
 export function watchForUpdates(check: (signal: AbortSignal) => Promise<void>, lastAttempt = -Infinity) {
   let last = lastAttempt;

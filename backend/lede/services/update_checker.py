@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -13,9 +14,13 @@ import httpx
 from .. import __version__, config as app_config
 
 DEFAULT_GITHUB_REPO = "xumuxi142857/Lede"
+COS_BASE = "https://lede-download-1308654574.cos.ap-shanghai.myqcloud.com"
+COS_MANIFEST = f"{COS_BASE}/latest.json"
 CACHE_TTL_SECONDS = 2 * 3600
-_REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_STABLE_TAG = re.compile(r"[vV]?\d+(?:\.\d+){1,3}(?:\+[A-Za-z0-9.-]+)?")
+_REPO_PATTERN = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/(?!\.{1,2}$)[A-Za-z0-9_.-]+")
+_STABLE_TAG = re.compile(r"[vV]?[0-9]+(?:\.[0-9]+){1,3}(?:\+[A-Za-z0-9.-]+)?")
+_MIRROR_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def parse_version(raw: str) -> tuple[tuple[int, ...], bool]:
@@ -45,9 +50,25 @@ def is_newer_version(latest: str, current: str) -> bool:
     return (not latest_pre) and current_pre
 
 
-def _safe_https_url(raw: str) -> str:
-    value = (raw or "").strip()
-    return value if value.startswith("https://") else ""
+def _matches_platform(name: str, platform_name: str, portable: bool) -> bool:
+    if not name or "/" in name or "\\" in name:
+        return False
+    lower = name.lower()
+    if platform_name == "win32":
+        if portable:
+            return "portable" in lower and lower.endswith(".zip")
+        return "setup" in lower and lower.endswith(".exe")
+    return platform_name == "darwin" and lower.endswith(".dmg")
+
+
+def _windows_package(tag: str, portable: bool) -> str:
+    version = tag.lstrip("vV")
+    return f"Lede-Portable-{version}-win64.zip" if portable else f"Lede-Setup-{version}-win64.exe"
+
+
+def _valid_size(value: object) -> bool:
+    # Match Number.isSafeInteger in the publisher and the download UI.
+    return type(value) is int and 0 < value < 2**53
 
 
 def _pick_download_asset(
@@ -57,24 +78,13 @@ def _pick_download_asset(
     portable: bool,
     fallback_url: str,
 ) -> tuple[str, str]:
-    normalized = [
-        (str(a.get("name") or ""), _safe_https_url(str(a.get("browser_download_url") or "")))
-        for a in assets
-        if isinstance(a, dict)
-    ]
-    if platform_name == "win32":
-        want = (
-            lambda n: "portable" in n and n.endswith(".zip")
-            if portable
-            else "setup" in n and n.endswith(".exe")
-        )
-        for name, url in normalized:
-            if url and want(name.lower()):
-                return url, name
-    elif platform_name == "darwin":
-        for name, url in normalized:
-            if url and name.lower().endswith(".dmg"):
-                return url, name
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "")
+        url = str(asset.get("browser_download_url") or "")
+        if url.startswith("https://") and _matches_platform(name, platform_name, portable):
+            return url, name
     return fallback_url, ""
 
 
@@ -82,25 +92,44 @@ def _cache_path() -> Path:
     return app_config.get_state_dir() / "update_cache.json"
 
 
-def _read_cache(repo: str, platform_name: str, portable: bool) -> dict | None:
+def _read_cache(repo: str, platform_name: str, portable: bool, current: str) -> dict | None:
     path = _cache_path()
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if (
         not isinstance(data, dict)
         or data.get("repo") != repo
         or data.get("platform") != platform_name
         or data.get("portable") is not portable
+        or data.get("checked_for") != current
+        or data.get("source") not in ("cos", "github")
     ):
         return None
     checked_at = data.get("checked_at")
-    if not isinstance(checked_at, (float, int)) or not 0 <= time.time() - checked_at < CACHE_TTL_SECONDS:
+    now = time.time()
+    if not isinstance(checked_at, (float, int)) or not now - CACHE_TTL_SECONDS < checked_at <= now:
         return None
-    if not _STABLE_TAG.fullmatch(str(data.get("tag") or "")):
+    tag = data.get("tag")
+    if not isinstance(tag, str) or len(tag) > 80 or not _STABLE_TAG.fullmatch(tag):
+        return None
+    name = data.get("asset_name")
+    if not isinstance(name, str):
+        return None
+    if name or platform_name == "win32":
+        if not _matches_platform(name, platform_name, portable):
+            return None
+        if not _valid_size(data.get("asset_size")):
+            return None
+    if platform_name == "win32" and repo == DEFAULT_GITHUB_REPO and name != _windows_package(tag, portable):
+        return None
+    if data["source"] == "cos" and (
+        repo != DEFAULT_GITHUB_REPO or platform_name != "win32" or not _MIRROR_TAG.fullmatch(tag)
+        or not _SHA256.fullmatch(str(data.get("asset_sha256") or ""))
+    ):
         return None
     return data
 
@@ -116,39 +145,119 @@ def _write_cache(payload: dict) -> None:
 
 def get_update_repo() -> str:
     raw = os.getenv("LEDE_UPDATE_REPO", DEFAULT_GITHUB_REPO).strip()
-    return raw if _REPO_PATTERN.match(raw) else DEFAULT_GITHUB_REPO
+    return raw if _REPO_PATTERN.fullmatch(raw) else DEFAULT_GITHUB_REPO
 
 
 def _release_info(release: dict, *, repo: str, current: str, cached: bool) -> dict:
-    # Rebuild links even on cache hits. Neither the cache nor the release text
-    # may redirect a download button to a different site or another repository.
-    tag = str(release["tag"])
+    # Reconstruct every destination, including on cache hits. The service never
+    # passes through an arbitrary URL from either feed or the local cache.
+    tag = release["tag"]
     latest = tag.lstrip("vV")
     releases = f"https://github.com/{repo}/releases"
     release_url = f"{releases}/tag/{quote(tag)}"
-    name = str(release.get("asset_name") or "")
-    size = release.get("asset_size")
-    valid_asset = (
-        isinstance(size, int) and size > 0
-        and "/" not in name and "\\" not in name
-        and name.lower().endswith((".exe", ".zip", ".dmg"))
-    )
-    download_url = f"{releases}/download/{quote(tag)}/{quote(name)}" if valid_asset else release_url
+    name = release["asset_name"]
+    github_url = f"{releases}/download/{quote(tag)}/{quote(name)}" if name else ""
+    url = f"{COS_BASE}/{name}" if release["source"] == "cos" else github_url
+    sha256 = str(release.get("asset_sha256") or "")
     return {
         "ok": True,
         "cached": cached,
         "current_version": current,
         "latest_version": latest,
         "has_update": is_newer_version(latest, current),
-        "package_pending": not valid_asset and release["platform"] == "win32",
+        "package_pending": not name and release["platform"] == "win32",
         "release_url": release_url,
-        "download_url": download_url,
-        "asset_name": name if valid_asset else "",
-        "asset_size": size if valid_asset else 0,
+        "download_url": url or release_url,
+        "download_source": release["source"],
+        "github_repo": repo,
+        "github_download_url": github_url,
+        "asset_name": name,
+        "asset_size": release["asset_size"] if name else 0,
+        "asset_sha256": sha256 if _SHA256.fullmatch(sha256) else "",
         "published_at": str(release.get("published_at") or ""),
         "notes": str(release.get("notes") or "")[:1200],
         "error": "",
     }
+
+
+async def _fetch_release(
+    source: str, *, repo: str, current: str, platform_name: str, portable: bool,
+) -> dict:
+    mirror = source == "cos"
+    url = COS_MANIFEST if mirror else f"https://api.github.com/repos/{repo}/releases/latest"
+    headers = {
+        "Accept": "application/json" if mirror else "application/vnd.github+json",
+        "User-Agent": f"Lede/{current}",
+        "Cache-Control": "no-store",
+    }
+    # Bound the entire request, even for a server sending a slow trickle of data.
+    timeout = 2.0 if mirror else 4.0
+    async with asyncio.timeout(timeout):
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            resp = await client.get(url, headers=headers)
+        resp.raise_for_status()
+        body = resp.json()
+
+    if not isinstance(body, dict) or body.get("draft") or body.get("prerelease"):
+        raise ValueError("No published stable release")
+    tag = body.get("tag_name")
+    if not isinstance(tag, str) or len(tag) > 80 or not _STABLE_TAG.fullmatch(tag):
+        raise ValueError("Invalid release version")
+    releases = f"https://github.com/{repo}/releases"
+    if mirror and (
+        not _MIRROR_TAG.fullmatch(tag)
+        or body.get("html_url") != f"{releases}/tag/{tag}"
+        or body.get("draft") is not False or body.get("prerelease") is not False
+    ):
+        raise ValueError("Invalid mirror metadata")
+
+    prefix = COS_BASE if mirror else f"{releases}/download/{quote(tag)}"
+    raw_assets = body.get("assets", [])
+    if not isinstance(raw_assets, list):
+        raise ValueError("Invalid release assets")
+    expected = _windows_package(tag, portable) if repo == DEFAULT_GITHUB_REPO and platform_name == "win32" else None
+    assets = []
+    for asset in raw_assets:
+        if not isinstance(asset, dict) or asset.get("state") != "uploaded":
+            continue
+        name = asset.get("name")
+        if not isinstance(name, str) or (expected and name != expected):
+            continue
+        if not _valid_size(asset.get("size")):
+            continue
+        if asset.get("browser_download_url") == f"{prefix}/{quote(name)}":
+            assets.append(asset)
+    _, name = _pick_download_asset(assets, platform_name=platform_name, portable=portable, fallback_url="")
+    selected = next((a for a in assets if a["name"] == name), {})
+    digest = re.fullmatch(r"sha256:([0-9A-Fa-f]{64})", str(selected.get("digest") or ""))
+    if mirror and (len(assets) != 1 or not name or not digest):
+        raise ValueError("Missing or invalid mirror package")
+
+    return {
+        "source": source,
+        "repo": repo,
+        "platform": platform_name,
+        "portable": portable,
+        "checked_for": current,
+        "checked_at": time.time(),
+        "tag": tag,
+        "asset_name": name,
+        "asset_size": selected.get("size", 0),
+        "asset_sha256": digest.group(1).lower() if digest else "",
+        "published_at": str(body.get("published_at") or ""),
+        "notes": str(body.get("body") or "").strip()[:1200],
+    }
+
+
+def _prefer_github(mirror: dict, github: dict) -> bool:
+    if is_newer_version(github["tag"], mirror["tag"]):
+        return True
+    # Both feeds describe the same package. If the binary was replaced on
+    # GitHub, don't offer an out-of-date mirror under the same version number.
+    return github["asset_name"] == mirror["asset_name"] and (
+        github["asset_size"] != mirror["asset_size"]
+        or bool(github["asset_sha256"] and github["asset_sha256"] != mirror["asset_sha256"])
+    )
 
 
 async def check_for_updates(
@@ -160,36 +269,35 @@ async def check_for_updates(
 ) -> dict:
     repo = get_update_repo()
     is_port = app_config.is_portable() if portable is None else portable
-    releases_page = f"https://github.com/{repo}/releases"
-
     if not force:
-        cached = _read_cache(repo, platform_name, is_port)
+        cached = _read_cache(repo, platform_name, is_port, current_version)
         if cached is not None:
             return _release_info(cached, repo=repo, current=current_version, cached=True)
 
-    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "User-Agent": f"Lede/{current_version}",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0), follow_redirects=True) as client:
-            resp = await client.get(api_url, headers=headers)
-        resp.raise_for_status()
-        body = resp.json()
-        if not isinstance(body, dict) or body.get("draft") or body.get("prerelease"):
-            raise ValueError("No published stable release")
-        tag = str(body.get("tag_name") or "").strip()
-        if not _STABLE_TAG.fullmatch(tag):
-            raise ValueError("Invalid release version")
-        assets = [
-            asset for asset in body.get("assets", [])
-            if isinstance(asset, dict) and asset.get("state") == "uploaded"
-            and isinstance(asset.get("size"), int) and asset["size"] > 0
-            and asset.get("browser_download_url")
-            == f"{releases_page}/download/{quote(tag)}/{quote(str(asset.get('name') or ''))}"
-        ]
-    except Exception as exc:
+    # Never mix releases from a configured fork with the official Windows mirror.
+    sources = ("cos", "github") if repo == DEFAULT_GITHUB_REPO and platform_name == "win32" else ("github",)
+    release = None
+    error = ""
+    for source in sources:
+        try:
+            candidate = await _fetch_release(
+                source, repo=repo, current=current_version, platform_name=platform_name, portable=is_port,
+            )
+        except (httpx.HTTPError, TimeoutError, OSError, ValueError, RecursionError) as exc:
+            error = str(exc) or "Update request timed out"
+            continue
+
+        if source == "cos" and is_newer_version(current_version, candidate["tag"]):
+            continue
+        if release is None or _prefer_github(release, candidate):
+            release = candidate
+        # A mirror that hasn't advanced might be lagging behind the GitHub
+        # release. Always consult GitHub on a manual refresh as well.
+        if not force and is_newer_version(release["tag"], current_version):
+            break
+
+    if release is None:
+        releases_page = f"https://github.com/{repo}/releases"
         return {
             "ok": False,
             "cached": False,
@@ -198,30 +306,18 @@ async def check_for_updates(
             "has_update": False,
             "release_url": releases_page,
             "download_url": releases_page,
+            "download_source": "github",
+            "github_repo": repo,
+            "github_download_url": "",
             "asset_name": "",
+            "asset_size": 0,
+            "asset_sha256": "",
             "published_at": "",
             "notes": "",
-            "error": str(exc),
+            "error": error,
         }
 
-    _, asset_name = _pick_download_asset(
-        assets,
-        platform_name=platform_name,
-        portable=is_port,
-        fallback_url=releases_page,
-    )
-    release = {
-        "repo": repo,
-        "platform": platform_name,
-        "portable": is_port,
-        "checked_at": time.time(),
-        "tag": tag,
-        "asset_name": asset_name,
-        "asset_size": next((a["size"] for a in assets if a.get("name") == asset_name), 0),
-        "published_at": str(body.get("published_at") or ""),
-        "notes": str(body.get("body") or "").strip()[:1200],
-    }
     # A tag can become visible before both Windows packages have finished uploading.
-    if asset_name or platform_name != "win32":
+    if release["asset_name"] or platform_name != "win32":
         _write_cache(release)
     return _release_info(release, repo=repo, current=current_version, cached=False)
