@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { VocabEntry } from '../api/types';
-import { contextParts, dailyWords, groupContexts } from './vocabContext';
+import { contextParts, groupContexts } from './vocabContext';
 
 function entry(id: string, term: string, lemma = '', mastery: VocabEntry['mastery'] = 'new'): VocabEntry {
   return { id, term, lemma, mastery, meaning: id, paper_id: id, source_sentence: term, pos: '', phonetic: '',
@@ -15,17 +15,13 @@ it('groups inflections by lemma without losing contexts or combining US with us'
   expect(groups.get('US')?.[0].meaning).toBe('x');
 });
 
-it('reviews up to five distinct words and excludes mastered senses', () => {
-  const rows = [entry('1', 'trace', '', 'known'), entry('2', 'trace'), entry('3', 'mask', '', 'known'),
+it('keeps every context available regardless of when it was saved or its level', () => {
+  const entries = [entry('1', 'trace', '', 'known'), entry('2', 'trace', '', 'learning'),
     ...['one', 'two', 'three', 'four', 'five', 'six'].map(word => entry(word, word))];
-  const day = new Date(2026, 11, 14);
-  const picked = dailyWords(groupContexts(rows), day);
-  expect(picked).toHaveLength(5);
-  expect(picked[0]).toBe('2');
-  expect(picked).not.toContain('1');
-  expect(picked).not.toContain('3');
-  expect(dailyWords(groupContexts(rows), day)).toEqual(picked);
-  expect(dailyWords(groupContexts([rows[0]]), day)).toEqual([]);
+  const groups = groupContexts(entries);
+  expect(groups.size).toBe(7);
+  expect(groups.get('trace')).toEqual(entries.slice(0, 2));
+  expect([...groups.values()].flat()).toEqual(entries);
 });
 
 it('highlights the word and lemma without marking substrings or using regex metacharacters', () => {

@@ -26,7 +26,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=desktop-070" />
+    <link rel="stylesheet" href="./styles.css?v=library-links" />
   </head>
   <body>
     <header class="site-header">
@@ -236,48 +236,65 @@
                     <span class="lib-pill" data-i18n="pillDone">已读</span>
                   </div>
 
+                  <!-- Lucide icons. See lucide-license.txt. -->
+                  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+                    <symbol id="lib-pdf" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></symbol>
+                    <symbol id="lib-compare" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M12 3v18"></path></symbol>
+                    <symbol id="lib-note" viewBox="0 0 24 24"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"></path><path d="M2 6h4"></path><path d="M2 10h4"></path><path d="M2 14h4"></path><path d="M2 18h4"></path><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"></path></symbol>
+                    <symbol id="lib-marks" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></symbol>
+                    <symbol id="lib-words" viewBox="0 0 24 24"><path d="M10 2v8l3-3 3 3V2"></path><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"></path></symbol>
+                  </svg>
                   <div class="lib-tree">
-                    <div class="tree-parent is-open" id="tree-p1-btn" role="button" tabindex="0" aria-expanded="true">
+                    <div class="tree-parent is-open" id="tree-p1-btn" role="button" aria-controls="tree-p1-children" tabindex="0" aria-expanded="true">
                       <span class="tree-caret" aria-hidden="true">▸</span>
                       <span class="tree-title">Decoupled Cross-Modal Gating for Robust Multimodal Sentiment Analysis</span>
                       <span class="tree-tag">ACL</span>
                       <span class="tree-year">2025</span>
                     </div>
                     <div class="tree-children" id="tree-p1-children">
-                      <div class="tree-child">
-                        <span class="tree-kind tree-kind-accent" data-i18n="treePdf">PDF 正文</span>
-                        <span class="tree-muted">dcmg_acl2025.pdf · 12p</span>
-                        <span class="tree-pill" data-i18n="treeSplit">对照原 PDF</span>
+                      <div class="tree-child tree-file">
+                        <span class="tree-symbol"><svg aria-hidden="true"><use href="#lib-pdf"></use></svg></span>
+                        <span class="tree-kind" data-i18n="treePdf">PDF 正文</span>
+                        <span class="tree-file-info">
+                          <span class="tree-muted">dcmg_acl2025.pdf</span>
+                          <span class="tree-pages" data-i18n="treePages1">12 页</span>
+                        </span>
+                        <span class="tree-pill"><svg aria-hidden="true"><use href="#lib-compare"></use></svg><span data-i18n="treeSplit">对照原 PDF</span></span>
                       </div>
-                      <div class="tree-child">
+                      <div class="tree-child tree-note">
+                        <span class="tree-symbol"><svg aria-hidden="true"><use href="#lib-note"></use></svg></span>
                         <span class="tree-kind" data-i18n="treeNote">笔记</span>
                         <span class="tree-muted" data-i18n="treeNoteSample">分开建模后，缺少视频时的准确率下降更少。</span>
                       </div>
-                      <div class="tree-child">
-                        <span class="tree-kind" data-i18n="treeHighlights">高亮</span>
-                        <span class="tree-muted">4</span>
-                      </div>
-                      <div class="tree-child">
-                        <span class="tree-kind" data-i18n="treeVocab">生词</span>
-                        <span class="tree-muted">7</span>
+                      <div class="tree-counts">
+                        <span class="tree-marks">
+                          <svg aria-hidden="true"><use href="#lib-marks"></use></svg>
+                          <span data-i18n="treeHighlights">高亮与批注</span><span class="tree-number">4</span>
+                        </span>
+                        <span class="tree-words">
+                          <svg aria-hidden="true"><use href="#lib-words"></use></svg>
+                          <span data-i18n="treeVocab">生词</span><span class="tree-number">7</span>
+                        </span>
                       </div>
                     </div>
 
-                    <div class="tree-parent" id="tree-p2-btn" role="button" tabindex="0" aria-expanded="false">
+                    <div class="tree-parent" id="tree-p2-btn" role="button" aria-controls="tree-p2-children" tabindex="0" aria-expanded="false">
                       <span class="tree-caret" aria-hidden="true">▸</span>
                       <span class="tree-title">Attention Is All You Need</span>
                       <span class="tree-tag">NeurIPS</span>
                       <span class="tree-year">2017</span>
                     </div>
                     <div class="tree-children" id="tree-p2-children" hidden>
-                      <div class="tree-child">
-                        <span class="tree-kind tree-kind-accent" data-i18n="treePdf">PDF 正文</span>
-                        <span class="tree-muted">1706.03762.pdf · 15p</span>
-                        <span class="tree-pill" data-i18n="treeSplit">对照原 PDF</span>
+                      <div class="tree-child tree-file">
+                        <span class="tree-symbol"><svg aria-hidden="true"><use href="#lib-pdf"></use></svg></span>
+                        <span class="tree-kind" data-i18n="treePdf">PDF 正文</span>
+                        <span class="tree-file-info">
+                          <span class="tree-muted">1706.03762.pdf</span>
+                          <span class="tree-pages" data-i18n="treePages2">15 页</span>
+                        </span>
+                        <span class="tree-pill"><svg aria-hidden="true"><use href="#lib-compare"></use></svg><span data-i18n="treeSplit">对照原 PDF</span></span>
                       </div>
-                      <div class="tree-child">
-                        <span class="tree-muted" data-i18n="treeEmpty">这篇论文的笔记、高亮和生词会显示在这里。</span>
-                      </div>
+                      <p class="tree-empty" data-i18n="treeEmpty">这篇论文的笔记、高亮和生词会显示在这里。</p>
                     </div>
                   </div>
                 </div>
@@ -564,6 +581,6 @@
     </footer>
 
     <script type="application/json" id="site-release">null</script>
-    <script src="./app.js?v=desktop-070" defer></script>
+    <script src="./app.js?v=library-links" defer></script>
   </body>
 </html>

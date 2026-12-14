@@ -228,9 +228,9 @@
   .vocab-meaning { margin-top: 12px; }
 }
 
-.vocab button.vocab-daily, .vocab button.vocab-across, .vocab button.vocab-jump { color: var(--accent); }
+.vocab button.vocab-across, .vocab button.vocab-jump { color: var(--accent); }
 .vocab button.vocab-across { margin-top: 16px; }
-.vocab .vocab-daily[aria-pressed=true], .vocab .vocab-levels button[aria-pressed=true] {
+.vocab .vocab-levels button[aria-pressed=true] {
   background: var(--accent-soft); color: var(--accent); font-weight: 600;
 }
 .vocab .vocab-levels { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px; }

@@ -1,0 +1,144 @@
+/* Keep the same reading cues in a folded row and its expanded contents. */
+.library-resume {
+  background: color-mix(in oklab, var(--accent) 5%, var(--surface));
+  transition: background .16s ease, border-color .16s ease;
+}
+.library-resume:is(:hover, :focus-visible) {
+  border-color: var(--accent-ring);
+  background: color-mix(in oklab, var(--accent) 9%, var(--surface));
+}
+.library-bookmark {
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  flex: none;
+  width: 32px;
+  height: 42px;
+  margin-top: -12px;
+  padding-bottom: 5px;
+  color: var(--accent-contrast);
+  background: var(--accent);
+  transform-origin: top;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+}
+
+.paper-links { color: var(--ink-secondary); }
+.paper-read { --resource: var(--hl-rose-bar); }
+.paper-note { --resource: var(--hl-slate-bar); }
+.paper-marks { --resource: var(--hl-amber-bar); }
+.paper-words { --resource: var(--hl-sage-bar); }
+.paper-links-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  /* A long filename or note must not determine the table's column widths. */
+  contain: inline-size;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.paper-links-compact, .paper-counts, .paper-file, .paper-action, .paper-compare {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.paper-links-compact, .paper-counts { flex-wrap: wrap; }
+.paper-links button {
+  border-radius: 8px;
+  transition: background-color .14s ease, color .14s ease;
+}
+.paper-links button:disabled { opacity: .58; cursor: default; }
+.paper-links button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.paper-action {
+  --tint: color-mix(in oklab, var(--resource) 12%, var(--surface));
+  --tone: color-mix(in oklab, var(--resource) 64%, var(--ink));
+  font-size: 12.5px;
+  text-align: start;
+  color: var(--ink);
+}
+.paper-action svg { flex: none; color: color-mix(in oklab, var(--resource) 82%, var(--ink)); }
+.paper-links-open :is(.paper-read, .paper-note) {
+  gap: 10px;
+  min-height: 41px;
+  padding: 5px 9px;
+}
+.paper-links-open :is(.paper-read, .paper-note):hover:not(:disabled) {
+  background: color-mix(in oklab, var(--resource) 5%, var(--surface));
+}
+.paper-read { flex: 1; }
+.paper-symbol { display: inline-grid; flex: none; place-items: center; }
+.paper-links-open .paper-symbol {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--tint);
+}
+.paper-label { flex: none; font-weight: 550; }
+.paper-links-open .paper-label { min-width: 5em; }
+.paper-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+}
+.paper-file .paper-preview { color: var(--ink-muted); }
+.paper-pages {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+.paper-preview + .paper-pages { padding-left: 10px; border-left: 1px solid var(--border-strong); }
+.paper-action .paper-go { margin-left: auto; color: var(--ink-muted); }
+.paper-compare {
+  flex: none;
+  min-height: 30px;
+  margin-right: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.paper-compare:hover { background: var(--shell-active); }
+.paper-links-open .paper-counts { gap: 9px; padding: 3px 9px 6px; }
+.paper-links-open .paper-counts button {
+  min-height: 32px;
+  padding: 4px 8px 4px 11px;
+  gap: 8px;
+  color: var(--tone);
+  background: var(--tint);
+  font-weight: 550;
+}
+.paper-number { font-variant-numeric: tabular-nums; }
+.paper-links-open .paper-number {
+  background: var(--surface);
+  min-width: 21px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  text-align: center;
+}
+.paper-no-links { margin: 0 9px 6px 47px; font-size: 12px; color: var(--ink-muted); }
+.paper-links-compact { gap: 0; }
+.paper-links-compact .paper-counts { gap: 0; }
+.paper-links-compact button {
+  min-height: 25px;
+  gap: 4px;
+  padding: 2px 7px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+.paper-links-compact .paper-number { color: var(--tone); font-weight: 600; }
+.paper-links-compact button:hover:not(:disabled), .paper-links-open .paper-counts button:hover:not(:disabled) {
+  color: var(--ink);
+  background: color-mix(in oklab, var(--resource) 19%, var(--surface));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .library-bookmark, .paper-go { transition: transform .16s ease; }
+  .library-resume:hover .library-bookmark { transform: scaleY(1.06); }
+  .paper-note:hover:not(:disabled) .paper-go { transform: translateX(2px); }
+}

@@ -18,7 +18,6 @@ export type WorkspaceTab =
       kind: 'vocab';
       paperId: string | null;
       vocabId?: string;
-      daily?: boolean;
       navSeq?: number;
     };
 

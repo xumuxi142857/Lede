@@ -17,18 +17,6 @@ export function groupContexts(records: VocabEntry[]) {
   return groups;
 }
 
-// Rotate the shortlist each local day, prioritising terms saved repeatedly.
-export function dailyWords(groups: Map<string, VocabEntry[]>, date = new Date()) {
-  const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
-  const candidates = [...groups.values()].flatMap(contexts => {
-    const target = contexts.find(c => c.mastery !== 'known');
-    return target ? [{ target, count: contexts.length }] : [];
-  });
-  if (!candidates.length) return [];
-  const rotated = candidates.slice(day % candidates.length).concat(candidates.slice(0, day % candidates.length));
-  return rotated.sort((a, b) => b.count - a.count).slice(0, 5).map(c => c.target.id);
-}
-
 /** Match a whole word or saved phrase without treating punctuation in it as a regex. */
 export function contextParts(sentence: string, term: string, lemma: string) {
   const words = [term.trim(), lemma.trim()].filter(Boolean);

@@ -230,16 +230,16 @@ export function App() {
   );
 
   const openVocab = useCallback(
-    (paperId?: string, vocabId?: string, daily = false) => {
+    (paperId?: string, vocabId?: string) => {
       const nextPaperId = paperId ?? null;
       setTabs((prev) => {
         const exists = prev.some((tb) => tb.id === 'vocab');
         if (exists) {
           return prev.map((tb) => (tb.kind === 'vocab' ? {
-            ...tb, paperId: nextPaperId, daily, vocabId, navSeq: (tb.navSeq ?? 0) + 1,
+            ...tb, paperId: nextPaperId, vocabId, navSeq: (tb.navSeq ?? 0) + 1,
           } : tb));
         }
-        return [...prev, { id: 'vocab', kind: 'vocab', paperId: nextPaperId, daily, vocabId }];
+        return [...prev, { id: 'vocab', kind: 'vocab', paperId: nextPaperId, vocabId }];
       });
       setActiveTabId('vocab');
       pushUrl(nextPaperId ? `/vocab?paper=${encodeURIComponent(nextPaperId)}` : '/vocab');
@@ -375,7 +375,6 @@ export function App() {
               isActive={activeTabId === 'home'}
               onOpenPaper={openPaper}
               onOpenVocab={openVocab}
-              onReview={() => openVocab(undefined, undefined, true)}
               onOpenSettings={(focusKey = false) => {
                 setFocusApiKey(focusKey);
                 setSettingsOpen(true);
@@ -403,7 +402,6 @@ export function App() {
                 <div key={tab.id} className={visible ? 'h-full' : 'hidden'}>
                   <VocabPage
                     isActive={visible}
-                    initialDaily={tab.daily}
                     initialPaperId={tab.paperId}
                     initialVocabId={tab.vocabId}
                     navSeq={tab.navSeq}

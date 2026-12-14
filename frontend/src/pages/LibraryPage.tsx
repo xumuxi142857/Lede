@@ -1,22 +1,18 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   AlertCircle,
-  BookMarked,
   BookOpen,
   BookText,
   ChevronRight,
-  Columns2,
   FileText,
   FolderMinus,
   HelpCircle,
-  Highlighter,
   Loader2,
   Plus,
   RotateCw,
   Search,
   SlidersHorizontal,
   Star,
-  StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
@@ -36,6 +32,7 @@ import { LibraryUpdateBanner } from '../components/updates/UpdateNotices';
 import { CollectionNoteCard } from '../components/library/CollectionNoteCard';
 import { collectionColorHex } from '../components/library/collectionColors';
 import { LibrarySidebar, type LibraryFilter } from '../components/library/LibrarySidebar';
+import { PaperResources } from '../components/library/PaperResources';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
 import { ImportModal } from '../components/modals/ImportModal';
 import { flushNoteDrafts } from '../components/notes/useNoteDraft';
@@ -45,6 +42,7 @@ import { ResizableHandle } from '../components/ui/ResizableHandle';
 import { ShortcutsModal } from '../components/ui/ShortcutsModal';
 import { useI18n } from '../i18n';
 import '../styles/libraryGuide.css';
+import '../styles/paperResources.css';
 
 export interface OpenPaperOptions {
   vocabId?: string;
@@ -58,7 +56,6 @@ interface LibraryPageProps {
   isActive?: boolean;
   onOpenPaper: (paperId: string, opts?: OpenPaperOptions) => void;
   onOpenVocab: (paperId?: string) => void;
-  onReview: () => void;
   onOpenSettings: (focusApiKey?: boolean) => void;
   onPaperDeleted?: (paperId: string) => void;
   onBackgroundPaperReady?: (paperId: string, title: string) => void;
@@ -104,7 +101,6 @@ export function LibraryPage({
   isActive = true,
   onOpenPaper,
   onOpenVocab,
-  onReview,
   onOpenSettings,
   onPaperDeleted,
   onBackgroundPaperReady,
@@ -884,17 +880,11 @@ export function LibraryPage({
         <LibraryUpdateBanner />
 
         <div ref={resultsRef} className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
-          {counts.vocab > 0 && filter.kind === 'all' && statusOverlay === 'all' && !query.trim() && !pageIndex && (
-            <button type="button" onClick={onReview}
-              className="mb-3 inline-flex items-center gap-2 rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-[13px] text-[var(--accent)] hover:bg-[var(--shell-active)]">
-              <BookMarked size={15} />{t.vocab.daily}<ChevronRight size={14} />
-            </button>
-          )}
           {lastRead && filter.kind === 'all' && statusOverlay === 'all' && !query.trim() && !pageIndex && (
             <button type="button"
               onClick={() => onOpenPaper(lastRead.id, { title: lastRead.title })}
-              className="mb-4 flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-3 text-left transition-colors hover:border-[var(--accent-ring)] hover:bg-[var(--accent-soft)]">
-              <BookOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              className="library-resume mb-4 flex w-full items-center gap-3 rounded-xl border border-[var(--border)] px-4 py-3 text-left">
+              <span className="library-bookmark" aria-hidden="true"><BookOpen size={17} /></span>
               <span className="shrink-0 text-[12.5px] font-medium text-[var(--accent)]">{zh ? '继续阅读' : 'Continue reading'}</span>
               <span className="min-w-0 flex-1" style={{ fontFamily: 'var(--font-reading-serif)' }}>
                 <span className="block truncate text-[16px] font-medium">{lastRead.title}</span>
@@ -1009,19 +999,10 @@ export function LibraryPage({
                       onOpenPaper(paper.id, { title: paper.title, ...searchTarget(hit), openPdf: !isReady });
                     };
                     const isExpanded = expandedIds.has(paper.id);
-                    const hasNote = paper.has_note ?? Boolean(paper.note_md?.trim());
-                    const noteExcerpt =
-                      paper.note_excerpt ||
-                      (paper.note_md || '')
-                        .split('\n')
-                        .map((ln) =>
-                          ln.replace(/^\s*(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)/, '').replace(/[*_`~]+/g, '').trim(),
-                        )
-                        .find((ln) => ln && ln !== '---') ||
-                      '';
-                    const hlCount = paper.highlight_count ?? 0;
-                    const vbCount = paper.vocab_count ?? 0;
-                    const hasExtras = hasNote || hlCount > 0 || vbCount > 0;
+                    const resources = (
+                      <PaperResources paper={paper} expanded={isExpanded} onRead={open}
+                        onOpenPaper={onOpenPaper} onOpenVocab={onOpenVocab} />
+                    );
                     const inActiveCollection =
                       filter.kind === 'collection' && paper.collection_ids.includes(filter.id);
 
@@ -1100,48 +1081,14 @@ export function LibraryPage({
                                 {renderSnippet(snippet, query.trim())}
                               </p>
                             )}
-                            {(paper.tags.length > 0 || (hasExtras && !isExpanded)) && (
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                {paper.tags.map((tg) => (
-                                  <span
-                                    key={tg}
-                                    className="rounded bg-[var(--shell)] px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)]"
-                                  >
-                                    #{tg}
-                                  </span>
-                                ))}
-                                {hasExtras && !isExpanded && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      toggleRowExpand(paper.id);
-                                    }}
-                                    title={t.library.expandRow}
-                                    className="inline-flex items-center gap-2 rounded px-1 py-0.5 text-[11px] text-[var(--ink-faint)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink-secondary)]"
-                                  >
-                                    {hasNote && (
-                                      <span className="inline-flex items-center gap-0.5">
-                                        <StickyNote className="h-3 w-3" />
-                                        {t.library.childNote}
-                                      </span>
-                                    )}
-                                    {hlCount > 0 && (
-                                      <span className="inline-flex items-center gap-0.5 tabular-nums">
-                                        <Highlighter className="h-3 w-3" />
-                                        {hlCount}
-                                      </span>
-                                    )}
-                                    {vbCount > 0 && (
-                                      <span className="inline-flex items-center gap-0.5 tabular-nums">
-                                        <BookMarked className="h-3 w-3" />
-                                        {vbCount}
-                                      </span>
-                                    )}
-                                  </button>
-                                )}
-                              </div>
-                            )}
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
+                              {paper.tags.map((tg) => (
+                                <span key={tg} className="rounded bg-[var(--shell)] px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)]">
+                                  #{tg}
+                                </span>
+                              ))}
+                              {!isExpanded && resources}
+                            </div>
                             {parseBadge(paper)}
                           </td>
                           <td className="py-3.5 pr-3 align-top text-[13px] text-[var(--ink-secondary)]">
@@ -1215,91 +1162,9 @@ export function LibraryPage({
                           </td>
                         </tr>
                         {isExpanded && (
-                          <tr className="border-t-0 bg-[var(--surface-subtle)]/55">
+                          <tr className="border-t-0 bg-[var(--surface-subtle)]/40">
                             <td />
-                            <td colSpan={6} className="pt-0.5 pr-4 pb-3">
-                              <div className="ml-1 space-y-0.5 border-l border-[var(--border-strong)] pl-3.5">
-                                <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[12.5px] transition-colors hover:bg-[var(--shell-hover)]">
-                                  <button
-                                    type="button"
-                                    disabled={paper.parse_error_code === 'PDF_MISSING'}
-                                    onClick={open}
-                                    className="flex min-w-0 flex-1 items-center gap-2 text-left text-[var(--ink)] disabled:cursor-default disabled:opacity-60"
-                                  >
-                                    <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                                    <span className="shrink-0 font-medium">{isReady ? t.library.childPdf : (zh ? '原 PDF' : 'Original PDF')}</span>
-                                    {paper.pdf_filename && (
-                                      <span className="truncate text-[12px] text-[var(--ink-faint)]">
-                                        {paper.pdf_filename}
-                                      </span>
-                                    )}
-                                    {paper.page_count > 0 && (
-                                      <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--ink-faint)]">
-                                        · {paper.page_count}p
-                                      </span>
-                                    )}
-                                  </button>
-                                  {isReady && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onOpenPaper(paper.id, { openPdf: true, title: paper.title })}
-                                      className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11.5px] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
-                                    >
-                                      <Columns2 className="h-3 w-3" />
-                                      {t.library.childOriginalPdf}
-                                    </button>
-                                  )}
-                                </div>
-
-                                {hasNote && (
-                                  <button
-                                    type="button"
-                                    disabled={!isReady}
-                                    onClick={() => isReady && onOpenPaper(paper.id, { panel: 'note', title: paper.title })}
-                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:cursor-default disabled:opacity-60"
-                                  >
-                                    <StickyNote className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                                    <span className="shrink-0 font-medium text-[var(--ink)]">{t.library.childNote}</span>
-                                    {noteExcerpt && (
-                                      <span className="truncate text-[12px] text-[var(--ink-muted)]">{noteExcerpt}</span>
-                                    )}
-                                  </button>
-                                )}
-
-                                {hlCount > 0 && (
-                                  <button
-                                    type="button"
-                                    disabled={!isReady}
-                                    onClick={() =>
-                                      isReady && onOpenPaper(paper.id, { panel: 'highlights', title: paper.title })
-                                    }
-                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:cursor-default disabled:opacity-60"
-                                  >
-                                    <Highlighter className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                                    <span className="font-medium text-[var(--ink)]">{t.library.childHighlights}</span>
-                                    <span className="text-[11.5px] tabular-nums text-[var(--ink-faint)]">{hlCount}</span>
-                                  </button>
-                                )}
-
-                                {vbCount > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenVocab(paper.id)}
-                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
-                                  >
-                                    <BookMarked className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                                    <span className="font-medium text-[var(--ink)]">{t.library.childVocab}</span>
-                                    <span className="text-[11.5px] tabular-nums text-[var(--ink-faint)]">{vbCount}</span>
-                                  </button>
-                                )}
-
-                                {!hasExtras && (
-                                  <p className="px-2 py-1 text-[11.5px] text-[var(--ink-faint)]">
-                                    {t.library.childEmptyHint}
-                                  </p>
-                                )}
-                              </div>
-                            </td>
+                            <td colSpan={6} className="pt-2 pr-4 pb-3">{resources}</td>
                           </tr>
                         )}
                       </Fragment>

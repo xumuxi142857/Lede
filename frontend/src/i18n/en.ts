@@ -311,9 +311,6 @@ export const en: Messages = {
     wrapUpOneLiner: 'Write a takeaway and press Enter to save…',
   },
   vocab: {
-    daily: 'Daily five',
-    endDaily: 'End review',
-    emptyDaily: 'No words left to review',
     allLevels: 'All levels',
     new: 'New',
     learning: 'Learning',

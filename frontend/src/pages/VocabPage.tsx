@@ -4,7 +4,7 @@ import {
   EyeOff, FileText, PencilLine, Search, Trash2, Volume2, X,
 } from 'lucide-react';
 import { ModalDialog } from '../components/ui/ModalDialog';
-import { contextParts, dailyWords, groupContexts, termKey } from './vocabContext';
+import { contextParts, groupContexts, termKey } from './vocabContext';
 import '../styles/vocabulary.css';
 import { api } from '../api/client';
 import type { Collection, Paper, VocabEntry, VocabLevel } from '../api/types';
@@ -14,7 +14,6 @@ import { speakEnglish } from '../utils/safeMarkdown';
 interface VocabPageProps {
   isActive: boolean;
   initialVocabId?: string;
-  initialDaily?: boolean;
   navSeq?: number;
   backToPaper?: boolean;
   initialPaperId?: string | null;
@@ -24,7 +23,7 @@ interface VocabPageProps {
 
 const levels: VocabLevel[] = ['new', 'learning', 'known'];
 
-export function VocabPage({ initialDaily = false, initialPaperId = null, initialVocabId, navSeq, backToPaper, isActive, onBack, onJumpToPaper }: VocabPageProps) {
+export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backToPaper, isActive, onBack, onJumpToPaper }: VocabPageProps) {
   const { t } = useI18n();
   const v = t.vocab;
   const backLabel = backToPaper ? v.backToPaper : t.reader.back;
@@ -38,8 +37,6 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
   const [draft, setDraft] = useState('');
   const [actionError, setActionError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [daily, setDaily] = useState(initialDaily);
-  const [queue, setQueue] = useState<string[] | null>(null);
   const [level, setLevel] = useState<VocabLevel | ''>('');
   const [records, setEntries] = useState<VocabEntry[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -53,16 +50,14 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
 
   useEffect(() => {
     setPaperId(initialPaperId ?? '');
-    setDaily(initialDaily);
-    setQueue(null);
     setLevel('');
-    setHidden(initialDaily);
+    setHidden(false);
     setLoading(true);
     setQ('');
     setCollectionId('');
     setSelected(initialVocabId);
     setRevealed('');
-  }, [initialPaperId, initialVocabId, initialDaily, navSeq]);
+  }, [initialPaperId, initialVocabId, navSeq]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -89,7 +84,6 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
         });
         if (cancelled) return;
         setEntries(res.items);
-        if (daily) setQueue(old => old ?? dailyWords(groupContexts(res.items)));
         setPapers(res.papers);
         setSelected(id => res.items.some(e => e.id === id) ? id : res.items[0]?.id);
         setError('');
@@ -100,7 +94,7 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
       }
     }, q ? 120 : 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [level, daily, collectionId, paperId, q, sort, isActive, refresh, navSeq]);
+  }, [level, collectionId, paperId, q, sort, isActive, refresh, navSeq]);
 
   const exportUrl = (format: 'md' | 'csv') => {
     const qs = new URLSearchParams({ format, sort });
@@ -112,30 +106,14 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
   };
 
   const groups = useMemo(() => groupContexts(records), [records]);
-  const entries = useMemo(() => {
-    if (daily) {
-      const byId = new Map(records.map(e => [e.id, e]));
-      return (queue ?? []).flatMap(id => byId.get(id) ?? []);
-    }
-    return Array.from(groups.values(), items => items.find(e => e.id === selected) ?? items[0]);
-  }, [records, selected, groups, daily, queue]);
+  const entries = useMemo(() => Array.from(groups.values(), items =>
+    items.find(e => e.id === selected) ?? items[0]), [groups, selected]);
   const index = Math.max(0, entries.findIndex(e => e.id === selected));
   const current = entries[index];
   const contexts = current ? groups.get(termKey(current)) ?? [] : [];
   const filtered = Boolean(q.trim() || collectionId || paperId || level);
   const clearFilters = () => {
     setQ(''); setCollectionId(''); setPaperId(''); setLevel(''); setSort('recent');
-  };
-  const toggleDaily = () => {
-    if (!daily) {
-      clearFilters();
-      setSelected(undefined);
-      setQueue(null);
-      setLoading(true);
-    }
-    setHidden(!daily);
-    setRevealed('');
-    setDaily(!daily);
   };
   const setMastery = async (mastery: VocabLevel) => {
     if (!current || saving || current.mastery === mastery) return;
@@ -180,7 +158,7 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
         return;
       }
       if (el.tagName === 'INPUT' && el !== input.current) return;
-      if (event.code === 'Space' && hidden && current && (el === document.body || el.closest('.vocab-rows, .vocab-daily'))) {
+      if (event.code === 'Space' && hidden && current && (el === document.body || el.closest('.vocab-rows'))) {
         event.preventDefault();
         if (!event.repeat) setRevealed(id => id === current.id ? '' : current.id);
         return;
@@ -211,7 +189,7 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
       if (kind === 'delete') {
         await api.deleteVocab(entry.id);
         setEntries(prev => prev.filter(e => e.id !== entry.id));
-        setSelected(((!daily && contexts.find(c => c.id !== entry.id)) || entries[index + 1] || entries[index - 1])?.id);
+        setSelected((contexts.find(c => c.id !== entry.id) ?? entries[index + 1] ?? entries[index - 1])?.id);
       } else {
         await api.updateMeaning(entry.id, draft.trim());
         setEntries(prev => prev.map(e => e.id === entry.id ? { ...e, meaning: draft.trim() } : e));
@@ -233,11 +211,8 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
         </button>
         <h1>{v.title}</h1>
         <span className="vocab-count" aria-live="polite">{entries.length} {v.countSuffix}
-          {!daily && records.length > entries.length && <> · {records.length} {v.contexts}</>}
+          {records.length > entries.length && <> · {records.length} {v.contexts}</>}
         </span>
-        <button className="vocab-daily" aria-pressed={daily} onClick={toggleDaily}>
-          <BookMarked size={15} />{daily ? v.endDaily : v.daily}
-        </button>
         <button className="vocab-hide" aria-pressed={hidden} onClick={() => {
           if (!hidden) currentRow.current?.focus();
           setHidden(h => !h);
@@ -246,15 +221,15 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
           {hidden ? <Eye size={16} /> : <EyeOff size={16} />}
           {hidden ? v.showAll : v.hide}
         </button>
-        {!daily && <div className="vocab-export" role="group" aria-label={v.export}>
+        <div className="vocab-export" role="group" aria-label={v.export}>
           <Download size={14} />
           <a href={exportUrl('md')} download title={v.exportMd} aria-label={v.exportMd}>MD</a>
           <a href={exportUrl('csv')} download title={v.exportCsv} aria-label={v.exportCsv}>CSV</a>
-        </div>}
+        </div>
       </header>
 
       <div className="vocab-workspace">
-        {!daily && <div className="vocab-filters">
+        <div className="vocab-filters">
           <div className="vocab-search">
             <Search size={16} />
             <input ref={input} type="text" role="searchbox" value={q}
@@ -282,7 +257,7 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
             <option value="recent">{v.recent}</option>
             <option value="alpha">{v.alpha}</option>
           </select>
-        </div>}
+        </div>
         {error && <p role="alert" className="text-[var(--danger)]">
           {error} <button onClick={() => setRefresh(n => n + 1)}>{t.library.retry}</button>
         </p>}
@@ -290,8 +265,8 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
         {!current ? (
           <div className="vocab-empty" role="status">
             <BookMarked size={30} strokeWidth={1.5} />
-            {!error && <h2>{loading ? v.loading : daily ? v.emptyDaily : filtered ? v.noMatches : v.noWords}</h2>}
-            {!loading && !daily && (filtered
+            {!error && <h2>{loading ? v.loading : filtered ? v.noMatches : v.noWords}</h2>}
+            {!loading && (filtered
               ? <button onClick={clearFilters}>{t.library.clearFilter}</button>
               : <p>{v.empty}</p>)}
           </div>
@@ -302,7 +277,7 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
                 <button key={entry.id} ref={current.id === entry.id ? currentRow : undefined}
                   aria-current={current.id === entry.id ? 'true' : undefined} onClick={() => choose(entry.id)}>
                   <span className="vocab-term">{entry.term}</span>
-                  <i>{entry.pos} {(!daily && (groups.get(termKey(entry))?.length ?? 0) > 1) &&
+                  <i>{entry.pos} {(groups.get(termKey(entry))?.length ?? 0) > 1 &&
                     <span className="vocab-variants">×{groups.get(termKey(entry))!.length}</span>}</i>
                   {!hidden && <span className="vocab-line">{entry.meaning}</span>}
                   {hidden && !paperId && papers.length > 1 && <span className="vocab-line">{entry.paper_title}</span>}
@@ -355,7 +330,7 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
                     <span>{v.jumpBack}<ArrowUpRight size={14} /></span>
                   </span>
                 </button>
-                {!daily && contexts.length > 1 && <>
+                {contexts.length > 1 && <>
                   <h3>{v.otherContexts} · {contexts.length - 1}</h3>
                   {contexts.filter(e => e.id !== current.id).map(e => (
                     <div key={e.id} className="vocab-alternate">
@@ -372,7 +347,7 @@ export function VocabPage({ initialDaily = false, initialPaperId = null, initial
                     </div>
                   ))}
                 </>}
-                {!daily && (paperId || collectionId || level) && <button className="vocab-across"
+                {(paperId || collectionId || level) && <button className="vocab-across"
                   onClick={() => { clearFilters(); setQ(current.lemma || current.term); }}>{v.allContexts}</button>}
               </div>
               <footer>

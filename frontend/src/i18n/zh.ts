@@ -65,7 +65,7 @@ export const zh = {
     dropUploaded: '已加入解析队列',
     expandRow: '展开文件与笔记',
     collapseRow: '收起',
-    childPdf: '阅读正文',
+    childPdf: 'PDF 正文',
     childOriginalPdf: '对照原 PDF',
     childNote: '笔记',
     childHighlights: '高亮与批注',
@@ -309,9 +309,6 @@ export const zh = {
     wrapUpOneLiner: '写下主要结论，按回车保存…',
   },
   vocab: {
-    daily: '每日五词',
-    endDaily: '结束复习',
-    emptyDaily: '暂无需要复习的生词',
     allLevels: '全部进度',
     new: '陌生',
     learning: '有印象',
