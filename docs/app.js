@@ -5,9 +5,9 @@
   var release = releaseInfo && JSON.parse(releaseInfo.textContent);
   var PRESETS = {
     off: { ratio: 0, tail: 100 },
-    light: { ratio: 0.28, tail: 96, weight: 550 },
-    medium: { ratio: 0.36, tail: 93, weight: 585 },
-    heavy: { ratio: 0.46, tail: 87, weight: 645 },
+    light: { ratio: 0.28, tail: 96, weight: 525 },
+    medium: { ratio: 0.36, tail: 93, weight: 565 },
+    heavy: { ratio: 0.46, tail: 87, weight: 630 },
   };
 
   var FONT_VARS = {
@@ -111,7 +111,8 @@
       navDownload: '下载',
       navFaq: '问答',
       eyebrow: release && release.macArm && release.macIntel ? 'Windows 与 macOS · 本地解析 · MIT 开源' : '桌面阅读器 · 本地解析 · MIT 开源',
-      heroSub: '在本机精读英文论文。遇到生词随手查，看完图表，回到刚才那一句。',
+      heroSub: '沉浸阅读、自然积累。',
+      bionicLabel: '词首加粗',
       downloadSetup: 'Windows 安装版',
       downloadPortable: '便携版',
       sourceGitHub: 'GitHub 下载',
@@ -124,14 +125,14 @@
       allReleases: '全部版本',
       releasePage: '查看最新发布页',
       tabHome: '主页',
-      presetOff: '关',
+      presetOff: '原文',
       presetLight: '轻',
       presetMedium: '中',
       presetHeavy: '重',
       colSingle: '单栏',
       colTwo: '双栏',
       tryWord: '点击下方的 prosody 查看释义。',
-      demoHint: '试试不同的加粗程度。点击 [1] 看文献，点击 Fig. 1 看图。',
+      demoHint: '点击 [1] 查看文献，点击 Fig. 1 看图。',
       libHint: '展开论文标题旁的箭头，查看笔记、高亮和生词。',
       backReader: '回到阅读预览 →',
       saveWord: '记入生词本',
@@ -216,7 +217,8 @@
       navDownload: 'Download',
       navFaq: 'FAQ',
       eyebrow: release && release.macArm && release.macIntel ? 'Windows & macOS · Local-First · MIT' : 'Desktop · Local-First · MIT',
-      heroSub: 'Read English papers on your computer. Look up a word, check a figure, and pick up right where you left off.',
+      heroSub: 'Read deeply. Pick up new words as you go.',
+      bionicLabel: 'Emphasis',
       downloadSetup: 'Windows installer',
       downloadPortable: 'Portable',
       sourceGitHub: 'Download from GitHub',
@@ -226,14 +228,14 @@
       allReleases: 'All releases',
       releasePage: 'View latest release',
       tabHome: 'Home',
-      presetOff: 'Off',
+      presetOff: 'Original',
       presetLight: 'Light',
-      presetMedium: 'Med',
+      presetMedium: 'Medium',
       presetHeavy: 'Heavy',
       colSingle: '1 col',
       colTwo: '2 col',
       tryWord: 'Try the underlined word prosody to see its meaning in context.',
-      demoHint: 'Adjust the bolding. Click [1] for the reference or Fig. 1 for the figure.',
+      demoHint: 'Click [1] for the reference or Fig. 1 for the figure.',
       libHint: 'Drag papers into collections, write topic notes, import by arXiv ID, and catch duplicate PDFs.',
       backReader: 'Back to reader →',
       saveWord: 'Save word',
@@ -324,6 +326,8 @@
     activeWord: null,
   };
 
+  var bionicSample = document.getElementById('bionic-sample');
+  var sampleText = bionicSample.textContent;
   var demoSurface = document.getElementById('demo-surface');
   var demoArticle = document.getElementById('demo-article');
   var demoP1 = document.getElementById('demo-p1');
@@ -462,7 +466,9 @@
     var cfg = PRESETS[state.preset] || PRESETS.medium;
     document.documentElement.style.setProperty('--bionic-tail-pct', cfg.tail + '%');
     document.documentElement.style.setProperty('--demo-font', FONT_VARS[state.font] || FONT_VARS.serif);
-    demoArticle.style.setProperty('--lead-weight', String(cfg.weight || 400));
+    document.documentElement.style.setProperty('--lead-weight', String(cfg.weight || 400));
+    bionicSample.textContent = '';
+    appendBionicText(bionicSample, sampleText, cfg.ratio);
     demoArticle.setAttribute('data-cols', state.cols);
     renderParagraph(demoP1, P1_SEGMENTS);
     renderParagraph(demoP2, P2_SEGMENTS);
@@ -652,11 +658,14 @@
   });
 
   document.querySelectorAll('[data-preset]').forEach(function (btn) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.preset === state.preset));
     btn.addEventListener('click', function () {
       state.preset = btn.dataset.preset;
       document.querySelectorAll('[data-preset]').forEach(function (b) {
         b.classList.toggle('is-active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
       });
+      if (state.appTab !== 'reader') switchAppTab('reader');
       renderDemo();
     });
   });

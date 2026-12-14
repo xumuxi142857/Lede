@@ -26,7 +26,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=library-links" />
+    <link rel="stylesheet" href="./styles.css?v=bionic-preview" />
   </head>
   <body>
     <header class="site-header">
@@ -72,7 +72,7 @@
           <div class="hero-copy">
             <p class="eyebrow" data-i18n="eyebrow">桌面阅读器 · 本地解析 · MIT 开源</p>
             <h1 class="hero-title" lang="en">Lede — Stay in the <em>flow</em> of reading.</h1>
-            <p class="hero-sub" data-i18n="heroSub">在本机精读英文论文。遇到生词随手查，看完图表，回到刚才那一句。</p>
+            <p class="hero-sub" data-i18n="heroSub">沉浸阅读、自然积累。</p>
 
             <div class="hero-actions">
               <a
@@ -126,6 +126,22 @@
             </div>
           </div>
 
+          <div class="bionic-intro">
+            <h2 class="bionic-title">
+              <span id="bionic-sample" lang="en">Bionic Reading</span>
+              <span class="bionic-zh" lang="zh-CN">仿生阅读</span>
+            </h2>
+            <div class="bionic-settings">
+              <span id="bionic-label" data-i18n="bionicLabel">词首加粗</span>
+              <div class="seg" role="group" aria-labelledby="bionic-label">
+                <button type="button" class="seg-btn" data-preset="off" data-i18n="presetOff">原文</button>
+                <button type="button" class="seg-btn" data-preset="light" data-i18n="presetLight">轻</button>
+                <button type="button" class="seg-btn is-active" data-preset="medium" data-i18n="presetMedium">中</button>
+                <button type="button" class="seg-btn" data-preset="heavy" data-i18n="presetHeavy">重</button>
+              </div>
+            </div>
+          </div>
+
           <!-- Interactive two-tab desktop specimen -->
           <div class="app-stage" aria-label="Interactive Lede preview">
             <div class="app-tabs" role="tablist">
@@ -150,12 +166,6 @@
               </button>
               <span class="app-tab-spacer" aria-hidden="true"></span>
               <div class="app-tab-controls" id="reader-controls">
-                <div class="seg" role="group" aria-label="Bionic level">
-                  <button type="button" class="seg-btn" data-preset="off" data-i18n="presetOff">关</button>
-                  <button type="button" class="seg-btn" data-preset="light" data-i18n="presetLight">轻</button>
-                  <button type="button" class="seg-btn is-active" data-preset="medium" data-i18n="presetMedium">中</button>
-                  <button type="button" class="seg-btn" data-preset="heavy" data-i18n="presetHeavy">重</button>
-                </div>
                 <div class="seg seg-cols" role="group" aria-label="Columns">
                   <button type="button" class="seg-btn is-active" data-cols="single" data-i18n="colSingle">单栏</button>
                   <button type="button" class="seg-btn" data-cols="two" data-i18n="colTwo">双栏</button>
@@ -196,7 +206,7 @@
               </div>
 
               <div class="stage-bar">
-                <span data-i18n="demoHint">试试不同的加粗程度。点击 [1] 看文献，点击 Fig. 1 看图。</span>
+                <span data-i18n="demoHint">点击 [1] 查看文献，点击 Fig. 1 看图。</span>
                 <span class="stage-stat" id="demo-vocab-count"></span>
               </div>
             </div>
@@ -581,6 +591,6 @@
     </footer>
 
     <script type="application/json" id="site-release">null</script>
-    <script src="./app.js?v=library-links" defer></script>
+    <script src="./app.js?v=bionic-preview" defer></script>
   </body>
 </html>

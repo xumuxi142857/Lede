@@ -382,15 +382,20 @@ button {
 
 .hero-title em {
   color: var(--accent);
-  font-style: normal;
+  font-style: italic;
 }
 
 .hero-sub {
   max-width: 66ch;
   text-wrap: pretty;
   margin: 18px 0 0;
-  font-size: 15.5px;
+  font-size: 17px;
   color: var(--ink-secondary);
+}
+
+.hero-sub:lang(zh) {
+  font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", SimSun, serif;
+  letter-spacing: .09em;
 }
 
 .hero-actions {
@@ -478,8 +483,55 @@ button {
 }
 
 /* Interactive Desktop App Stage */
+.bionic-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin: 48px 0 20px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+
+.bionic-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+  font: 400 30px/1.2 var(--demo-font);
+  letter-spacing: -.025em;
+  color: var(--ink-anchor);
+}
+
+.bionic-zh {
+  font: 500 14px/1.5 var(--font-ui);
+  letter-spacing: .06em;
+  color: var(--accent);
+}
+
+html:lang(en) .bionic-zh { display: none; }
+
+.bionic-settings {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.bionic-settings .seg-btn {
+  font-size: 13px;
+  min-width: 42px;
+  padding: 6px 12px;
+}
+
+.bionic-settings .seg-btn.is-active {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
 .app-stage {
-  margin-top: 48px;
   border: 1px solid var(--border);
   border-radius: 16px;
   overflow: hidden;
@@ -1479,13 +1531,25 @@ button {
 
 @media (max-width: 780px) {
   .header-nav,
-  .seg-cols {
+  .app-tab-controls {
     display: none;
   }
 
   .hero {
     padding: 48px 0 60px;
   }
+
+  .bionic-intro {
+    flex-direction: column;
+    align-items: start;
+    margin: 32px 0 16px;
+    padding-top: 24px;
+  }
+
+  .app-tab[data-app-tab="library"] { flex-shrink: 0; }
+  .bionic-title { font-size: 26px; }
+  .bionic-settings { flex-wrap: wrap; gap: 6px 12px; }
+  .bionic-settings .seg-btn { min-height: 38px; padding-inline: 9px; }
 
   .reader-stage {
     padding: 24px 18px 28px;
