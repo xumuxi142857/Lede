@@ -64,6 +64,7 @@ export interface Paper {
   page_count: number;
   pdf_filename: string;
   last_block_id: string;
+  last_read_excerpt?: string;
   scroll_ratio: number;
   note_md: string;
   has_note?: boolean;
@@ -186,7 +187,10 @@ export interface Highlight {
   updated_at: string;
 }
 
+export type VocabLevel = 'new' | 'learning' | 'known';
+
 export interface VocabEntry {
+  mastery: VocabLevel;
   id: string;
   paper_id: string;
   block_id: string;

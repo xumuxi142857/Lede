@@ -26,6 +26,7 @@ class PaperUpdateRequest(BaseModel):
     starred: bool | None = None
     note_md: str | None = Field(default=None, max_length=500000)
     last_block_id: str | None = Field(default=None, max_length=80)
+    last_read_excerpt: str | None = Field(default=None, max_length=400)
     scroll_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
     collection_ids: list[str] | None = None
     tags: list[str] | None = None
@@ -118,6 +119,13 @@ class VocabCreateRequest(BaseModel):
     pos: str = Field(default="", max_length=60)
     meaning: str = Field(min_length=1, max_length=600)
     source_sentence: str = Field(min_length=1, max_length=1600)
+
+
+VocabLevel = Literal["new", "learning", "known"]
+
+
+class VocabMasteryUpdate(BaseModel):
+    mastery: VocabLevel
 
 
 class VocabMeaningUpdate(BaseModel):

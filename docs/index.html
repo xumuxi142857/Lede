@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>Lede — 本地英文论文阅读器</title>
+    <title>Lede — Stay in the flow of reading.</title>
     <meta
       name="description"
-      content="Lede 是一款免费开源的 Windows 本地英文论文阅读器：离线 PDF 版面解析、仿生词首加粗、按需点词译句、原 PDF 对照与实时笔记。"
+      content="Lede 是一款免费开源的本地英文论文阅读器，支持离线 PDF 版面解析、仿生词首加粗、按需点词译句、原 PDF 对照与实时笔记。"
     />
     <link
       rel="icon"
@@ -26,7 +26,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=downloads-1" />
+    <link rel="stylesheet" href="./styles.css?v=desktop-070" />
   </head>
   <body>
     <header class="site-header">
@@ -44,10 +44,10 @@
 
         <div class="header-tools">
           <div class="theme-dots" role="group" aria-label="Paper tone">
-            <button type="button" class="theme-dot" data-set-theme="editorial" title="白纸" aria-label="白纸"></button>
+            <button type="button" class="theme-dot" data-set-theme="editorial" title="白瓷" aria-label="白瓷"></button>
             <button type="button" class="theme-dot" data-set-theme="sepia" title="暖纸" aria-label="暖纸"></button>
-            <button type="button" class="theme-dot" data-set-theme="mist" title="青纸" aria-label="青纸"></button>
-            <button type="button" class="theme-dot" data-set-theme="graphite" title="深灰" aria-label="深灰"></button>
+            <button type="button" class="theme-dot" data-set-theme="mist" title="青雾" aria-label="青雾"></button>
+            <button type="button" class="theme-dot" data-set-theme="graphite" title="墨夜" aria-label="墨夜"></button>
             <button type="button" class="theme-dot" data-set-theme="frost" title="霜蓝" aria-label="霜蓝"></button>
             <button type="button" class="theme-dot" data-set-theme="blush" title="浅绯" aria-label="浅绯"></button>
             <button type="button" class="theme-dot" data-set-theme="midnight" title="深海" aria-label="深海"></button>
@@ -70,12 +70,9 @@
       <section class="hero">
         <div class="container">
           <div class="hero-copy">
-            <p class="eyebrow" data-i18n="eyebrow">Windows 桌面端 · 本地解析 · MIT 开源</p>
-            <h1 class="hero-title">
-              <span data-i18n="heroLine1">本地读英文论文。</span>
-              <span class="hero-title-muted" data-i18n="heroLine2">词首轻加粗，生词随手查。</span>
-            </h1>
-            <p class="hero-sub" data-i18n="heroSub">导入后先看原 PDF，本机完成排版后切换到精读。</p>
+            <p class="eyebrow" data-i18n="eyebrow">桌面阅读器 · 本地解析 · MIT 开源</p>
+            <h1 class="hero-title" lang="en">Lede — Stay in the <em>flow</em> of reading.</h1>
+            <p class="hero-sub" data-i18n="heroSub">在本机精读英文论文。遇到生词随手查，看完图表，回到刚才那一句。</p>
 
             <div class="hero-actions">
               <a
@@ -85,7 +82,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span data-i18n="downloadSetup">下载安装版</span>
+                <span data-i18n="downloadSetup">Windows 安装版</span>
                 <span class="btn-meta" id="hero-setup-size">.exe</span>
               </a>
               <a
@@ -97,6 +94,14 @@
               >
                 <span data-i18n="downloadPortable">便携版</span>
                 <span class="btn-meta" id="hero-portable-size">.zip</span>
+              </a>
+              <a id="hero-macArm-link" class="btn btn-primary" href="#mac-download" target="_blank" rel="noopener noreferrer" hidden>
+                <span>Mac · Apple Silicon</span>
+                <span class="btn-meta" id="hero-macArm-size">.dmg</span>
+              </a>
+              <a id="hero-macIntel-link" class="btn btn-secondary" href="#mac-download" target="_blank" rel="noopener noreferrer" hidden>
+                <span>Mac · Intel</span>
+                <span class="btn-meta" id="hero-macIntel-size">.dmg</span>
               </a>
               <span class="hero-ver">
                 <span id="release-version">Windows x64</span>
@@ -112,7 +117,10 @@
               </span>
             </div>
             <div class="download-route" id="hero-route" hidden>
+              <a id="other-desktop" href="#mac-download" hidden>macOS ↓</a>
               <span id="hero-source"></span>
+              <a id="hero-macArm-alt" target="_blank" rel="noopener noreferrer" hidden></a>
+              <a id="hero-macIntel-alt" target="_blank" rel="noopener noreferrer" hidden></a>
               <a id="hero-setup-alt" target="_blank" rel="noopener noreferrer" hidden></a>
               <a id="hero-portable-alt" target="_blank" rel="noopener noreferrer" hidden></a>
             </div>
@@ -296,24 +304,24 @@
               </div>
               <div class="paper-swatches">
                 <button type="button" class="paper-chip" data-set-theme="editorial">
-                  <span class="chip-sample" style="background: #fcfbf7; color: #2e3432; border-color: #dfdfdb">Aa</span>
-                  <span class="chip-name" data-i18n="thEditorial">白纸</span>
-                  <span class="chip-hex">#FCFBF7</span>
+                  <span class="chip-sample" style="background: #fffefa; color: #252826; border-color: #dfdfdb">Aa</span>
+                  <span class="chip-name" data-i18n="thEditorial">白瓷</span>
+                  <span class="chip-hex">#FFFEFA</span>
                 </button>
                 <button type="button" class="paper-chip" data-set-theme="sepia">
-                  <span class="chip-sample" style="background: #f8f1e2; color: #3b342b; border-color: #ded7c8">Aa</span>
+                  <span class="chip-sample" style="background: #faf4e7; color: #302b23; border-color: #ded7c8">Aa</span>
                   <span class="chip-name" data-i18n="thSepia">暖纸</span>
-                  <span class="chip-hex">#F8F1E2</span>
+                  <span class="chip-hex">#FAF4E7</span>
                 </button>
                 <button type="button" class="paper-chip" data-set-theme="mist">
-                  <span class="chip-sample" style="background: #eff6f0; color: #293c35; border-color: #d3dcd6">Aa</span>
-                  <span class="chip-name" data-i18n="thMist">青纸</span>
-                  <span class="chip-hex">#EFF6F0</span>
+                  <span class="chip-sample" style="background: #edf4ee; color: #22322d; border-color: #d3dcd6">Aa</span>
+                  <span class="chip-name" data-i18n="thMist">青雾</span>
+                  <span class="chip-hex">#EDF4EE</span>
                 </button>
                 <button type="button" class="paper-chip" data-set-theme="graphite">
-                  <span class="chip-sample" style="background: #242a2b; color: #d8dbd5; border-color: #414646">Aa</span>
-                  <span class="chip-name" data-i18n="thGraphite">深灰</span>
-                  <span class="chip-hex">#242A2B</span>
+                  <span class="chip-sample" style="background: #242925; color: #e6e3d9; border-color: #414646">Aa</span>
+                  <span class="chip-name" data-i18n="thGraphite">墨夜</span>
+                  <span class="chip-hex">#242925</span>
                 </button>
                 <button type="button" class="paper-chip" data-set-theme="frost">
                   <span class="chip-sample" style="background: #edf4fb; color: #25374b; border-color: #d1dae2">Aa</span>
@@ -420,7 +428,7 @@
         <div class="container">
           <div class="dl-head">
             <h2 data-i18n="downloadTitle">下载</h2>
-            <p data-i18n="downloadSub">Windows 10 / 11（64 位），已内置离线版面模型。</p>
+            <p data-i18n="downloadSub">Windows 10 / 11（64 位）· 内置离线版面模型</p>
           </div>
 
           <div class="dl-grid">
@@ -466,8 +474,37 @@
             </div>
           </div>
 
+          <div id="mac-download" hidden>
+            <h3>macOS 14+</h3>
+            <p data-i18n="macGuide">在苹果菜单的「关于本机」里查看芯片。打开磁盘映像，将 Lede 拖到「应用程序」。此版本尚未通过 Apple 公证，首次打开时系统可能会阻止运行。</p>
+            <div class="dl-grid">
+              <div class="dl-card">
+                <h3>Mac · Apple Silicon</h3>
+                <p class="dl-desc" data-i18n="macArmDesc">适用于 M 系列芯片。</p>
+                <a id="card-macArm-link" class="btn btn-primary" href="https://github.com/xumuxi142857/Lede/releases/latest" target="_blank" rel="noopener noreferrer">
+                  <span id="card-macArm-name">Apple Silicon · .dmg</span>
+                </a>
+                <div class="download-route" id="card-macArm-route" hidden>
+                  <span id="card-macArm-source"></span>
+                  <a id="card-macArm-alt" target="_blank" rel="noopener noreferrer" hidden></a>
+                </div>
+              </div>
+              <div class="dl-card">
+                <h3>Mac · Intel</h3>
+                <p class="dl-desc" data-i18n="macIntelDesc">适用于搭载 Intel 处理器的 Mac。</p>
+                <a id="card-macIntel-link" class="btn btn-secondary" href="https://github.com/xumuxi142857/Lede/releases/latest" target="_blank" rel="noopener noreferrer">
+                  <span id="card-macIntel-name">Intel · .dmg</span>
+                </a>
+                <div class="download-route" id="card-macIntel-route" hidden>
+                  <span id="card-macIntel-source"></span>
+                  <a id="card-macIntel-alt" target="_blank" rel="noopener noreferrer" hidden></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="dl-foot">
-            <span data-i18n="otherPlatforms">macOS / Linux 可从源码通过 start.sh 或 Docker 运行。</span>
+            <span data-i18n="otherPlatforms">也可以用 start.sh 或 Docker 从源码运行。</span>
             <a
               id="checksum-link"
               href="https://github.com/xumuxi142857/Lede/releases/latest"
@@ -497,7 +534,7 @@
 
           <details class="faq-item">
             <summary data-i18n="q3">关掉窗口后程序去哪了？</summary>
-            <p data-i18n="a3">点 × 会收到右下角系统托盘，单击恢复窗口，右键可打开数据目录、重启或退出。</p>
+            <p data-i18n="a3">Windows 上点 × 会收到系统托盘，单击图标可恢复窗口。Mac 上关闭窗口或按 ⌘Q 即可退出。</p>
           </details>
 
           <details class="faq-item">
@@ -507,7 +544,7 @@
 
           <details class="faq-item">
             <summary data-i18n="q5">怎样查看更新或稍后再提醒？</summary>
-            <p data-i18n="a5">有新正式版时，书库会显示更新内容，阅读时只在顶栏提示。可选「明天提醒」或「跳过此版」。在「设置 → 版本与更新」可手动检查或关闭自动检查。下载后先从系统托盘退出 Lede，升级便携版时请保留原来的 data 文件夹。</p>
+            <p data-i18n="a5">有新正式版时，书库会显示更新内容，阅读时只在顶栏提示。可选「明天提醒」或「跳过此版」。在「设置 → 版本与更新」可手动检查或关闭自动检查。升级前请退出 Lede，升级便携版时请保留原来的 data 文件夹。</p>
           </details>
         </div>
       </section>
@@ -527,6 +564,6 @@
     </footer>
 
     <script type="application/json" id="site-release">null</script>
-    <script src="./app.js?v=downloads-1" defer></script>
+    <script src="./app.js?v=desktop-070" defer></script>
   </body>
 </html>

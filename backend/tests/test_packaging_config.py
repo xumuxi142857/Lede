@@ -15,6 +15,28 @@ from lede.main import create_app
 from lede.services.model_manager import ModelManager, ModelSpec
 
 
+def test_launcher_bypasses_cached_root_without_changing_runtime_origin(tmp_path, monkeypatch):
+    launcher = Path(__file__).resolve().parents[2] / "packaging" / "windows" / "launcher.py"
+    entry = runpy.run_path(str(launcher))
+    origin = "http://127.0.0.1:8421"
+    build_url = entry["_ui_url"]
+    assert build_url(origin + "/") == f"{origin}/?v={entry['__version__']}"
+    monkeypatch.setitem(build_url.__globals__, "__version__", "1.2.3")
+    entry["_write_runtime"](tmp_path, origin, 8421, tmp_path, mode="browser")
+    requests = []
+    opened = []
+
+    def health(url, timeout):
+        requests.append(url)
+        return {"ok": True}
+
+    monkeypatch.setitem(build_url.__globals__, "_http_get_json", health)
+    monkeypatch.setattr(entry["webbrowser"], "open", opened.append)
+    assert entry["_activate_running_instance"](tmp_path)
+    assert requests == [origin + "/api/health"]
+    assert opened == [origin + "/?v=1.2.3"]
+
+
 def test_desktop_download_preserves_existing_backup_on_interruption(tmp_path, monkeypatch):
     launcher = Path(__file__).resolve().parents[2] / "packaging" / "windows" / "launcher.py"
     bridge_factory = runpy.run_path(str(launcher))["_make_desktop_bridge"]
@@ -452,3 +474,72 @@ def test_job_queue_process_paper_reads_arxiv_id_and_completes(tmp_path: Path, mo
     assert seen_existing == ["", "2501.12345v2"]
 
 
+
+
+def test_mac_library_is_outside_bundle_and_native_picker_can_cancel(tmp_path, monkeypatch):
+    import sys
+    from lede.win_shell import pick_directory
+
+    monkeypatch.setattr(app_config, "is_frozen", lambda: True)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("LEDE_DATA_DIR", raising=False)
+    state = tmp_path / "Library" / "Application Support" / "Lede"
+    assert app_config.get_state_dir() == state.resolve()
+    assert app_config.resolve_data_dir() == ((state / "data").resolve(), "default")
+    assert app_config.can_change_data_dir() and not app_config.is_portable()
+    results = iter([(str(tmp_path / "我的论文"),), None])
+
+    def choose(mode, **kwargs):
+        assert mode == 42 and kwargs == {"directory": str(tmp_path), "allow_multiple": False}
+        return next(results)
+
+    view = SimpleNamespace(windows=[SimpleNamespace(create_file_dialog=choose)], FileDialog=SimpleNamespace(FOLDER=42))
+    monkeypatch.setitem(sys.modules, "webview", view)
+    assert pick_directory("选择", tmp_path) == str(tmp_path / "我的论文")
+    assert pick_directory("选择", tmp_path) is None
+
+
+def test_mac_desktop_starts_cocoa_without_windows_tray(tmp_path, monkeypatch):
+    import sys
+
+    entry = runpy.run_path(str(Path(__file__).resolve().parents[2] / "packaging/windows/launcher.py"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    started = {}
+    created = {}
+
+    def create(title, url, **kwargs):
+        created.update(title=title, url=url, **kwargs)
+        return SimpleNamespace()  # registering Windows-only close handlers would fail
+
+    view = SimpleNamespace(settings={}, create_window=create, start=lambda **kwargs: started.update(kwargs))
+    monkeypatch.setitem(sys.modules, "webview", view)
+    assert not entry["_run_desktop_window"]("http://127.0.0.1:8421", 8421, tmp_path, tmp_path, Path())
+    assert created["title"] == "Lede" and "?v=" in created["url"]
+    assert started["gui"] == "cocoa" and not started["private_mode"]
+    assert view.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"]
+
+
+def test_desktop_release_assembles_only_the_complete_version(tmp_path):
+    import pytest
+
+    module = runpy.run_path(str(Path(__file__).resolve().parents[2] / "packaging/release.py"))
+    version = module["version_for_build"]()
+    assert version == module["version_for_build"]("v" + version)
+    with pytest.raises(ValueError):
+        module["version_for_build"]("v999.0.0")
+    files = [
+        f"Lede-Setup-{version}-win64.exe", f"Lede-Portable-{version}-win64.zip",
+        f"Lede-Setup-{version}-macos-arm64.dmg", f"Lede-Setup-{version}-macos-x86_64.dmg",
+    ]
+    checksum = tmp_path / "SHA256SUMS.txt"
+    for name in files:
+        with pytest.raises(ValueError):
+            module["assemble"](tmp_path, version)
+        assert not checksum.exists()
+        (tmp_path / name).write_bytes(name.encode())
+    module["assemble"](tmp_path, version)
+    assert checksum.read_text().splitlines() == [
+        f"{hashlib.sha256(name.encode()).hexdigest()}  {name}" for name in files
+    ]
+    assert "macOS" in (tmp_path / "notes.md").read_text(encoding="utf-8")

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BookOpen, Highlighter, Keyboard, Languages, Maximize2, Mouse, NotebookPen, PanelRight, RotateCcw, ZoomIn } from 'lucide-react';
+import { primaryKey } from '../../platform';
 import { useI18n } from '../../i18n';
 import { ModalDialog } from './ModalDialog';
 
@@ -27,12 +28,12 @@ export function ShortcutsModal({
     [['[', ']'], t.reader.scIntensity],
     [['Space'], t.reader.scSpace],
     [['Shift', lang === 'zh' ? '点击' : 'Click'], t.reader.scShiftClick],
-    [['Ctrl', 'F'], t.reader.scFind],
-    [['Ctrl', lang === 'zh' ? '滚轮' : 'Wheel'], t.reader.scZoom],
+    [[primaryKey, 'F'], t.reader.scFind],
+    [[primaryKey, lang === 'zh' ? '滚轮' : 'Wheel'], t.reader.scZoom],
     [[lang === 'zh' ? '两侧滚轮' : 'Margin wheel'], t.reader.pageWidth],
     [[lang === 'zh' ? '双击留白' : 'Double-click margin'], lang === 'zh' ? '恢复页宽' : 'Reset width'],
-    [['Ctrl', '+ / −'], lang === 'zh' ? '放大或缩小' : 'Zoom in or out'],
-    [['Ctrl', '0'], t.reader.scZoomReset],
+    [[primaryKey, '+ / −'], lang === 'zh' ? '放大或缩小' : 'Zoom in or out'],
+    [[primaryKey, '0'], t.reader.scZoomReset],
   ];
 
   const windowGroup: Array<[string[], string]> = [

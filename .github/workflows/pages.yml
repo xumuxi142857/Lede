@@ -8,9 +8,7 @@ on:
       - "docs/**"
       - "packaging/site/**"
       - ".github/workflows/pages.yml"
-  workflow_run:
-    workflows: ["Release Windows"]
-    types: [completed]
+  workflow_call:
   release:
     types: [published]
   workflow_dispatch:
@@ -27,7 +25,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -66,7 +63,7 @@ jobs:
             sudo -n sysctl -w net.ipv4.tcp_congestion_control=bbr || true
           fi
 
-      - name: Sync latest Windows release to COS and verify public downloads
+      - name: Sync latest desktop release to COS and verify public downloads
         id: sync
         timeout-minutes: 55
         env:

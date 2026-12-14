@@ -276,14 +276,17 @@
   text-wrap: balance;
 }
 
-/* Keep natural spacing when lines are short relative to the type size. */
-.lede-prose[data-align="auto"] .lede-spread-body p { hyphens: auto; }
-@container paper-sheet (min-width: 56em) {
-  .lede-prose[data-columns="two"][data-align="auto"] .lede-spread-body p {
-    text-align: justify;
-    text-justify: inter-word;
-  }
+/* A wide page can still contain two short measures. Keep the inter-word
+   spacing of the chosen font and let the browser find nicer line endings.
+   Native hyphenation never changes the stored text, selection or offsets. */
+.lede-prose[data-align="auto"] .lede-spread-body p {
+  text-align: start;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  hyphenate-limit-chars: 8 4 3;
 }
+.lede-prose .lede-cite, .lede-prose .lede-word[data-acronym] { hyphens: none; }
+.lede-prose .lede-spread-body p { orphans: 2; widows: 2; }
 .lede-prose[data-align="justify"] p {
   text-align: justify;
   text-justify: inter-word;
@@ -353,9 +356,11 @@
   text-decoration-line: underline;
   text-decoration-style: dotted;
   text-decoration-color: var(--vocab-underline);
-  text-decoration-thickness: 1.5px;
+  text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
+.lede-word[data-known]:not(:hover) .lede-vocab-mark { text-decoration: none; }
+.lede-word:hover .lede-vocab-mark { text-decoration-color: var(--accent); }
 
 .lede-hl-amber { background-color: var(--hl-amber); border-radius: 2px; }
 .lede-hl-sage { background-color: var(--hl-sage); border-radius: 2px; }
@@ -497,8 +502,6 @@
   overflow-wrap: anywhere;
 }
 .lede-reader-tools [role="group"]:not(.lede-tones) > button { min-block-size: 28px; }
-.lede-top-presets button { min-width: 32px; }
-.lede-top-presets button[aria-pressed="true"],
 .lede-preview-presets button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-contrast);

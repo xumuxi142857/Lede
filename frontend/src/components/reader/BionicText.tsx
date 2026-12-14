@@ -30,6 +30,7 @@ export interface ClickedSentenceInfo {
 export interface ClickedCitationInfo {
   keys: string[];
   sourceBlockId: string;
+  startOffset: number;
   rect: DOMRect;
 }
 
@@ -37,6 +38,7 @@ export interface ClickedFigureInfo {
   figKey: string;
   label: string;
   sourceBlockId: string;
+  startOffset: number;
   rect: DOMRect;
 }
 
@@ -46,6 +48,8 @@ export interface FindMatchSpan {
   active: boolean;
 }
 
+export type FootnoteInfo = { blockId: string; startOffset: number; rect: DOMRect; text: string };
+
 interface BionicTextProps {
   paperId: string;
   blockId: string;
@@ -53,6 +57,8 @@ interface BionicTextProps {
   isSample?: boolean;
   bionicEnabled: boolean;
   raisedOffsets?: ReadonlySet<number>;
+  footnotes?: ReadonlyMap<string, string>;
+  onFootnote?: (info: FootnoteInfo) => void;
   fixation: FixationOptions;
   knownRefs: ReadonlySet<string>;
   knownFigures?: ReadonlySet<string>;
@@ -95,6 +101,8 @@ export const BionicText = memo(function BionicText({
   isSample,
   bionicEnabled,
   raisedOffsets,
+  footnotes,
+  onFootnote,
   fixation,
   knownRefs,
   knownFigures,
@@ -189,14 +197,14 @@ export const BionicText = memo(function BionicText({
               className={`lede-cite ${findHitClass(node.start, node.end, findMatches)}`}
               onMouseEnter={(e) =>
                 onCitationInteract(
-                  { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
+                  { keys: node.keys, sourceBlockId: blockId, startOffset: node.start, rect: e.currentTarget.getBoundingClientRect() },
                   'hover',
                 )
               }
               onClick={(e) => {
                 e.stopPropagation();
                 onCitationInteract(
-                  { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
+                  { keys: node.keys, sourceBlockId: blockId, startOffset: node.start, rect: e.currentTarget.getBoundingClientRect() },
                   'click',
                 );
               }}
@@ -204,7 +212,7 @@ export const BionicText = memo(function BionicText({
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   onCitationInteract(
-                    { keys: node.keys, sourceBlockId: blockId, rect: e.currentTarget.getBoundingClientRect() },
+                    { keys: node.keys, sourceBlockId: blockId, startOffset: node.start, rect: e.currentTarget.getBoundingClientRect() },
                     'click',
                   );
                 }
@@ -229,7 +237,7 @@ export const BionicText = memo(function BionicText({
                   {
                     figKey: node.figKey,
                     label: node.raw,
-                    sourceBlockId: blockId,
+                    sourceBlockId: blockId, startOffset: node.start,
                     rect: e.currentTarget.getBoundingClientRect(),
                   },
                   'hover',
@@ -241,7 +249,7 @@ export const BionicText = memo(function BionicText({
                   {
                     figKey: node.figKey,
                     label: node.raw,
-                    sourceBlockId: blockId,
+                    sourceBlockId: blockId, startOffset: node.start,
                     rect: e.currentTarget.getBoundingClientRect(),
                   },
                   'click',
@@ -254,7 +262,7 @@ export const BionicText = memo(function BionicText({
                     {
                       figKey: node.figKey,
                       label: node.raw,
-                      sourceBlockId: blockId,
+                      sourceBlockId: blockId, startOffset: node.start,
                       rect: e.currentTarget.getBoundingClientRect(),
                     },
                     'click',
@@ -285,6 +293,8 @@ export const BionicText = memo(function BionicText({
                 className="lede-word"
                 data-sample-word={isSample && SAMPLE_WORDS[blockId]?.includes(tok.text) ? 'true' : undefined}
                 data-active-word={isActive ? 'true' : undefined}
+                data-acronym={/^[A-Z]{2,}s?$/.test(tok.text) || undefined}
+                data-known={tokVocab?.known || undefined}
                 title={tokVocab?.meaning}
                 onClick={(e) => handleWordMouseClick(e, tok.text, tok.start, tok.end, tokVocab, tokHighlight?.id)}
               >
@@ -318,6 +328,10 @@ export const BionicText = memo(function BionicText({
           }
 
           const Tag = tok.kind === 'number' && raisedOffsets?.has(tok.start) ? 'sup' : 'span';
+          const note = Tag === 'sup' && onFootnote && footnotes?.get(tok.text);
+          const openNote = note ? (el: HTMLElement) => onFootnote?.({
+            blockId, text: note, startOffset: Math.max(0, tok.start - 1), rect: el.getBoundingClientRect(),
+          }) : undefined;
           const slices = mergeRangeDecorations(tok.text, tok.start, highlights, vocabs);
           return slices.map((sl) => {
             const cls = [
@@ -331,6 +345,12 @@ export const BionicText = memo(function BionicText({
             return (
               <Tag
                 key={sl.start}
+                role={openNote ? 'button' : undefined}
+                tabIndex={openNote ? 0 : undefined}
+                onClick={openNote && (e => { if (!wasDragged()) openNote(e.currentTarget); })}
+                onKeyDown={openNote && (e => {
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNote(e.currentTarget); }
+                })}
                 className={cls || undefined}
                 data-os={sl.start}
                 data-oe={sl.end}

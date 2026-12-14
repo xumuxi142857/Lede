@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS papers (
     pdf_filename TEXT NOT NULL DEFAULT '',
     pdf_sha256 TEXT NOT NULL DEFAULT '',
     last_block_id TEXT NOT NULL DEFAULT '',
+    last_read_excerpt TEXT NOT NULL DEFAULT '',
     scroll_ratio REAL NOT NULL DEFAULT 0.0,
     note_md TEXT NOT NULL DEFAULT '',
     body_text TEXT NOT NULL DEFAULT '',
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS vocab_entries (
     pos TEXT NOT NULL DEFAULT '',
     meaning TEXT NOT NULL,
     source_sentence TEXT NOT NULL,
+    mastery TEXT NOT NULL DEFAULT 'new' CHECK (mastery IN ('new', 'learning', 'known')),
     created_at TEXT NOT NULL
 );
 
@@ -180,6 +182,12 @@ class Database:
     def init_schema(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            vocab_fields = {r[1] for r in conn.execute("PRAGMA table_info(vocab_entries)")}
+            if "mastery" not in vocab_fields:
+                conn.execute(
+                    "ALTER TABLE vocab_entries ADD COLUMN mastery TEXT NOT NULL DEFAULT 'new' "
+                    "CHECK (mastery IN ('new', 'learning', 'known'))"
+                )
             # Non-destructive incremental column migrations for v0.1/v0.2 databases.
             paper_cols = {r["name"] for r in conn.execute("PRAGMA table_info(papers)").fetchall()}
             if "pdf_sha256" not in paper_cols:
@@ -189,6 +197,8 @@ class Database:
             for field in ("online_metadata", "llm_metadata"):
                 if field not in paper_cols:
                     conn.execute(f"ALTER TABLE papers ADD COLUMN {field} INTEGER NOT NULL DEFAULT 0")
+            if "last_read_excerpt" not in paper_cols:
+                conn.execute("ALTER TABLE papers ADD COLUMN last_read_excerpt TEXT NOT NULL DEFAULT ''")
             if "last_read_at" not in paper_cols:
                 conn.execute("ALTER TABLE papers ADD COLUMN last_read_at TEXT NOT NULL DEFAULT ''")
                 conn.execute("UPDATE papers SET last_read_at=updated_at WHERE last_block_id <> '' OR scroll_ratio > 0")

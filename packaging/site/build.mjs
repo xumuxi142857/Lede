@@ -16,7 +16,12 @@ function renderDownloads(html, downloads) {
     html = html.replace(new RegExp('(id="' + id + '">)[^<]*'), (_, prefix) => prefix + value);
   }
   setText('release-version', downloads.tag);
-  for (const kind of ['setup', 'portable']) {
+  const kinds = ['setup', 'portable'];
+  if (downloads.macArm && downloads.macIntel) {
+    kinds.push('macArm', 'macIntel');
+    html = html.replace('id="mac-download" hidden', 'id="mac-download"');
+  }
+  for (const kind of kinds) {
     const asset = downloads[kind];
     setLink('hero-' + kind + '-link', asset);
     setLink('card-' + kind + '-link', asset);

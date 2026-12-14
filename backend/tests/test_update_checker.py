@@ -257,3 +257,43 @@ def test_github_offline_preserves_good_mirror_and_no_false_success_for_old_mirro
     failed = check(current="0.6.2")
     assert not failed["ok"] and not failed["github_download_url"]
     assert check()["cached"]
+
+
+def add_mac_assets(replies):
+    for url, prefix in ((COS, MIRROR), (GITHUB, f"{OFFICIAL}/download/v0.7.1")):
+        replies[url] = official("0.7.1", mirror=url == COS)
+        for arch in ("arm64", "x86_64"):
+            name = f"Lede-Setup-0.7.1-macos-{arch}.dmg"
+            replies[url]["assets"].append({
+                "name": name, "state": "uploaded", "size": 140000000,
+                "digest": "sha256:" + "d" * 64, "browser_download_url": f"{prefix}/{name}",
+            })
+
+
+def test_macos_update_cache_respects_architecture_after_migration(feeds, monkeypatch):
+    replies, calls = feeds
+    add_mac_assets(replies)
+    for arch in ("arm64", "x86_64"):
+        monkeypatch.setattr(updates.platform, "machine", lambda: arch)
+        name = f"Lede-Setup-0.7.1-macos-{arch}.dmg"
+        result = asyncio.run(updates.check_for_updates(platform_name="darwin", current_version="0.7.0"))
+        assert result["has_update"] and not result["cached"]
+        assert result["download_url"] == f"{MIRROR}/{name}"
+        assert result["github_download_url"] == f"{OFFICIAL}/download/v0.7.1/{name}"
+        assert asyncio.run(updates.check_for_updates(platform_name="darwin", current_version="0.7.0"))["cached"]
+    assert calls == [COS, COS]
+    assert check(current="0.7.0")["asset_name"] == "Lede-Setup-0.7.1-win64.exe"
+
+
+def test_macos_waits_for_matching_dmg_and_retries_github(feeds, monkeypatch):
+    replies, calls = feeds
+    add_mac_assets(replies)
+    monkeypatch.setattr(updates.platform, "machine", lambda: "x86_64")
+    replies[COS]["assets"].pop()
+    intel = replies[GITHUB]["assets"].pop()
+    check_mac = lambda: asyncio.run(updates.check_for_updates(platform_name="darwin", current_version="0.7.0"))
+    pending = check_mac()
+    assert pending["package_pending"] and not pending["asset_name"]
+    replies[GITHUB]["assets"].append(intel)
+    assert check_mac()["download_url"] == intel["browser_download_url"]
+    assert calls == [COS, GITHUB, COS, GITHUB]

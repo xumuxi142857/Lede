@@ -23,6 +23,21 @@ afterEach(() => {
 });
 
 describe('reading position', () => {
+  it('measures the last visible line once at rest and keeps paper text out of browser storage', async () => {
+    const update = vi.spyOn(api, 'updatePaper').mockResolvedValue(saved);
+    const progress = readingPosition('paper', vi.fn());
+    const cue = vi.fn(() => ({ offset: 45, lineTop: 134, excerpt: 'Article sentence' }));
+    progress.change('b', .3, { top: -8, height: 200 }, cue);
+    progress.change('b', .4, { top: -12, height: 200 }, cue);
+    expect(cue).not.toHaveBeenCalled();
+    await progress.flush();
+    expect(cue).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('paper', { last_block_id: 'b', scroll_ratio: .4, last_read_excerpt: 'Article sentence' });
+    expect(localStorage.getItem('lede.blockPlacement.paper')).not.toContain('Article sentence');
+    expect(progress.line('b', .4)).toEqual({ offset: 45, top: 134 });
+    expect(progress.line('b', .2)).toBeUndefined();
+  });
+
   it('restores the point within a reflowed paragraph only for the matching position', async () => {
     const update = vi.spyOn(api, 'updatePaper').mockResolvedValue(saved);
     const progress = readingPosition('paper', vi.fn());

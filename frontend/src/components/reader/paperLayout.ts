@@ -22,6 +22,24 @@ export function bylineIds(blocks: readonly PaperBlock[]) {
   return ids;
 }
 
+/** Only fold an identifiable affiliation suffix, never an ambiguous author line. */
+export function affiliationStart(text: string) {
+  const match = /(?<=\d)\s+\d{1,2}\s*(?=\p{Lu})/u.exec(text);
+  if (!match || !bylineClue.test(text.slice(match.index))) return;
+  return match.index;
+}
+
+// Link a raised marker only to a unique note on the same source page.
+export function pageFootnotes(blocks: readonly PaperBlock[]) {
+  const notes = new Map<string, string>();
+  for (const b of blocks) {
+    if (b.type !== 'footnote') continue;
+    const key = b.text.match(/^\s*(\d{1,3})(?!\d)/)?.[1];
+    if (key) notes.set(key, notes.has(key) ? '' : b.text);
+  }
+  return notes;
+}
+
 // Old parses flattened superscripts. Only recover sentence-final numbers
 // corroborated by a footnote on the same page, never arbitrary ".1" strings.
 export function pageSuperscripts(blocks: readonly PaperBlock[], bylines?: ReadonlySet<string>) {
@@ -37,7 +55,7 @@ export function pageSuperscripts(blocks: readonly PaperBlock[], bylines?: Readon
     if (bylines?.has(b.id)) {
       // Some versions joined the author line and first affiliation as
       // "…Name1,2 1 University …". Retain every character and its offset.
-      for (const m of b.text.matchAll(/\p{L}(\d{1,2}(?:,\d{1,2})*)(?=, | \d|$)|(?<=\d )(\d{1,2})(?= ?\p{Lu})/gu)) {
+      for (const m of b.text.matchAll(/\p{L} ?(\d{1,2}(?:,\d{1,2})*)(?=, | \d|$)|(?<=\d )(\d{1,2})(?= ?\p{Lu})/gu)) {
         offsets.add(m.index + (m[1] ? m[0].length - m[1].length : 0));
       }
     }

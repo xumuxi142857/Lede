@@ -31,6 +31,13 @@ function dialog(info: UpdateCheckResult, lang: LangId = 'zh') {
 }
 
 describe('update downloads', () => {
+  it.each(['arm64', 'x86_64'])('keeps both verified Mac download routes for %s', arch => {
+    const info = update('Lede-Setup-0.6.0-macos-' + arch + '.dmg');
+    expect(updateLinks(info)).toEqual({ release, china: info.download_url, github: info.github_download_url, sha256 });
+    expect(dialog(info)).toContain('⌘Q');
+    expect(dialog(info, 'en')).toContain('Applications');
+  });
+
   it.each([setup, portable])('offers the matching China link first and GitHub second for %s', name => {
     const info = update(name);
     expect(updateLinks(info)).toEqual({ release, china: info.download_url, github: info.github_download_url, sha256 });

@@ -236,8 +236,9 @@ export function PdfComparePane({
     (async () => {
       try {
         const [pdfjs, workerMod] = await Promise.all([
-          import('pdfjs-dist'),
-          import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+          // macOS 14's WebKit lacks some built-ins used by the modern PDF.js worker.
+          import('pdfjs-dist/legacy/build/pdf.mjs'),
+          import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
         ]);
         pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
         if (cancelled) return;

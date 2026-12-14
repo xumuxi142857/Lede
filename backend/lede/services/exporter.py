@@ -70,7 +70,7 @@ def export_vocab_markdown(entries: list[dict]) -> str:
     for item in entries:
         phon = f" `{item['phonetic']}`" if item.get("phonetic") else ""
         pos = f" *{item['pos']}*" if item.get("pos") else ""
-        lines.append(f"- **{item['term']}**{phon}{pos} — {item['meaning']}")
+        lines.append(f"- **{item['term']}**{phon}{pos} — {item['meaning']} · {item.get('mastery', 'new')}")
         if item.get("source_sentence"):
             src = item.get("paper_title", "")
             suffix = f" ({src})" if src else ""
@@ -82,7 +82,7 @@ def export_vocab_markdown(entries: list[dict]) -> str:
 def export_vocab_csv(entries: list[dict]) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["term", "lemma", "phonetic", "pos", "meaning", "source_sentence", "paper_title", "created_at"])
+    writer.writerow(["term", "lemma", "phonetic", "pos", "meaning", "source_sentence", "paper_title", "created_at", "mastery"])
     for item in entries:
         writer.writerow(
             [
@@ -94,6 +94,7 @@ def export_vocab_csv(entries: list[dict]) -> bytes:
                 item.get("source_sentence", ""),
                 item.get("paper_title", ""),
                 item.get("created_at", ""),
+                item.get("mastery", "new"),
             ]
         )
     # UTF-8 with BOM so Excel on Windows displays Chinese meanings cleanly on double-click.

@@ -95,7 +95,7 @@ def list_papers(
             [*params, limit if limit is not None else -1, offset],
         ).fetchall()
         recent = conn.execute(
-            f"SELECT {SUMMARY_COLUMNS} FROM papers p WHERE last_read_at <> '' "
+            f"SELECT {SUMMARY_COLUMNS}, p.last_read_excerpt FROM papers p WHERE last_read_at <> '' "
             "AND parse_status='ready' AND reading_status <> 'done' ORDER BY last_read_at DESC LIMIT 1"
         ).fetchone()
         ids = [r["id"] for r in rows]
@@ -133,5 +133,8 @@ def list_papers(
         }
         return {
             "items": items, "counts": counts, "total": total,
-            "continue_reading": _serialize_paper_row(conn, recent, relations, compact=True) if recent else None,
+            "continue_reading": {
+                **_serialize_paper_row(conn, recent, relations, compact=True),
+                "last_read_excerpt": recent["last_read_excerpt"],
+            } if recent else None,
         }

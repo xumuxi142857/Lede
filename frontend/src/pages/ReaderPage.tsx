@@ -40,6 +40,7 @@ import type {
   WordTranslationResult,
 } from '../api/types';
 import { BIONIC_PREFS_VERSION, DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
+import { findSentenceAtOffset } from '../bionic/tokenizer';
 import { extractCaptionFigureKey } from '../bionic/inlineParser';
 import type { HighlightRange, VocabRange } from '../bionic/segmentMerger';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
@@ -52,15 +53,18 @@ import {
   type ClickedSentenceInfo,
   type ClickedWordInfo,
   type FindMatchSpan,
+  type FootnoteInfo,
 } from '../components/reader/BionicText';
 import { NotesSidebar } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { PaperPreview } from '../components/reader/PaperPreview';
-import { bylineIds, pageStarts, pageSuperscripts } from '../components/reader/paperLayout';
+import { ReadingAside, recallSentence } from '../components/reader/ReadingAside';
+import { contextParts } from './vocabContext';
+import { affiliationStart, bylineIds, pageFootnotes, pageStarts, pageSuperscripts } from '../components/reader/paperLayout';
 import { FigureActions } from '../components/reader/ReaderFigure';
 import { ReaderOutline } from '../components/reader/ReaderOutline';
 import { readerLayout, type Panel } from '../components/reader/readerLayout';
-import { readingPosition } from '../components/reader/readingPosition';
+import { readingPosition, visibleLine } from '../components/reader/readingPosition';
 import { readerSize, wheelSteps, zoomAnchor } from '../components/reader/readerZoom';
 import { marginGesture, MAX_WIDTH, minWidthPercent, setWidthPreference, sheetWidth, WIDTH_STEP } from '../components/reader/readerWidth';
 import { ReaderTopBar } from '../components/reader/ReaderTopBar';
@@ -285,6 +289,7 @@ export function ReaderPage({
     setSyncedPdf((prev) => ({ pageIdx, bbox, seq: prev.seq + 1 }));
   }, []);
   const [flashedBlockId, setFlashedBlockId] = useState('');
+  const [affiliations, setAffiliations] = useState(false);
   const [refsExpanded, setRefsExpanded] = useState(false);
   const [returnBlockId, setReturnBlockId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
@@ -299,6 +304,7 @@ export function ReaderPage({
     error: string;
     errorCode: string;
   } | null>(null);
+  const [footnote, setFootnote] = useState<FootnoteInfo | null>(null);
   const [selAnchor, setSelAnchor] = useState<SelectionAnchor | null>(null);
   const [commentComposer, setCommentComposer] = useState<{
     anchor: SelectionAnchor;
@@ -507,6 +513,7 @@ export function ReaderPage({
   const [oneLinerSaving, setOneLinerSaving] = useState(false);
 
   const dismissFloating = useCallback(() => {
+    setFootnote(null);
     setWordState(null);
     setSelAnchor(null);
     setCommentComposer(null);
@@ -516,7 +523,34 @@ export function ReaderPage({
     setActiveHl(null);
   }, []);
 
-  const floatingOpen = Boolean(wordState || selAnchor || commentComposer || sentenceState || citationState || figureState || activeHl);
+  const floatingOpen = Boolean(footnote || wordState || selAnchor || commentComposer || sentenceState || citationState || figureState || activeHl);
+
+  const readingTarget = wordState?.info ?? sentenceState ?? footnote;
+  const reference = (figureState?.locked && figureState.info) || (citationState?.locked && citationState.info);
+  const sourceId = readingTarget?.blockId ?? (reference ? reference.sourceBlockId : '');
+  const sourceOffset = readingTarget?.startOffset ?? (reference ? reference.startOffset : 0);
+  const sourceForJump = useRef<{ id: string; offset: number } | null>(null);
+  const recall = useCallback((id: string, offset: number) => {
+    const block = blockRefs.current.get(id);
+    const stage = scrollRef.current;
+    if (block && stage) recallSentence(block, blockTextMap.current.get(id) ?? '', offset, stage);
+  }, []);
+  const backToSentence = useCallback(() => {
+    dismissFloating();
+    if (sourceId) recall(sourceId, sourceOffset);
+  }, [dismissFloating, recall, sourceId, sourceOffset]);
+
+  // Passive hover previews must not displace a lookup the reader deliberately opened.
+  const holdPreview = useRef(false);
+  holdPreview.current = Boolean(sourceId || selAnchor || commentComposer || activeHl);
+  const handleFootnote = useCallback((info: FootnoteInfo) => {
+    dismissFloating();
+    setFootnote(info);
+  }, [dismissFloating]);
+
+  useEffect(() => {
+    if (!isActive) dismissFloating();
+  }, [isActive, dismissFloating]);
 
   const wasDragged = useCallback(() => didDragRef.current, []);
 
@@ -655,10 +689,13 @@ export function ReaderPage({
         if (container && el) {
           const cRect = container.getBoundingClientRect();
           const word = vocabId && el.querySelector('[data-vocab-id="' + CSS.escape(vocabId) + '"]')?.closest<HTMLElement>('.lede-word');
-          const eRect = (word || el).getBoundingClientRect();
+          const line = resumeRatio === undefined ? undefined : position.line(blockId, resumeRatio);
+          const token = line && el.querySelector<HTMLElement>('[data-os="' + line.offset + '"]');
+          const eRect = (word || token || el).getBoundingClientRect();
           // Use the same probe as the scroll handler when resuming, so repeated
           // close/reopen cycles do not drift back a paragraph each time.
-          const resumeOffset = resumeRatio === undefined ? undefined : position.blockTop(blockId, resumeRatio, eRect.height);
+          const resumeOffset = resumeRatio === undefined ? undefined :
+            line && token ? line.top : position.blockTop(blockId, resumeRatio, eRect.height);
           const offset = resumeOffset ?? (word ? cRect.height * 0.4 : instant ? 138 : target?.type === 'heading' ? 132 : cRect.height * 0.28);
           const nextTop = Math.max(0, container.scrollTop + eRect.top - cRect.top - offset);
           container.scrollTo({ top: nextTop, behavior: instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
@@ -715,7 +752,7 @@ export function ReaderPage({
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!isActive || preview || document.querySelector('dialog[open]')) return;
+      if (!isActive || preview || document.querySelector('dialog[open]') || e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setFindOpen(true);
@@ -741,12 +778,12 @@ export function ReaderPage({
           setLightbox(null);
           return;
         }
+        if (floatingOpen) return backToSentence();
         if (findOpen) {
           setFindOpen(false);
           setFindQuery('');
           return;
         }
-        if (floatingOpen) return dismissFloating();
         if (layout.overlay && lastPanel) return changePanel(lastPanel, false);
         if (focusMode) toggleFocusMode();
         return;
@@ -798,7 +835,7 @@ export function ReaderPage({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releasePeek);
     };
-  }, [dismissFloating, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel, focusMode, figureVisible, floatingOpen]);
+  }, [backToSentence, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel, focusMode, figureVisible, floatingOpen]);
 
   // Listen on the active reader, including its toolbar and margins. The PDF
   // and the enlarged figure each own a separate, non-passive wheel listener.
@@ -890,17 +927,33 @@ export function ReaderPage({
       if (!blk) return;
       const el = blockRefs.current.get(blk.id);
       if (!el) return;
-      const r = el.getBoundingClientRect();
-      const dist = Math.max(0, r.top - probeY, probeY - r.bottom);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestBlock = blk;
+      // A paragraph spanning columns has a bounding box that includes
+      // unrelated text. Only the individual fragments locate a real line.
+      for (const r of el.getClientRects()) {
+        const dist = Math.max(0, r.top - probeY, probeY - r.bottom);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestBlock = blk;
+        }
       }
     };
     // After a long outline jump the observer still reports the previous
     // viewport for one frame. The destination must participate immediately.
     if (requestedSection.current) measure(blockIndex.get(requestedSection.current));
     for (const id of nearbyBlocks.current) measure(blockIndex.get(id));
+    // After a rapid page jump, the previous observer set can include a
+    // fragmented paragraph beyond the probe. Hit-test the visible columns
+    // before falling back to a full walk of a potentially long paper.
+    if (bestDist > 20 && sheetRef.current) {
+      const sheet = sheetRef.current.getBoundingClientRect();
+      for (const fraction of [.27, .73, .5]) {
+        const hit = document.elementsFromPoint(sheet.left + sheet.width * fraction, probeY)
+          .find(el => sheetRef.current?.contains(el) && el.hasAttribute('data-block-id'));
+        const id = hit?.getAttribute('data-block-id');
+        if (id) measure(blockIndex.get(id));
+        if (bestDist === 0) break;
+      }
+    }
     if (bestDist > container.clientHeight) {
       for (const blk of content.blocks) measure(blk);
     }
@@ -941,7 +994,18 @@ export function ReaderPage({
     if (progressBar.current) progressBar.current.style.transform = `scaleX(${ratio})`;
     const rect = blockRefs.current.get(bestBlock.id)?.getBoundingClientRect();
     position.change(container.scrollTop < 2 ? '' : bestBlock.id, ratio,
-      rect && { top: rect.top - containerTop, height: rect.height });
+      rect && { top: rect.top - containerTop, height: rect.height }, () => {
+        const block = blockRefs.current.get(bestBlock.id);
+        const text = blockTextMap.current.get(bestBlock.id) ?? '';
+        const box = container.getBoundingClientRect();
+        const section = blockIndex.get(tocByBlock.get(bestBlock.id) ?? '')?.text ?? '';
+        const line = block && box.width ? visibleLine(block, box.top + 140) : undefined;
+        const offset = line ? Number(line.dataset.os) : undefined;
+        const words = text && text !== section
+          ? findSentenceAtOffset(text, offset ?? 0, new Set(bestBlock.raised_offsets)).cleanText : '';
+        const excerpt = ['p. ' + (bestBlock.page_idx + 1), section.slice(0, 64), words.slice(0, 220)].filter(Boolean).join('  ·  ');
+        return { offset, lineTop: line ? line.getBoundingClientRect().top - box.top : undefined, excerpt };
+      });
   };
 
   useEffect(() => {
@@ -973,7 +1037,7 @@ export function ReaderPage({
       return;
     }
     // Dispatch a real click after the last PATCH completes. App also handles
-    // downloads through the native Windows save dialog.
+    // downloads through the native save dialog.
     const link = document.createElement('a');
     link.href = `/api/papers/${encodeURIComponent(paperId)}/export`;
     link.download = '';
@@ -1004,7 +1068,7 @@ export function ReaderPage({
     const m = new Map<string, VocabRange[]>();
     for (const v of vocab) {
       const list = m.get(v.block_id) ?? [];
-      list.push({ id: v.id, start: v.start_offset, end: v.end_offset, meaning: v.meaning });
+      list.push({ id: v.id, start: v.start_offset, end: v.end_offset, meaning: v.meaning, known: v.mastery === 'known' });
       m.set(v.block_id, list);
     }
     return m;
@@ -1116,12 +1180,12 @@ export function ReaderPage({
       });
       try {
         const res = await api.translateSelection({ paper_id: paperId, text, context });
-        setSentenceState((cur) => (cur && cur.sourceText === text ? { ...cur, loading: false, result: res } : cur));
+        setSentenceState((cur) => (cur && cur.rect === rect ? { ...cur, loading: false, result: res } : cur));
       } catch (err) {
         const code = err instanceof ApiError ? err.code : 'ERROR';
         const message = err instanceof Error ? err.message : 'Translation failed';
         setSentenceState((cur) =>
-          cur && cur.sourceText === text ? { ...cur, loading: false, error: message, errorCode: code } : cur,
+          cur && cur.rect === rect ? { ...cur, loading: false, error: message, errorCode: code } : cur,
         );
       }
     },
@@ -1137,6 +1201,9 @@ export function ReaderPage({
 
   const handleCitationInteract = useCallback(
     (info: ClickedCitationInfo, trigger: 'hover' | 'click') => {
+      if (trigger === 'hover' && holdPreview.current) return;
+      if (trigger === 'click') dismissFloating();
+      else setFigureState(null);
       const entries = info.keys.map((k) => refMap.get(k)).filter((x): x is ReferenceItem => Boolean(x));
       if (entries.length === 0) return;
       setCitationState((cur) => {
@@ -1144,7 +1211,7 @@ export function ReaderPage({
         return { info, entries, locked: trigger === 'click' };
       });
     },
-    [refMap],
+    [refMap, dismissFloating],
   );
 
   const handleProseMouseUp = () => {
@@ -1285,7 +1352,7 @@ export function ReaderPage({
         last.blocks.push(blk);
       }
     }
-    return groups.map(group => ({ ...group, superscripts: pageSuperscripts(group.blocks, authorBlocks) }));
+    return groups.map(group => ({ ...group, footnotes: pageFootnotes(group.blocks), superscripts: pageSuperscripts(group.blocks, authorBlocks) }));
   }, [bodyBlocks, paper?.title, authorBlocks]);
   const refBlocks = useMemo(
     () => (content?.blocks ?? []).filter((b) => b.section === 'references' && b.type === 'reference'),
@@ -1357,6 +1424,9 @@ export function ReaderPage({
 
   const handleFigureInteract = useCallback(
     (info: ClickedFigureInfo, trigger: 'hover' | 'click') => {
+      if (trigger === 'hover' && holdPreview.current) return;
+      if (trigger === 'click') dismissFloating();
+      else setCitationState(null);
       const figure = figureMap.get(info.figKey);
       const blk = figure ?? captionBlocks.get(info.figKey) ?? blockIndex.get(info.sourceBlockId);
       if (!blk) return;
@@ -1370,7 +1440,7 @@ export function ReaderPage({
         return { info, block: blk, locked: trigger === 'click' };
       });
     },
-    [figureMap, blockIndex, captionBlocks, showFigureSource],
+    [figureMap, blockIndex, captionBlocks, showFigureSource, dismissFloating],
   );
 
   const handleQuoteToNote = useCallback(
@@ -1497,7 +1567,7 @@ export function ReaderPage({
     fontSynthesisWeight: prefs.fontFamily.startsWith('local:') ? 'auto' : 'none',
     '--reader-font': resolveReadingFont(prefs.fontFamily).cssVar,
     '--reader-size': `${prefs.fontSize}px`,
-    '--reader-leading': String(isTwoCol ? Math.max(1.52, Number((prefs.lineHeight - 0.08).toFixed(2))) : prefs.lineHeight),
+    '--reader-leading': String(isTwoCol ? Math.max(1.52, Number((prefs.lineHeight - 0.04).toFixed(2))) : prefs.lineHeight),
     '--reader-measure': `${prefs.measure}ch`,
     '--bionic-weight': String(bionicWeight),
     '--bionic-tail-pct': `${Math.round(Math.max(0.76, Math.min(1, prefs.tailOpacity)) * 100)}%`,
@@ -1540,7 +1610,7 @@ export function ReaderPage({
     >
       <ReaderTopBar
         paperId={paperId}
-        title={paper?.title ?? '…'}
+        title={content?.toc.find(item => item.block_id === activeTocId)?.text || paper?.title || '…'}
         readingStatus={paper?.reading_status}
         onCycleStatus={cyclePaperStatus}
         currentPage={activePageIdx}
@@ -1575,7 +1645,6 @@ export function ReaderPage({
         prefs={prefs}
         onPrefsChange={updatePrefs}
         pageWidth={pageWidth}
-        onWidthStep={resizePaper}
         theme={theme}
         onThemeChange={onThemeChange}
         onBack={onBack}
@@ -1656,6 +1725,7 @@ export function ReaderPage({
             // trigger the selection toolbar or the cross-paragraph warning.
             if (e.detail > 1 && e.target === e.currentTarget) e.preventDefault();
             if (!(e.target as HTMLElement).closest('[data-floating-overlay="true"]')) {
+              setFootnote(null);
               setSelAnchor(null);
               setWordState(null);
               setSentenceState(null);
@@ -1728,6 +1798,7 @@ export function ReaderPage({
                       </span>
                     )}
                     {paper.doi && <span className="truncate text-[var(--ink-faint)]">DOI {paper.doi}</span>}
+                    {bodyPages[0]?.pageIdx === 0 && pageDivider(bodyPages[0].blocks[0])}
                   </div>
                   <h1
                     className="font-semibold tracking-[-0.018em] text-[var(--ink)]"
@@ -1735,7 +1806,7 @@ export function ReaderPage({
                   >
                     {paper.title}
                   </h1>
-                  {paper.authors.length > 0 && (
+                  {paper.authors.length > 0 && !authorBlocks.size && (
                     <div className="lede-authors flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[var(--ink-secondary)]">
                       {paper.authors.map((author, idx) => (
                         <span key={`${author}-${idx}`} className="inline-flex items-center gap-1">
@@ -1807,7 +1878,7 @@ export function ReaderPage({
                 <div className="lede-pages">
                   {bodyPages.map((group) => (
                     <section key={group.pageIdx} className="lede-spread">
-                      {pageDivider(group.blocks[0])}
+                      {group.pageIdx > 0 && pageDivider(group.blocks[0])}
                       <div className="lede-spread-body">
                         {group.blocks.map((blk) => {
                           const isWideAsset =
@@ -1905,6 +1976,8 @@ export function ReaderPage({
                     }
 
                     const byline = authorBlocks.has(blk.id);
+                    const foldAt = byline && !blkVocab.length && !blkHighlights.length && !blkPinned.length &&
+                      !findSpansByBlock.has(blk.id) ? affiliationStart(blk.text) : undefined;
                     const wrapCls = byline
                       ? 'lede-byline'
                       : blk.type === 'abstract'
@@ -1924,10 +1997,12 @@ export function ReaderPage({
                           <BionicText
                             paperId={paperId}
                             blockId={blk.id}
-                            text={blk.text}
+                            text={foldAt !== undefined && !affiliations ? blk.text.slice(0, foldAt) : blk.text}
                             isSample={paper.is_sample}
                             bionicEnabled={!byline && prefs.preset !== 'off'}
                             raisedOffsets={group.superscripts.get(blk.id)}
+                            footnotes={byline || blk.type === 'footnote' ? undefined : group.footnotes}
+                            onFootnote={handleFootnote}
                             fixation={fixationOpts}
                             knownRefs={knownRefs}
                             knownFigures={knownFigures}
@@ -1944,6 +2019,12 @@ export function ReaderPage({
                           />
                         </p>
 
+                        {foldAt !== undefined && (
+                          <button type="button" aria-expanded={affiliations} className="lede-affiliations"
+                            onClick={() => setAffiliations(open => !open)}>
+                            {t.vocab.affiliations}{affiliations ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          </button>
+                        )}
                         {/* Pinned per-sentence contextual translations folded subtly below block */}
                         {blkPinned.length > 0 && (
                           <div className="lede-ui-reset mt-2.5 space-y-1.5">
@@ -2101,7 +2182,10 @@ export function ReaderPage({
               onClick={() => {
                 const target = returnBlockId;
                 setReturnBlockId(null);
-                jumpToBlock(target);
+                const source = sourceForJump.current;
+                sourceForJump.current = null;
+                if (source?.id === target) recall(target, source.offset);
+                else jumpToBlock(target);
               }}
               className="fixed bottom-5 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-popover)] hover:bg-[var(--accent-hover)]"
             >
@@ -2193,17 +2277,21 @@ export function ReaderPage({
         )}
       </div>
 
-      {/* Floating Word Lookup Popover */}
+      {footnote && (
+        <ReadingAside anchor={footnote.rect} width={340} kind="footnote" onReturn={backToSentence}>
+          <div className="lede-aside-label">{t.vocab.footnote}</div>
+          <p className="lede-aside-example" lang="en">{footnote.text}</p>
+        </ReadingAside>
+      )}
+
+      {/* Word lookup */}
       {wordState && (
-        <div
-          data-floating-overlay="true"
-          style={clampFloatingPosition(wordState.info.rect, 320, 178, false)}
-          className="fixed z-40 w-[320px] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3.5 text-[13px] shadow-[var(--shadow-popover)]"
-        >
+        <ReadingAside anchor={wordState.info.rect} width={320} kind="word" onReturn={backToSentence}>
+          <div className="lede-aside-label">{t.vocab.inContext}</div>
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-baseline gap-1.5">
               <span
-                className="text-[16.5px] font-semibold text-[var(--ink)]"
+                className="lede-lookup-word font-semibold text-[var(--ink)]"
                 style={{ fontFamily: 'var(--font-reading-serif)' }}
               >
                 {wordState.result?.word || wordState.info.word}
@@ -2228,7 +2316,7 @@ export function ReaderPage({
               </button>
               <button
                 type="button"
-                onClick={() => setWordState(null)}
+                onClick={backToSentence}
                 aria-label="Close"
                 className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
               >
@@ -2272,7 +2360,11 @@ export function ReaderPage({
                     {wordState.result.note}
                   </p>
                 )}
-                <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2.5">
+                {wordState.info.sentence && <p className="lede-aside-example" lang="en">
+                  {contextParts(wordState.info.sentence, wordState.info.word, wordState.result.lemma || '').map((part, i) =>
+                    i % 2 ? <mark key={i}>{part}</mark> : part)}
+                </p>}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
                   {wordState.saveError ? <span role="alert" className="text-[11px] text-[var(--danger)]">{wordState.saveError}</span> :
                     <span className="text-[11px] text-[var(--ink-faint)]">
                       {wordState.result.model === 'vocab' ? t.vocab.title : wordState.result.cached ? t.reader.cached : wordState.result.model}
@@ -2307,7 +2399,7 @@ export function ReaderPage({
               </>
             )
           )}
-        </div>
+        </ReadingAside>
       )}
 
       {/* Quick popover when clicking an existing highlight (recolor / comment / delete inline) */}
@@ -2515,11 +2607,7 @@ export function ReaderPage({
 
       {/* Floating Sentence / Selection Translation Popover */}
       {sentenceState && (
-        <div
-          data-floating-overlay="true"
-          style={clampFloatingPosition(sentenceState.rect, 400, 196, false)}
-          className="fixed z-40 w-[min(92vw,400px)] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-4 text-[13px] shadow-[var(--shadow-popover)]"
-        >
+        <ReadingAside anchor={sentenceState.rect} width={400} kind="translation" onReturn={backToSentence}>
           <div className="flex items-center justify-between text-[11.5px] font-medium text-[var(--accent)]">
             <span className="inline-flex items-center gap-1.5">
               <Languages className="h-3.5 w-3.5" />
@@ -2527,7 +2615,7 @@ export function ReaderPage({
             </span>
             <button
               type="button"
-              onClick={() => setSentenceState(null)}
+              onClick={backToSentence}
               aria-label="Close"
               className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
             >
@@ -2587,7 +2675,7 @@ export function ReaderPage({
               </>
             )
           )}
-        </div>
+        </ReadingAside>
       )}
 
       {/* In-app Ctrl+F Find Bar */}
@@ -2656,13 +2744,8 @@ export function ReaderPage({
 
       {/* Inline Figure / Table / Algorithm Hover & Click Preview */}
       {figureState && figureState.block.asset_url && (
-        <div
-          data-floating-overlay="true"
-          data-figure-preview=""
-          onMouseLeave={() => !figureState.locked && setFigureState(null)}
-          style={clampFloatingPosition(figureState.info.rect, 400, 290, true)}
-          className="fixed z-40 w-[min(92vw,400px)] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3 text-[12px] shadow-[var(--shadow-popover)]"
-        >
+        <ReadingAside anchor={figureState.info.rect} width={400} kind="figure" onReturn={backToSentence}
+          onLeave={figureState.locked ? undefined : () => setFigureState(null)}>
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-semibold text-[var(--accent)]">{figureState.info.label}</span>
             <div className="flex items-center gap-2">
@@ -2670,6 +2753,7 @@ export function ReaderPage({
                 type="button"
                 onClick={() => {
                   const src = figureState.info.sourceBlockId;
+                  sourceForJump.current = { id: src, offset: figureState.info.startOffset };
                   const target = figureState.block.id;
                   setFigureState(null);
                   jumpToBlock(target, src);
@@ -2680,7 +2764,7 @@ export function ReaderPage({
               </button>
               <button
                 type="button"
-                onClick={() => setFigureState(null)}
+                onClick={backToSentence}
                 aria-label="Close preview"
                 className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)]"
               >
@@ -2694,27 +2778,23 @@ export function ReaderPage({
               alt={figureState.block.caption || figureState.info.label}
               onClick={() => {
                 openLightbox(figureState.block.asset_url!, figureState.block.caption || '');
-                setFigureState(null);
+                if (!figureState.locked) setFigureState(null);
               }}
               className="mx-auto block max-h-48 max-w-full cursor-zoom-in object-contain"
             />
           </div>
           {figureState.block.caption && (
-            <p className="mt-2 line-clamp-3 leading-relaxed text-[var(--ink-secondary)]">
+            <p className={figureState.locked ? 'lede-aside-example' : 'mt-2 line-clamp-3 leading-relaxed text-[var(--ink-secondary)]'}>
               {figureState.block.caption}
             </p>
           )}
-        </div>
+        </ReadingAside>
       )}
 
       {/* Inline Citation Hover / Click Preview */}
       {citationState && (
-        <div
-          data-floating-overlay="true"
-          onMouseLeave={() => !citationState.locked && setCitationState(null)}
-          style={clampFloatingPosition(citationState.info.rect, 380, 148, true)}
-          className="fixed z-40 w-[min(92vw,380px)] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3.5 text-[12.5px] shadow-[var(--shadow-popover)]"
-        >
+        <ReadingAside anchor={citationState.info.rect} width={380} kind="citation" onReturn={backToSentence}
+          onLeave={citationState.locked ? undefined : () => setCitationState(null)}>
           <div className="max-h-48 space-y-2.5 overflow-y-auto">
             {citationState.entries.map((entry) => (
               <div key={entry.key} className="space-y-1">
@@ -2726,6 +2806,7 @@ export function ReaderPage({
                   type="button"
                   onClick={() => {
                     const src = citationState.info.sourceBlockId;
+                    sourceForJump.current = { id: src, offset: citationState.info.startOffset };
                     setCitationState(null);
                     jumpToBlock(entry.block_id, src);
                   }}
@@ -2736,7 +2817,7 @@ export function ReaderPage({
               </div>
             ))}
           </div>
-        </div>
+        </ReadingAside>
       )}
 
       {/* Interactive zoomable & pannable figure lightbox */}

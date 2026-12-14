@@ -1,0 +1,5 @@
+-r ../../backend/requirements.txt
+# Native CPython 3.12 wheels for both Intel and Apple silicon.
+onnxruntime==1.23.2
+pyinstaller==6.22.3
+pywebview==6.2.1

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lede.config import AppConfig
+from lede.db import Database
 from lede.main import create_app
 from lede.services.llm_client import (
     LLMClient,
@@ -30,6 +31,44 @@ def _make_config(tmp_path: Path) -> AppConfig:
         layout_model_env_path="",
         max_upload_bytes=10 * 1024 * 1024,
     )
+
+
+def test_upgrade_062_preserves_word_and_reading_position(tmp_path: Path):
+    db = Database(tmp_path / "legacy.db")
+    db.init_schema()
+    with db.connect() as conn:
+        conn.execute("ALTER TABLE vocab_entries DROP COLUMN mastery")
+        conn.execute("ALTER TABLE papers DROP COLUMN last_read_excerpt")
+        conn.execute(
+            "INSERT INTO papers(id, title, last_block_id, created_at, updated_at) VALUES ('p', 'Test', 'b', '', '')"
+        )
+        conn.execute(
+            "INSERT INTO vocab_entries(id, paper_id, block_id, start_offset, end_offset, term, meaning, "
+            "source_sentence, created_at) VALUES ('v', 'p', 'b', 2, 7, 'trace', '记录', 'A trace.', '')"
+        )
+    db.init_schema()
+    db.init_schema()
+    with db.connect() as conn:
+        record = conn.execute("SELECT id, mastery, meaning, start_offset FROM vocab_entries").fetchone()
+        assert tuple(record) == ("v", "new", "记录", 2)
+        assert tuple(conn.execute("SELECT last_block_id, last_read_excerpt FROM papers").fetchone()) == ("b", "")
+
+
+def test_spa_entry_points_do_not_cache_the_previous_build(tmp_path: Path):
+    dist = tmp_path / "frontend"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text('<script src="/assets/index-new.js"></script>', encoding="utf-8")
+    (dist / "assets" / "index-new.js").write_text("new", encoding="utf-8")
+    with TestClient(create_app(_make_config(tmp_path), frontend_dist=dist)) as client:
+        for route in ("/", "/?v=0.6.2", "/index.html", "/vocab?paper=abc", "/papers/abc"):
+            response = client.get(route)
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "no-store"
+            assert "index-new.js" in response.text
+        asset = client.get("/assets/index-new.js")
+        assert asset.text == "new"
+        assert "no-store" not in asset.headers.get("cache-control", "")
+        assert client.get("/api/missing").status_code == 404
 
 
 def test_normalize_chat_url_and_json_stripping():
@@ -165,6 +204,17 @@ def test_end_to_end_api_collections_translate_cache_vocab_search_and_backup(tmp_
         assert client.patch(f"/api/papers/{pid}", json={"reading_status": "done"}).json()["reading_status"] == "done"
         assert client.patch(f"/api/papers/{pid}", json={"scroll_ratio": 0.40}).json()["reading_status"] == "done"
 
+        # Only the resume card needs a short preview, never the entire library list.
+        assert client.get("/api/papers").json()["continue_reading"] is None  # finished papers stay hidden
+        cue = {
+            "reading_status": "reading", "last_block_id": "p1-b2",
+            "scroll_ratio": 0.3, "last_read_excerpt": "p. 1 · A trace.",
+        }
+        assert client.patch(f"/api/papers/{pid}", json=cue).status_code == 200
+        library = client.get("/api/papers").json()
+        assert library["continue_reading"]["last_read_excerpt"] == cue["last_read_excerpt"]
+        assert "last_read_excerpt" not in library["items"][0]
+
         # Highlight, pinned translation, vocab & exports
         hl = client.post(
             f"/api/papers/{pid}/highlights",
@@ -185,7 +235,7 @@ def test_end_to_end_api_collections_translate_cache_vocab_search_and_backup(tmp_
                 "source_sentence": "Vocal prosody helps.",
             },
         ).json()
-        assert "mastered" not in v  # intentionally omitted from Lede's minimal vocab model
+        assert v["mastery"] == "new"
         endpoint = "/api/vocab/" + v["id"]
         assert client.patch(endpoint, json={"meaning": "  "}).status_code == 422
         assert client.patch(endpoint, json={"meaning": " 语音韵律 "}).status_code == 200
@@ -194,6 +244,11 @@ def test_end_to_end_api_collections_translate_cache_vocab_search_and_backup(tmp_
         assert client.get("/api/vocab", params={"q": "%"}).json()["total"] == 0
         assert client.patch("/api/vocab/missing", json={"meaning": "x"}).status_code == 404
 
+        assert client.patch(endpoint + "/mastery", json={"mastery": "invalid"}).status_code == 422
+        assert client.patch(endpoint + "/mastery", json={"mastery": "learning"}).status_code == 200
+        assert client.get("/api/vocab?mastery=new").json()["total"] == 0
+        assert client.get("/api/vocab?mastery=learning").json()["items"][0]["meaning"] == "语音韵律"
+        assert "语音韵律" not in client.get("/api/vocab/export?mastery=new").text
         csv_resp = client.get("/api/vocab/export?format=csv")
         assert csv_resp.status_code == 200
         assert csv_resp.content.startswith(b"\xef\xbb\xbf")  # UTF-8 BOM for Windows Excel
@@ -227,6 +282,7 @@ def test_end_to_end_api_collections_translate_cache_vocab_search_and_backup(tmp_
         assert restore.json()["papers"] == 1
         assert client.get("/api/papers").json()["counts"]["total"] == 1
         assert client.get("/api/vocab").json()["total"] == 1
+        assert client.get("/api/vocab").json()["items"][0]["mastery"] == "learning"
         # Original secret and local model file untouched
         assert app.state.services.settings_store.load().llm.api_key == secret
         assert (cfg.models_dir / "dummy.onnx").read_bytes() == b"model-data"

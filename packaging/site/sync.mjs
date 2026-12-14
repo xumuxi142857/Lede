@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { bucket, latestRelease, verifyMirror } from './downloads.mjs';
 
-const kinds = ['setup', 'portable', 'checksum'];
+// Keep historical Windows-only releases usable during the transition.
+function packageKinds(downloads) {
+  const [major, minor] = downloads.tag.slice(1).split('.').map(Number);
+  return major > 0 || minor >= 7 || downloads.macArm || downloads.macIntel
+    ? ['setup', 'portable', 'macArm', 'macIntel'] : ['setup', 'portable'];
+}
 const manifestUrl = bucket + '/latest.json';
 const partSize = 1024 * 1024;
 const retryable = new Set(['RequestTimeout', 'SlowDown', 'ETIMEDOUT', 'ECONNRESET', 'ESOCKETTIMEDOUT']);
@@ -99,7 +104,7 @@ export async function createUploader() {
 }
 
 function releaseAssets(release, downloads) {
-  return kinds.map(kind => {
+  return [...packageKinds(downloads), 'checksum'].map(kind => {
     const item = downloads[kind];
     const asset = item && release.assets.find(a => a.name === item.name && a.state === 'uploaded');
     if (!asset || !/^sha256:[0-9a-f]{64}$/.test(asset.digest) || asset.size !== item.size) {
@@ -158,9 +163,12 @@ export async function syncRelease(release, downloads, cache, put, request = fetc
 
   // Independent transfers can overlap on a slow route to Shanghai. Wait for
   // both even on failure, so a retry only needs to fill the remaining gap.
-  const packages = await Promise.allSettled([syncFile('setup'), syncFile('portable')]);
-  const failed = packages.find(p => p.status === 'rejected');
-  if (failed) throw Error(packages.filter(p => p.status === 'rejected').map(p => p.reason.message).join(' / '));
+  const kinds = packageKinds(downloads);
+  for (let i = 0; i < kinds.length; i += 2) {
+    const packages = await Promise.allSettled(kinds.slice(i, i + 2).map(syncFile));
+    const failed = packages.filter(p => p.status === 'rejected');
+    if (failed.length) throw Error(failed.map(p => p.reason.message).join(' / '));
+  }
   await syncFile('checksum');
 
   if (previous !== manifest) {

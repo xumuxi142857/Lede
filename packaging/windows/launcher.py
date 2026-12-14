@@ -1,4 +1,4 @@
-"""Windows desktop entrypoint for Lede (standalone pywebview window + system tray)."""
+"""Shared Lede desktop entrypoint for Windows (Edge + tray) and macOS (Cocoa)."""
 from __future__ import annotations
 
 import argparse
@@ -35,6 +35,7 @@ os.environ["LEDE_SKIP_DEFAULT_APP"] = "1"
 
 import uvicorn  # noqa: E402
 
+from lede import __version__  # noqa: E402
 from lede.config import (  # noqa: E402
     FRONTEND_DIST_DIR,
     get_bundle_root,
@@ -106,6 +107,14 @@ def _show_error_box(title: str, message: str) -> None:
         user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
         user32.MessageBoxW.restype = ctypes.c_int
         user32.MessageBoxW(None, message, title, 0x10)  # MB_ICONERROR
+    elif sys.platform == "darwin":
+        from AppKit import NSAlert, NSApplication
+
+        NSApplication.sharedApplication()
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(title)
+        alert.setInformativeText_(message)
+        alert.runModal()
     else:
         print(f"{title}: {message}", file=sys.stderr)
 
@@ -206,6 +215,12 @@ def _write_runtime(
     _runtime_file(state_dir).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def _ui_url(origin: str) -> str:
+    # Existing installations may have cached "/" before the server started
+    # sending no-store. Keep the origin (and local preferences) unchanged.
+    return f"{origin.rstrip('/')}/?v={urllib.parse.quote(__version__, safe='')}"
+
+
 def _activate_running_instance(state_dir: Path) -> bool:
     path = _runtime_file(state_dir)
     if not path.is_file():
@@ -223,6 +238,14 @@ def _activate_running_instance(state_dir: Path) -> bool:
     if not health or health.get("ok") is not True:
         return False
 
+    if sys.platform == "darwin" and mode == "desktop":
+        from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
+
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(info["pid"]))
+        if app is not None:
+            app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+            return True
+
     if sys.platform == "win32" and mode == "desktop" and tray_hwnd:
         user32 = ctypes.windll.user32
         user32.IsWindow.argtypes = [wintypes.HWND]
@@ -236,7 +259,7 @@ def _activate_running_instance(state_dir: Path) -> bool:
             user32.PostMessageW(tray_hwnd, show_msg, 0, 0)
             return True
 
-    webbrowser.open(url)
+    webbrowser.open(_ui_url(url))
     return True
 
 
@@ -636,6 +659,8 @@ def _run_desktop_window(
     state_dir: Path,
     data_dir: Path,
     icon_path: Path,
+    *,
+    verify_ui: bool = False,
 ) -> bool:
     import webview
 
@@ -651,7 +676,7 @@ def _run_desktop_window(
 
     window = webview.create_window(
         "Lede",
-        url,
+        _ui_url(url),
         js_api=bridge,
         width=1360,
         height=860,
@@ -695,10 +720,10 @@ def _run_desktop_window(
         except Exception:
             pass
 
-    window.events.closing += _on_closing
-
     tray_thread = None
     if sys.platform == "win32":
+        window.events.closing += _on_closing
+
         def _on_tray_ready(hwnd: int) -> None:
             tray_hwnd_holder[0] = hwnd
             _write_runtime(state_dir, url, port, data_dir, tray_hwnd=hwnd, mode="desktop")
@@ -711,7 +736,7 @@ def _run_desktop_window(
                 "icon_path": icon_path,
                 "desktop_mode": True,
                 "on_primary": _show_window,
-                "on_open_browser": lambda: webbrowser.open(url),
+                "on_open_browser": lambda: webbrowser.open(_ui_url(url)),
                 "on_open_data": lambda: open_directory(data_dir),
                 "on_request_exit": _request_exit,
                 "on_ready": _on_tray_ready,
@@ -724,16 +749,39 @@ def _run_desktop_window(
     storage_dir = state_dir / "webview"
     storage_dir.mkdir(parents=True, exist_ok=True)
     start_kwargs: dict = {
-        "private_mode": False,
+        "private_mode": verify_ui,
         "storage_path": str(storage_dir),
     }
     if icon_path.is_file():
         start_kwargs["icon"] = str(icon_path)
     if sys.platform == "win32":
         start_kwargs["gui"] = "edgechromium"
+    elif sys.platform == "darwin":
+        start_kwargs["gui"] = "cocoa"
 
+    ui_ready = threading.Event()
+
+    def _verify_and_close() -> None:
+        try:
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline:
+                if window.evaluate_js(
+                    "!!(document.querySelector('#root button') && "
+                    "window.pywebview?.api?.save_download && window.pywebview?.api?.open_external)"
+                ):
+                    ui_ready.set()
+                    break
+                time.sleep(0.2)
+        finally:
+            allow_close.set()
+            window.destroy()
+
+    if verify_ui:
+        start_kwargs["func"] = _verify_and_close
     try:
         webview.start(**start_kwargs)
+        if verify_ui and not ui_ready.is_set():
+            raise RuntimeError("The reader or the native file bridge did not load.")
     finally:
         if tray_hwnd_holder[0]:
             _close_tray_window(tray_hwnd_holder[0])
@@ -747,6 +795,7 @@ def _run_smoke_test(
     allow_missing_model: bool,
     allow_no_webview: bool,
     report_path: Path | None = None,
+    verify_ui: bool = False,
 ) -> int:
     import onnxruntime  # noqa: F401
     import pypdfium2  # noqa: F401
@@ -788,12 +837,26 @@ def _run_smoke_test(
         assert model_status, "Missing model status response"
         if not allow_missing_model and model_status.get("state") != "ready":
             raise RuntimeError(f"Bundled model is not ready: {model_status}")
-        with urllib.request.urlopen(f"{url}/", timeout=3.0) as resp:
+        with urllib.request.urlopen(_ui_url(url), timeout=3.0) as resp:
             body = resp.read().decode("utf-8", errors="replace")
             assert resp.status == 200 and '<div id="root">' in body, "Frontend index.html missing"
+            assert resp.headers.get("Cache-Control") == "no-store", "Frontend entry page may be cached across upgrades"
+        if verify_ui:
+            from lede.config import SAMPLE_DIR
+            from lede.services.layout_detector import LayoutDetector
+
+            # Exercise both native libraries, not just their Python wrappers.
+            with pypdfium2.PdfDocument(SAMPLE_DIR / "source.pdf") as pdf:
+                page = pdf[0]
+                bitmap = page.render(scale=1.25)
+                regions = LayoutDetector().detect(bitmap.to_pil(), Path(model_status["path"]))
+                if not regions:
+                    raise RuntimeError("No text regions detected on the sample PDF.")
+            _run_desktop_window(url, port, cfg.data_dir.parent, cfg.data_dir, Path(), verify_ui=True)
         report = json.dumps(
             {
                 "ok": True,
+                "ui_verified": verify_ui,
                 "version": health.get("version"),
                 "webview": webview_version or "skipped",
                 "model_state": model_status.get("state"),
@@ -835,14 +898,17 @@ def main() -> int:
         default=None,
         help="Optional JSON file path capturing --smoke-test output.",
     )
-    args = parser.parse_args()
+    parser.add_argument("--smoke-webview", action="store_true", help="Exercise native window during smoke test.")
+    args = parser.parse_args([a for a in sys.argv[1:] if not a.startswith("-psn_")])
 
+    _ensure_stdio()
     if args.smoke_test:
         try:
             return _run_smoke_test(
                 allow_missing_model=args.allow_missing_model,
                 allow_no_webview=args.allow_no_webview,
                 report_path=args.smoke_report,
+                verify_ui=args.smoke_webview,
             )
         except Exception as exc:
             err_payload = json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
@@ -853,13 +919,23 @@ def main() -> int:
                 print(err_payload, file=sys.stderr)
             return 1
 
-    _ensure_stdio()
     state_dir = get_state_dir()
     log_path = _configure_logging(state_dir)
 
     state_hash = hashlib.sha256(str(state_dir).lower().encode("utf-8")).hexdigest()[:12]
     instance_mutex = 0
     installer_mutex = 0
+    mac_lock = None
+    if sys.platform == "darwin":
+        import fcntl
+
+        mac_lock = (state_dir / "instance.lock").open("a")
+        try:
+            fcntl.flock(mac_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            mac_lock.close()
+            _activate_running_instance(state_dir)
+            return 0
     if sys.platform == "win32":
         instance_mutex, exists = _acquire_mutex(f"Local\\LedePaperReader_{state_hash}")
         if exists:
@@ -910,13 +986,16 @@ def main() -> int:
                     icon_path=icon_path,
                 )
             except Exception as exc:
+                if sys.platform == "darwin":
+                    # Without a tray, falling back silently would leave an orphaned server.
+                    raise
                 LOGGER.exception("Desktop WebView failed; falling back to browser mode: %s", exc)
                 use_browser = True
 
         if use_browser:
             _write_runtime(state_dir, url, port, cfg.data_dir, mode="browser")
             if not args.no_browser:
-                webbrowser.open(url)
+                webbrowser.open(_ui_url(url))
             if sys.platform == "win32":
                 browser_restart = [False]
 
@@ -928,8 +1007,8 @@ def main() -> int:
                     data_dir=cfg.data_dir,
                     icon_path=icon_path,
                     desktop_mode=False,
-                    on_primary=lambda: webbrowser.open(url),
-                    on_open_browser=lambda: webbrowser.open(url),
+                    on_primary=lambda: webbrowser.open(_ui_url(url)),
+                    on_open_browser=lambda: webbrowser.open(_ui_url(url)),
                     on_open_data=lambda: open_directory(cfg.data_dir),
                     on_request_exit=_browser_exit,
                 )
@@ -952,6 +1031,8 @@ def main() -> int:
             _runtime_file(state_dir).unlink(missing_ok=True)
         except OSError:
             pass
+        if mac_lock is not None:
+            mac_lock.close()
         _release_mutex(installer_mutex)
         _release_mutex(instance_mutex)
 

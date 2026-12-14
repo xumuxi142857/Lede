@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..db import get_descendant_collection_ids, utc_now
-from ..models import VocabCreateRequest, VocabMeaningUpdate
+from ..models import VocabCreateRequest, VocabLevel, VocabMasteryUpdate, VocabMeaningUpdate
 from ..services.exporter import export_vocab_csv, export_vocab_markdown
 from ..state import AppServices, get_services
 
@@ -18,6 +18,7 @@ def _query_vocab(
     *,
     collection_id: str | None = None,
     paper_id: str | None = None,
+    mastery: VocabLevel | None = None,
     q: str | None = None,
     sort: Literal["recent", "alpha"] = "recent",
 ) -> list[dict]:
@@ -33,6 +34,9 @@ def _query_vocab(
             f"v.paper_id IN (SELECT paper_id FROM paper_collections WHERE collection_id IN ({ph}))"
         )
         params.extend(desc)
+    if mastery:
+        clauses.append("v.mastery = ?")
+        params.append(mastery)
     if q and q.strip():
         term = q.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_")
         like = f"%{term}%"
@@ -62,11 +66,12 @@ def list_vocab(
     sort: Literal["recent", "alpha"] = "recent",
     collection_id: str | None = Query(default=None),
     paper_id: str | None = Query(default=None),
+    mastery: VocabLevel | None = None,
     q: str | None = Query(default=None),
     services: AppServices = Depends(get_services),
 ) -> dict:
     with services.db.connect() as conn:
-        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort)
+        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort, mastery=mastery)
         papers = conn.execute(
             "SELECT id, title FROM papers WHERE id IN (SELECT DISTINCT paper_id FROM vocab_entries) "
             "ORDER BY title COLLATE NOCASE"
@@ -147,11 +152,12 @@ def export_vocab(
     format: str = Query(default="md", pattern="^(md|csv)$"),
     collection_id: str | None = Query(default=None),
     paper_id: str | None = Query(default=None),
+    mastery: VocabLevel | None = None,
     q: str | None = Query(default=None),
     services: AppServices = Depends(get_services),
 ) -> Response:
     with services.db.connect() as conn:
-        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort)
+        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort, mastery=mastery)
     if format == "csv":
         return Response(
             content=export_vocab_csv(items),
@@ -169,6 +175,16 @@ def export_vocab(
 def edit_meaning(vocab_id: str, payload: VocabMeaningUpdate, services: AppServices = Depends(get_services)) -> dict:
     with services.db.connect() as conn:
         cur = conn.execute("UPDATE vocab_entries SET meaning = ? WHERE id = ?", (payload.meaning, vocab_id))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
+    return {"ok": True}
+
+
+@router.patch("/{vocab_id}/mastery")
+def edit_mastery(vocab_id: str, payload: VocabMasteryUpdate, services: AppServices = Depends(get_services)) -> dict:
+    # A word can mean different things in different contexts. Never overwrite the other senses.
+    with services.db.connect() as conn:
+        cur = conn.execute("UPDATE vocab_entries SET mastery = ? WHERE id = ?", (payload.mastery, vocab_id))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
     return {"ok": True}

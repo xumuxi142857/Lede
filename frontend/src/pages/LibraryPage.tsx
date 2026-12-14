@@ -58,6 +58,7 @@ interface LibraryPageProps {
   isActive?: boolean;
   onOpenPaper: (paperId: string, opts?: OpenPaperOptions) => void;
   onOpenVocab: (paperId?: string) => void;
+  onReview: () => void;
   onOpenSettings: (focusApiKey?: boolean) => void;
   onPaperDeleted?: (paperId: string) => void;
   onBackgroundPaperReady?: (paperId: string, title: string) => void;
@@ -103,6 +104,7 @@ export function LibraryPage({
   isActive = true,
   onOpenPaper,
   onOpenVocab,
+  onReview,
   onOpenSettings,
   onPaperDeleted,
   onBackgroundPaperReady,
@@ -882,13 +884,24 @@ export function LibraryPage({
         <LibraryUpdateBanner />
 
         <div ref={resultsRef} className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
+          {counts.vocab > 0 && filter.kind === 'all' && statusOverlay === 'all' && !query.trim() && !pageIndex && (
+            <button type="button" onClick={onReview}
+              className="mb-3 inline-flex items-center gap-2 rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-[13px] text-[var(--accent)] hover:bg-[var(--shell-active)]">
+              <BookMarked size={15} />{t.vocab.daily}<ChevronRight size={14} />
+            </button>
+          )}
           {lastRead && filter.kind === 'all' && statusOverlay === 'all' && !query.trim() && !pageIndex && (
             <button type="button"
-              onClick={() => onOpenPaper(lastRead.id, { title: lastRead.title, blockId: lastRead.last_block_id || null })}
+              onClick={() => onOpenPaper(lastRead.id, { title: lastRead.title })}
               className="mb-4 flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-3 text-left transition-colors hover:border-[var(--accent-ring)] hover:bg-[var(--accent-soft)]">
               <BookOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span className="shrink-0 text-[12.5px] font-medium text-[var(--accent)]">{zh ? '继续阅读' : 'Continue reading'}</span>
-              <span className="flex-1 truncate text-[14.5px] font-medium" style={{ fontFamily: 'var(--font-reading-serif)' }}>{lastRead.title}</span>
+              <span className="min-w-0 flex-1" style={{ fontFamily: 'var(--font-reading-serif)' }}>
+                <span className="block truncate text-[16px] font-medium">{lastRead.title}</span>
+                {lastRead.last_read_excerpt && <span className="mt-1 block truncate text-[14px] text-[var(--ink-muted)]">
+                  {lastRead.last_read_excerpt}
+                </span>}
+              </span>
               <span className="text-[12px] tabular-nums text-[var(--ink-muted)]">{Math.round(lastRead.scroll_ratio * 100)}%</span>
               <ChevronRight className="h-4 w-4 shrink-0 text-[var(--accent)]" />
             </button>

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import platform
 import re
 import sys
 import time
@@ -61,8 +62,13 @@ def _matches_platform(name: str, platform_name: str, portable: bool) -> bool:
     return platform_name == "darwin" and lower.endswith(".dmg")
 
 
-def _windows_package(tag: str, portable: bool) -> str:
+def _official_package(tag: str, platform_name: str, portable: bool) -> str:
     version = tag.lstrip("vV")
+    if platform_name == "darwin":
+        arch = platform.machine().lower()
+        if arch not in ("arm64", "x86_64"):
+            raise ValueError("Unsupported macOS architecture")
+        return f"Lede-Setup-{version}-macos-{arch}.dmg"
     return f"Lede-Portable-{version}-win64.zip" if portable else f"Lede-Setup-{version}-win64.exe"
 
 
@@ -119,15 +125,16 @@ def _read_cache(repo: str, platform_name: str, portable: bool, current: str) -> 
     name = data.get("asset_name")
     if not isinstance(name, str):
         return None
-    if name or platform_name == "win32":
+    if name or platform_name in ("win32", "darwin"):
         if not _matches_platform(name, platform_name, portable):
             return None
         if not _valid_size(data.get("asset_size")):
             return None
-    if platform_name == "win32" and repo == DEFAULT_GITHUB_REPO and name != _windows_package(tag, portable):
+    if (platform_name in ("win32", "darwin") and repo == DEFAULT_GITHUB_REPO
+            and name != _official_package(tag, platform_name, portable)):
         return None
     if data["source"] == "cos" and (
-        repo != DEFAULT_GITHUB_REPO or platform_name != "win32" or not _MIRROR_TAG.fullmatch(tag)
+        repo != DEFAULT_GITHUB_REPO or platform_name not in ("win32", "darwin") or not _MIRROR_TAG.fullmatch(tag)
         or not _SHA256.fullmatch(str(data.get("asset_sha256") or ""))
     ):
         return None
@@ -165,7 +172,7 @@ def _release_info(release: dict, *, repo: str, current: str, cached: bool) -> di
         "current_version": current,
         "latest_version": latest,
         "has_update": is_newer_version(latest, current),
-        "package_pending": not name and release["platform"] == "win32",
+        "package_pending": not name and release["platform"] in ("win32", "darwin"),
         "release_url": release_url,
         "download_url": url or release_url,
         "download_source": release["source"],
@@ -215,7 +222,9 @@ async def _fetch_release(
     raw_assets = body.get("assets", [])
     if not isinstance(raw_assets, list):
         raise ValueError("Invalid release assets")
-    expected = _windows_package(tag, portable) if repo == DEFAULT_GITHUB_REPO and platform_name == "win32" else None
+    expected = None
+    if repo == DEFAULT_GITHUB_REPO and platform_name in ("win32", "darwin"):
+        expected = _official_package(tag, platform_name, portable)
     assets = []
     for asset in raw_assets:
         if not isinstance(asset, dict) or asset.get("state") != "uploaded":
@@ -274,8 +283,8 @@ async def check_for_updates(
         if cached is not None:
             return _release_info(cached, repo=repo, current=current_version, cached=True)
 
-    # Never mix releases from a configured fork with the official Windows mirror.
-    sources = ("cos", "github") if repo == DEFAULT_GITHUB_REPO and platform_name == "win32" else ("github",)
+    # Never mix releases from a configured fork with the official mirror.
+    sources = ("cos", "github") if repo == DEFAULT_GITHUB_REPO and platform_name in ("win32", "darwin") else ("github",)
     release = None
     error = ""
     for source in sources:
@@ -317,7 +326,7 @@ async def check_for_updates(
             "error": error,
         }
 
-    # A tag can become visible before both Windows packages have finished uploading.
-    if release["asset_name"] or platform_name != "win32":
+    # A tag can become visible before all platform packages have finished uploading.
+    if release["asset_name"] or platform_name not in ("win32", "darwin"):
         _write_cache(release)
     return _release_info(release, repo=repo, current=current_version, cached=False)

@@ -21,9 +21,20 @@ def open_directory(path: Path) -> None:
 
 
 def pick_directory(title: str, initial_dir: Path | None = None) -> str | None:
-    """Open a native folder picker dialog on Windows and return the selected path."""
+    """Open the desktop folder picker. Cancellation leaves the current path intact."""
+    if sys.platform == "darwin":
+        import webview
+
+        if not webview.windows:
+            raise RuntimeError("Open Lede in its desktop window to choose a directory.")
+        selected = webview.windows[0].create_file_dialog(
+            webview.FileDialog.FOLDER, directory=str(initial_dir or Path.home()), allow_multiple=False,
+        )
+        if not selected:
+            return None
+        return str(selected[0] if isinstance(selected, (list, tuple)) else selected)
     if sys.platform != "win32":
-        raise NotImplementedError("Folder picker dialog is only supported on Windows.")
+        raise NotImplementedError("Folder picker dialog is only supported on Windows and macOS.")
 
     result: list[str | None] = [None]
     error: list[BaseException | None] = [None]

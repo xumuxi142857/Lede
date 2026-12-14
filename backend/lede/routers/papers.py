@@ -543,6 +543,7 @@ def update_paper(
             updates["last_read_at"] = utc_now()
         if payload.last_block_id is not None:
             updates["last_block_id"] = payload.last_block_id
+            updates["last_read_excerpt"] = (payload.last_read_excerpt or "") if payload.last_block_id else ""
         if payload.scroll_ratio is not None:
             updates["scroll_ratio"] = float(payload.scroll_ratio)
             # Auto-promote unread -> reading once user scrolls past 10%; done is strictly manual.

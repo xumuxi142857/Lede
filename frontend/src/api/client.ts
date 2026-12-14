@@ -256,22 +256,27 @@ export const api = {
     return request<SelectionTranslationResult>('/api/translate/selection', jsonInit('POST', body));
   },
 
-  listVocab(params: { collection_id?: string; paper_id?: string; q?: string; sort?: 'recent' | 'alpha' }) {
+  listVocab(params: { mastery?: VocabEntry['mastery']; collection_id?: string; paper_id?: string; q?: string; sort?: 'recent' | 'alpha' }) {
     const qs = new URLSearchParams();
     if (params.sort) qs.set('sort', params.sort);
     if (params.collection_id) qs.set('collection_id', params.collection_id);
     if (params.paper_id) qs.set('paper_id', params.paper_id);
+    if (params.mastery) qs.set('mastery', params.mastery);
     if (params.q) qs.set('q', params.q);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<{ items: VocabEntry[]; total: number; papers: Pick<Paper, 'id' | 'title'>[] }>(`/api/vocab${suffix}`);
   },
 
-  createVocab(body: Omit<VocabEntry, 'id' | 'created_at' | 'paper_title' | 'paper_venue_short' | 'paper_year'>) {
+  createVocab(body: Omit<VocabEntry, 'mastery' | 'id' | 'created_at' | 'paper_title' | 'paper_venue_short' | 'paper_year'>) {
     return request<VocabEntry>('/api/vocab', jsonInit('POST', body));
   },
 
   updateMeaning(id: string, meaning: string) {
     return request<{ ok: boolean }>(`/api/vocab/${encodeURIComponent(id)}`, jsonInit('PATCH', { meaning }));
+  },
+
+  updateMastery(id: string, mastery: VocabEntry['mastery']) {
+    return request<{ ok: boolean }>(`/api/vocab/${encodeURIComponent(id)}/mastery`, jsonInit('PATCH', { mastery }));
   },
 
   deleteVocab(id: string) {

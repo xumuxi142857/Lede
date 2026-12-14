@@ -5,13 +5,13 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    target: 'esnext',
+    target: ['es2022', 'safari17'],
     rollupOptions: {
       output: {
         manualChunks: {
           // Keep the unchanged runtime cacheable across reader UI updates.
           react: ['react', 'react-dom/client'],
-          pdfjs: ['pdfjs-dist'],
+          pdfjs: ['pdfjs-dist/legacy/build/pdf.mjs'],
         },
       },
     },

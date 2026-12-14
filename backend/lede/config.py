@@ -37,7 +37,7 @@ def get_exec_dir() -> Path:
 
 def is_portable() -> bool:
     """Return True when packaged executable sits alongside a portable.flag marker."""
-    return is_frozen() and (get_exec_dir() / "portable.flag").is_file()
+    return sys.platform != "darwin" and is_frozen() and (get_exec_dir() / "portable.flag").is_file()
 
 
 def get_state_dir() -> Path:
@@ -45,6 +45,8 @@ def get_state_dir() -> Path:
     if is_portable():
         return get_exec_dir()
     if is_frozen():
+        if sys.platform == "darwin":
+            return (Path.home() / "Library" / "Application Support" / "Lede").resolve()
         if sys.platform == "win32":
             base = os.getenv("LOCALAPPDATA", "").strip()
             root = Path(base) if base else (Path.home() / "AppData" / "Local")

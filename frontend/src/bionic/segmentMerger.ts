@@ -12,6 +12,7 @@ export interface VocabRange {
   start: number;
   end: number;
   meaning: string;
+  known?: boolean;
 }
 
 export interface DecoratedSlice {

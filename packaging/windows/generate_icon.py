@@ -1,4 +1,4 @@
-"""Generate multi-resolution Lede Windows .ico matching the frontend favicon."""
+"""Generate multi-resolution Lede desktop icons matching the frontend favicon."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,7 @@ FG_COLOR = (250, 249, 245, 255)  # #FAF9F5
 SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 
 FONT_CANDIDATES = (
+    "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
     r"C:\Windows\Fonts\georgiab.ttf",
     r"C:\Windows\Fonts\georgia.ttf",
     r"C:\Windows\Fonts\timesbd.ttf",
@@ -26,7 +27,7 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
                 return ImageFont.truetype(candidate, size=size)
             except OSError:
                 continue
-    return ImageFont.load_default()
+    return ImageFont.load_default(size=size)
 
 
 def render_icon(output_path: Path) -> None:
@@ -45,7 +46,13 @@ def render_icon(output_path: Path) -> None:
     draw.text((x, y), "L", font=font, fill=FG_COLOR)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(output_path, format="ICO", sizes=SIZES)
+    if output_path.suffix == ".icns":
+        # Keep the mark inside the standard inset of macOS Dock icons.
+        dock = Image.new("RGBA", img.size)
+        dock.alpha_composite(img.resize((848, 848), Image.Resampling.LANCZOS), (88, 88))
+        dock.save(output_path, format="ICNS")
+    else:
+        img.save(output_path, format="ICO", sizes=SIZES)
 
 
 def main() -> None:

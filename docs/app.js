@@ -105,16 +105,14 @@
 
   var COPY = {
     zh: {
-      title: 'Lede — 本地英文论文阅读器',
+      title: 'Lede — Stay in the flow of reading.',
       langBtn: 'EN',
       navSpec: '排版',
       navDownload: '下载',
       navFaq: '问答',
-      eyebrow: 'Windows 桌面端 · 本地解析 · MIT 开源',
-      heroLine1: '本地读英文论文。',
-      heroLine2: '词首轻加粗，生词随手查。',
-      heroSub: '导入后先看原 PDF，本机完成排版后切换到精读。',
-      downloadSetup: '下载安装版',
+      eyebrow: release && release.macArm && release.macIntel ? 'Windows 与 macOS · 本地解析 · MIT 开源' : '桌面阅读器 · 本地解析 · MIT 开源',
+      heroSub: '在本机精读英文论文。遇到生词随手查，看完图表，回到刚才那一句。',
+      downloadSetup: 'Windows 安装版',
       downloadPortable: '便携版',
       sourceGitHub: 'GitHub 下载',
       sourceChina: '腾讯云国内下载',
@@ -162,10 +160,10 @@
       treeEmpty: '这篇论文的笔记、高亮和生词会显示在这里。',
       t1Title: '八套纸色，六种字体预设',
       t1Sub: '点下方色卡和字体试读。桌面端还可自选纸张、文字和强调色，检查对比度，并在「Aa → 字体」里预览本机字体。',
-      thEditorial: '白纸',
+      thEditorial: '白瓷',
       thSepia: '暖纸',
-      thMist: '青纸',
-      thGraphite: '深灰',
+      thMist: '青雾',
+      thGraphite: '墨夜',
       thFrost: '霜蓝',
       thBlush: '浅绯',
       thMidnight: '深海',
@@ -185,38 +183,39 @@
       kPdf: '原 PDF',
       kNote: '笔记',
       kFind: '搜本文',
+      macGuide: '在苹果菜单的「关于本机」里查看芯片。打开磁盘映像，将 Lede 拖到「应用程序」。此版本尚未通过 Apple 公证，首次打开时系统可能会阻止运行。',
+      macArmDesc: '适用于 M 系列芯片。',
+      macIntelDesc: '适用于搭载 Intel 处理器的 Mac。',
       downloadTitle: '下载',
-      downloadSub: 'Windows 10 / 11（64 位），已内置离线版面模型。',
+      downloadSub: 'Windows 10 / 11（64 位）· 内置离线版面模型',
       cardSetupTitle: '安装版',
       recommended: '推荐',
       cardSetupDesc: '向导里自选数据目录，免管理员权限，覆盖升级不删论文。',
       cardPortableTitle: '绿色便携版',
       cardPortableDesc: '解压双击即用，数据默认存在同级 data 目录。',
-      otherPlatforms: 'macOS / Linux 可从源码通过 start.sh 或 Docker 运行。',
+      otherPlatforms: '也可以用 start.sh 或 Docker 从源码运行。',
       faqTitle: '问答',
       q1: '完全离线也能用吗？',
       a1: 'PDF 解析、阅读、高亮、笔记和搜索可离线使用。题录联网查询和模型提取默认关闭。查词译句时将所选内容和语境交给你配置的模型，也可连接本机 Ollama。',
       q2: 'Windows 提示“未知发布者”怎么办？',
       a2: '未购商业代码签名，点「更多信息 → 仍要运行」即可。安装包由 GitHub Actions 公开构建，可核对 SHA256SUMS.txt。',
       q3: '关掉窗口后程序去哪了？',
-      a3: '点 × 会收到右下角系统托盘，单击恢复窗口，右键可打开数据目录、重启或退出。',
+      a3: 'Windows 上点 × 会收到系统托盘，单击图标可恢复窗口。Mac 上关闭窗口或按 ⌘Q 即可退出。',
       q4: '支持纯扫描件 PDF 吗？',
       a4: '仅支持带原生文字层的数字版 PDF，纯图片扫描件导入时会提示不支持。',
       q5: '怎样查看更新或稍后再提醒？',
-      a5: '有新正式版时，书库会显示更新内容，阅读时只在顶栏提示。可选「明天提醒」或「跳过此版」。在「设置 → 版本与更新」可手动检查或关闭自动检查。下载后先从系统托盘退出 Lede，升级便携版时请保留原来的 data 文件夹。',
+      a5: '有新正式版时，书库会显示更新内容，阅读时只在顶栏提示。可选「明天提醒」或「跳过此版」。在「设置 → 版本与更新」可手动检查或关闭自动检查。升级前请退出 Lede，升级便携版时请保留原来的 data 文件夹。',
       issues: '反馈',
     },
     en: {
-      title: 'Lede — Local Bionic Paper Reader',
+      title: 'Lede — Stay in the flow of reading.',
       langBtn: '中文',
       navSpec: 'Design',
       navDownload: 'Download',
       navFaq: 'FAQ',
-      eyebrow: 'Windows Desktop · Local-First · MIT',
-      heroLine1: 'Read English papers locally.',
-      heroLine2: 'Light bold leads, instant word lookup.',
-      heroSub: 'Open the original PDF while Lede prepares the reading view on your computer.',
-      downloadSetup: 'Installer',
+      eyebrow: release && release.macArm && release.macIntel ? 'Windows & macOS · Local-First · MIT' : 'Desktop · Local-First · MIT',
+      heroSub: 'Read English papers on your computer. Look up a word, check a figure, and pick up right where you left off.',
+      downloadSetup: 'Windows installer',
       downloadPortable: 'Portable',
       sourceGitHub: 'Download from GitHub',
       alternateSetup: 'China mirror · Installer',
@@ -284,6 +283,9 @@
       kPdf: 'PDF',
       kNote: 'Notes',
       kFind: 'Find',
+      macGuide: 'Check your chip in Apple menu → About This Mac. Open the disk image and drag Lede into Applications. This build is not notarized by Apple, so macOS may block the first launch.',
+      macArmDesc: 'For Macs with an M-series chip.',
+      macIntelDesc: 'For Macs with an Intel processor.',
       downloadTitle: 'Download',
       downloadSub: 'Windows 10 / 11 (64-bit) with offline layout model included.',
       cardSetupTitle: 'Installer',
@@ -291,18 +293,18 @@
       cardSetupDesc: 'Pick your data folder during setup. Upgrades keep all papers intact.',
       cardPortableTitle: 'Portable (.zip)',
       cardPortableDesc: 'Unzip and launch Lede.exe directly. Stores data beside the app.',
-      otherPlatforms: 'On macOS / Linux, run from source via start.sh or Docker.',
+      otherPlatforms: 'Run from source with start.sh or Docker.',
       faqTitle: 'FAQ',
       q1: 'Does it work offline?',
       a1: 'Read, annotate and search offline. Network metadata lookup and model extraction are opt-in. Lookups send selected text and context to your chosen model, which can be local Ollama.',
       q2: 'Why does Windows show SmartScreen?',
       a2: 'Releases are unsigned open-source builds. Pick "More info → Run anyway", or verify SHA256SUMS.txt.',
       q3: 'Where does it go when I close the window?',
-      a3: 'Closing hides Lede to the system tray. Click the icon to reopen, or right-click to open data folder or quit.',
+      a3: 'On Windows, click the tray icon to reopen Lede. On Mac, closing the window or pressing ⌘Q quits the app.',
       q4: 'Are scanned PDFs supported?',
       a4: 'Only digital PDFs with a text layer are supported right now.',
       q5: 'How do I check for updates or defer a reminder?',
-      a5: 'The library shows release notes for new stable versions. While reading, you only see a toolbar notice. Choose “Remind me tomorrow” or “Skip this version”. In Settings you can check manually or turn off automatic checks. Quit Lede from the system tray before upgrading. For portable installs, keep your existing data folder.',
+      a5: 'The library shows release notes for new stable versions. While reading, you only see a toolbar notice. Choose “Remind me tomorrow” or “Skip this version”. In Settings you can check manually or turn off automatic checks. Quit Lede before upgrading. For portable installs, keep your existing data folder.',
       issues: 'Issues',
     },
   };
@@ -695,7 +697,23 @@
     var dict = COPY[state.lang];
     var preferChina = state.lang === 'zh';
     document.getElementById('release-version').textContent = release.tag;
-    ['setup', 'portable'].forEach(function (kind) {
+    var hasMac = !!(release.macArm && release.macIntel);
+    // A Mac browser cannot reliably distinguish Intel from Apple silicon.
+    var mac = hasMac && /^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
+    var hero = mac ? ['macArm', 'macIntel'] : ['setup', 'portable'];
+    document.getElementById('mac-download').hidden = !hasMac;
+    var other = document.getElementById('other-desktop');
+    other.hidden = !hasMac;
+    other.href = mac ? '#download' : '#mac-download';
+    other.textContent = mac ? 'Windows ↓' : 'macOS ↓';
+    var alternatives = {
+      setup: dict.alternateSetup, portable: dict.alternatePortable,
+      macArm: (preferChina ? 'GitHub' : 'China') + ' · Apple Silicon',
+      macIntel: (preferChina ? 'GitHub' : 'China') + ' · Intel'
+    };
+    ['setup', 'portable', 'macArm', 'macIntel'].forEach(function (kind) {
+      var visible = hero.includes(kind);
+      document.getElementById('hero-' + kind + '-link').hidden = !visible;
       var asset = release[kind];
       var card = document.getElementById('card-' + kind + '-name');
       if (!asset) {
@@ -715,17 +733,19 @@
       if (asset.china) {
         var heroAlt = document.getElementById('hero-' + kind + '-alt');
         var cardAlt = document.getElementById('card-' + kind + '-alt');
-        heroAlt.hidden = cardAlt.hidden = false;
+        heroAlt.hidden = !visible;
+        cardAlt.hidden = false;
         heroAlt.href = cardAlt.href = china ? asset.github : asset.china;
-        heroAlt.textContent = kind === 'setup' ? dict.alternateSetup : dict.alternatePortable;
+        heroAlt.textContent = alternatives[kind];
         cardAlt.textContent = dict.alternateLink;
       }
     });
     var source = dict.sourceGitHub;
     if (preferChina) {
-      var setup = release.setup && release.setup.china;
-      var portable = release.portable && release.portable.china;
+      var setup = release[hero[0]] && release[hero[0]].china;
+      var portable = release[hero[1]] && release[hero[1]].china;
       if (setup && portable) source = dict.sourceChina;
+      else if (mac && (setup || portable)) source = (setup ? 'Apple Silicon' : 'Intel') + ' · ' + dict.sourceChina;
       else if (setup) source = dict.sourceSetupOnly;
       else if (portable) source = dict.sourcePortableOnly;
     }

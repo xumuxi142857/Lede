@@ -220,6 +220,7 @@ export function ReleaseDialog({ info, onClose, onRespond }: {
               {info.asset_name}{!!info.asset_size && ` · ${(info.asset_size / 1_048_576).toFixed(1)} MiB`}
             </div>
             {info.asset_name.toLowerCase().endsWith('.zip') && <p>{t.settings.portableHint}</p>}
+            {info.asset_name.toLowerCase().endsWith('.dmg') && <p>{t.settings.macHint}</p>}
             {info.asset_name.toLowerCase().endsWith('.exe') && <p>{t.settings.installerHint}</p>}
             {links.sha256 && (
               <details className="text-[12px] text-[var(--ink-muted)]">

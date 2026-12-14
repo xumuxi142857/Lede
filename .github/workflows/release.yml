@@ -1,4 +1,4 @@
-name: Release Windows
+name: Release Desktop
 
 on:
   push:
@@ -17,39 +17,28 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: python3 packaging/release.py
+
   build-windows:
+    needs: version
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Resolve version
-        id: meta
-        run: |
-          if ($env:GITHUB_REF_TYPE -eq "tag") {
-            $tag = $env:GITHUB_REF_NAME
-            $ver = $tag.TrimStart("v")
-          } elseif ("${{ inputs.version }}" -ne "") {
-            $ver = "${{ inputs.version }}".TrimStart("v")
-            $tag = "v$ver"
-          } else {
-            $txt = Get-Content backend/lede/__init__.py -Raw -Encoding UTF8
-            if ($txt -notmatch '__version__\s*=\s*"([^"]+)"') {
-              throw "Cannot read __version__ from backend/lede/__init__.py"
-            }
-            $ver = $Matches[1]
-            $tag = "v$ver"
-          }
-          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Resolved release: tag=$tag version=$ver"
+      - uses: actions/checkout@v4
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -60,10 +49,10 @@ jobs:
             backend/requirements.txt
             packaging/windows/requirements-build.txt
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -102,65 +91,119 @@ jobs:
 
       - name: Build installer and portable archive
         run: |
-          ./packaging/windows/build.ps1 -Version "${{ steps.meta.outputs.version }}" -Python python -RequireInstaller
+          ./packaging/windows/build.ps1 -Version "${{ needs.version.outputs.version }}" -Python python -RequireInstaller
 
-      - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: lede-windows-${{ steps.meta.outputs.version }}
+          name: native-windows
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.zip
+          retention-days: 7
+
+  build-macos:
+    needs: version
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            python_arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+            python_arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.python_arch }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            packaging/macos/requirements-build.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install and test the native backend
+        run: |
+          python -m pip install -r packaging/macos/requirements-build.txt
+          PYTHONPATH=backend python -m pytest -q backend/tests/test_packaging_config.py backend/tests/test_update_checker.py
+      - name: Build the reader
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/cache@v4
+        with:
+          path: build/staged_models
+          key: pp-doclayoutv3-macos-58dfa00ba1135e027817cbd5802f1f0df62aa5c0
+      - name: Build app, exercise PDF parsing and WebKit, verify DMG
+        env:
+          LEDE_BUILD_ARCH: ${{ matrix.arch }}
+        run: python packaging/macos/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-${{ matrix.arch }}
+          if-no-files-found: error
+          path: release/*-macos-${{ matrix.arch }}.dmg
+          retention-days: 7
+
+  assemble:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: release
+      - run: python3 packaging/release.py --assemble release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lede-desktop
           path: release/*
           retention-days: 14
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
+  publish:
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.publish == true
+    needs: [version, assemble]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lede-desktop
+          path: release
+      - name: Verify all four packages before making one release visible
+        working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.version.outputs.version }}
         run: |
-          $ver = "${{ steps.meta.outputs.version }}"
-          $tag = "${{ steps.meta.outputs.tag }}"
-          $notesFile = "build/release-notes.md"
+          sha256sum --check SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Lede $TAG" --notes-file notes.md --draft
+          fi
+          gh release upload "$TAG" *.exe *.zip *.dmg SHA256SUMS.txt --clobber
+          gh release edit "$TAG" --notes-file notes.md --draft=false
 
-          # Extract version-specific release notes from CHANGELOG.md (section "## [x.y.z] ...")
-          $changelogSection = ""
-          if (Test-Path "CHANGELOG.md") {
-            $rawLog = Get-Content "CHANGELOG.md" -Raw -Encoding UTF8
-            $escapedVer = [regex]::Escape($ver)
-            $pattern = "(?ms)^##\s+\[$escapedVer\][^\r\n]*\r?\n(.*?)(?=^##\s+\[|\z)"
-            $m = [regex]::Match($rawLog, $pattern)
-            if ($m.Success) {
-              $changelogSection = $m.Groups[1].Value.Trim()
-            }
-          }
-          if (-not $changelogSection) {
-            $changelogSection = "- 常规体验优化与问题修复。"
-          }
-
-          $template = @'
-          ## Lede __TAG__ (Windows x64)
-
-          __CHANGELOG__
-
-          ---
-
-          ### 安装包与使用说明
-          - **安装版（推荐）**：`Lede-Setup-__VER__-win64.exe` — 安装向导支持自选数据目录（默认 `%LOCALAPPDATA%\Lede\data`），免管理员权限，覆盖升级与卸载均**不会**删除已有论文、笔记、高亮与生词本。
-          - **绿色便携版**：`Lede-Portable-__VER__-win64.zip` — 解压后双击 `Lede.exe` 即可运行，数据默认保存在同级 `data\` 目录。
-          - **离线解析**：已内置 `PP-DocLayoutV3-FP16`（约 67 MB，SHA-256 已校验）版面模型，装完无需配置 Python / Node.js，也无需再次下载模型。
-          - **安全提示**：安装包未购买商业代码签名，Windows Defender SmartScreen 首次打开时可能提示“未知发布者”，点击 **更多信息 → 仍要运行** 即可（也可核对 `SHA256SUMS.txt` 与本仓库 Actions 构建日志）。
-          '@
-          $body = $template.Replace('__TAG__', $tag).Replace('__VER__', $ver).Replace('__CHANGELOG__', $changelogSection)
-          $body | Set-Content -Path $notesFile -Encoding UTF8
-
-          $files = @(
-            "release/Lede-Setup-$ver-win64.exe",
-            "release/Lede-Portable-$ver-win64.zip",
-            "release/SHA256SUMS.txt"
-          )
-
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag @files --clobber
-            gh release edit $tag --title "Lede $tag" --notes-file $notesFile
-          } else {
-            gh release create $tag @files --title "Lede $tag" --notes-file $notesFile
-          }
+  distribute:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    secrets: inherit

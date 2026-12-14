@@ -11,10 +11,10 @@ export type PresetTone = Exclude<ThemeId, 'custom'>;
 // The original four retain their hand-tuned UI colors in tokens.css. The
 // swatches and the custom editor use these three primary colors for each.
 export const PAPER_COLORS = {
-  editorial: { paper: '#fcfbf7', ink: '#2e3432', accent: '#206053' },
-  sepia: { paper: '#f8f1e2', ink: '#3b342b', accent: '#795124' },
-  mist: { paper: '#eff6f0', ink: '#293c35', accent: '#1c5c50' },
-  graphite: { paper: '#242a2b', ink: '#d8dbd5', accent: '#97cebc' },
+  editorial: { paper: '#fffefa', ink: '#252826', accent: '#355881' },
+  sepia: { paper: '#faf4e7', ink: '#302b23', accent: '#275d52' },
+  mist: { paper: '#edf4ee', ink: '#22322d', accent: '#165e50' },
+  graphite: { paper: '#242925', ink: '#e6e3d9', accent: '#96d3be' },
   frost: { paper: '#edf4fb', ink: '#25374b', accent: '#285985' },
   blush: { paper: '#fcf1ef', ink: '#403033', accent: '#8e3853' },
   midnight: { paper: '#172334', ink: '#d7e2f2', accent: '#91c8ff' },

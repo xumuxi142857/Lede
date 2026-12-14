@@ -25,7 +25,7 @@ def _enrich_settings_response(services: AppServices, public: dict) -> dict:
     public["data_dir"] = str(active_dir)
     public["data_dir_source"] = services.config.data_dir_source
     public["can_change_data_dir"] = app_config.can_change_data_dir()
-    public["can_pick_data_dir"] = sys.platform == "win32" and app_config.can_change_data_dir()
+    public["can_pick_data_dir"] = sys.platform in ("win32", "darwin") and app_config.can_change_data_dir()
     public["pending_data_dir"] = pending_dir
     public["model_status"] = services.model_manager.get_status()
     return public
@@ -86,10 +86,10 @@ async def pick_data_dir(services: AppServices = Depends(get_services)) -> dict:
                 "message": "Data directory can only be changed from the packaged desktop app when LEDE_DATA_DIR is unset.",
             },
         )
-    if sys.platform != "win32":
+    if sys.platform not in ("win32", "darwin"):
         raise HTTPException(
             status_code=400,
-            detail={"code": "UNSUPPORTED_PLATFORM", "message": "Native folder picker requires Windows."},
+            detail={"code": "UNSUPPORTED_PLATFORM", "message": "Native folder picker requires Windows or macOS."},
         )
     lang = services.settings_store.load().preferences.language
     title = "选择 Lede 数据保存目录" if lang == "zh" else "Choose Lede data folder"

@@ -16,18 +16,18 @@
   color-scheme: light;
   --shell: #f4f5f1;
   --shell-hover: #e8ece6;
-  --surface: #fcfbf7;
+  --surface: #fffefa;
   --surface-subtle: #f0f2ed;
   --elevated: #ffffff;
-  --ink: #2e3432;
+  --ink: #252826;
   --ink-anchor: #242e2b;
   --ink-secondary: #49544f;
   --ink-muted: #606c66;
   --ink-faint: #69756f;
   --border: #e0e4dc;
   --border-strong: #c7cec6;
-  --accent: #206053;
-  --accent-hover: #17493f;
+  --accent: #355881;
+  --accent-hover: #2a4567;
   --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
   --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
   --accent-contrast: #fcfbf9;
@@ -42,18 +42,18 @@
   color-scheme: light;
   --shell: #f1ece2;
   --shell-hover: #eae2d5;
-  --surface: #f8f1e2;
+  --surface: #faf4e7;
   --surface-subtle: #eee7d8;
   --elevated: #fdfbf5;
-  --ink: #3b342b;
-  --ink-anchor: #332d25;
+  --ink: #302b23;
+  --ink-anchor: #2c2823;
   --ink-secondary: #584d3d;
   --ink-muted: #6c6150;
   --ink-faint: #796b56;
   --border: #dfd6c4;
   --border-strong: #cabda6;
-  --accent: #795124;
-  --accent-hover: #62411b;
+  --accent: #275d52;
+  --accent-hover: #1e493f;
   --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
   --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
   --accent-contrast: #fcf9f2;
@@ -64,17 +64,17 @@
   color-scheme: light;
   --shell: #ebf1ed;
   --shell-hover: #dce9e3;
-  --surface: #eff6f0;
+  --surface: #edf4ee;
   --surface-subtle: #e4eee7;
   --elevated: #fbfdfb;
-  --ink: #293c35;
-  --ink-anchor: #21332e;
+  --ink: #22322d;
+  --ink-anchor: #203029;
   --ink-secondary: #42584e;
   --ink-muted: #566d62;
   --ink-faint: #64766d;
   --border: #d2e1d7;
   --border-strong: #b6cdbf;
-  --accent: #1c5c50;
+  --accent: #165e50;
   --accent-hover: #164b40;
   --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
   --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
@@ -88,17 +88,17 @@
   color-scheme: dark;
   --shell: #1d2224;
   --shell-hover: #2b3335;
-  --surface: #242a2b;
+  --surface: #242925;
   --surface-subtle: #2d3334;
   --elevated: #2d3536;
-  --ink: #d8dbd5;
+  --ink: #e6e3d9;
   --ink-anchor: #e3e5df;
   --ink-secondary: #c1c9c2;
   --ink-muted: #a7b3ae;
   --ink-faint: #94a49d;
   --border: #374143;
   --border-strong: #4e5b5b;
-  --accent: #97cebc;
+  --accent: #96d3be;
   --accent-hover: #aadbc9;
   --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
   --accent-ring: color-mix(in oklab, var(--accent) 38%, transparent);
@@ -318,10 +318,10 @@ button {
   transition: transform 140ms ease, box-shadow 140ms ease;
 }
 
-.theme-dot[data-set-theme="editorial"] { background: #fcfbf7; }
-.theme-dot[data-set-theme="sepia"] { background: #f8f1e2; }
-.theme-dot[data-set-theme="mist"] { background: #eff6f0; }
-.theme-dot[data-set-theme="graphite"] { background: #242a2b; }
+.theme-dot[data-set-theme="editorial"] { background: #fffefa; }
+.theme-dot[data-set-theme="sepia"] { background: #faf4e7; }
+.theme-dot[data-set-theme="mist"] { background: #edf4ee; }
+.theme-dot[data-set-theme="graphite"] { background: #242925; }
 .theme-dot[data-set-theme="frost"] { background: #edf4fb; }
 .theme-dot[data-set-theme="blush"] { background: #fcf1ef; }
 .theme-dot[data-set-theme="midnight"] { background: #172334; }
@@ -358,7 +358,7 @@ button {
 }
 
 .hero-copy {
-  max-width: 720px;
+  max-width: 900px;
 }
 
 .eyebrow {
@@ -371,23 +371,23 @@ button {
 
 .hero-title {
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   font-family: var(--font-serif);
-  font-size: clamp(34px, 5.2vw, 54px);
-  line-height: 1.15;
-  font-weight: 600;
-  letter-spacing: -0.028em;
+  font-size: clamp(36px, 5vw, 60px);
+  line-height: 1.1;
+  font-weight: 550;
+  letter-spacing: -0.035em;
   color: var(--ink-anchor);
+  text-wrap: balance;
 }
 
-.hero-title-muted {
-  color: var(--ink-muted);
-  font-weight: 500;
+.hero-title em {
+  color: var(--accent);
+  font-style: normal;
 }
 
 .hero-sub {
+  max-width: 66ch;
+  text-wrap: pretty;
   margin: 18px 0 0;
   font-size: 15.5px;
   color: var(--ink-secondary);
@@ -1294,6 +1294,28 @@ button {
   font-size: 12px;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+#mac-download {
+  margin-top: 32px;
+  scroll-margin-top: 84px;
+}
+
+#mac-download > h3 {
+  margin: 0;
+  color: var(--ink-anchor);
+  font-size: 18px;
+}
+
+#mac-download > p {
+  margin: 6px 0 18px;
+  color: var(--ink-secondary);
+  font-size: 14px;
+}
+
+#other-desktop {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .dl-foot {

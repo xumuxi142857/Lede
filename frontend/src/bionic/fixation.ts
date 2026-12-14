@@ -56,9 +56,9 @@ export const PRESET_RATIOS: Record<
   Exclude<BionicPreset, 'off'>,
   { ratio: number; tailOpacity: number; weight: number }
 > = {
-  light: { ratio: 0.28, tailOpacity: 0.96, weight: 550 },
-  medium: { ratio: 0.36, tailOpacity: 0.93, weight: 585 },
-  heavy: { ratio: 0.46, tailOpacity: 0.87, weight: 645 },
+  light: { ratio: 0.28, tailOpacity: 0.96, weight: 525 },
+  medium: { ratio: 0.36, tailOpacity: 0.93, weight: 565 },
+  heavy: { ratio: 0.46, tailOpacity: 0.87, weight: 630 },
 };
 
 export const DEFAULT_BIONIC_PREFS: BionicPrefs = {

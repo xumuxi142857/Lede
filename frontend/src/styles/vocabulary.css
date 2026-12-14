@@ -61,7 +61,7 @@
 }
 .vocab-filters {
   display: grid;
-  grid-template-columns: minmax(225px, 1.65fr) minmax(100px, .78fr) minmax(116px, 1fr) auto;
+  grid-template-columns: minmax(225px, 1.65fr) minmax(100px, .78fr) minmax(116px, 1fr) minmax(102px, auto) auto;
   gap: 10px;
 }
 .vocab-filters select, .vocab-search, .vocab textarea {
@@ -199,8 +199,11 @@
 .vocab .vocab-danger { background: var(--danger-soft); color: var(--danger); }
 .vocab-modal-term { display: block; font: 580 24px/1.25 var(--font-reading-serif); margin-bottom: 12px; overflow-wrap: anywhere; }
 .vocab textarea { width: 100%; height: auto; padding: 10px; line-height: 1.8; font-size: 15px; }
+@media (max-width: 920px) {
+  .vocab-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .vocab-search { grid-column: 1 / -1; }
+}
 @media (max-width: 760px) {
-  .vocab-filters { grid-template-columns: 1fr 1fr minmax(90px, auto); }
   .vocab-search { grid-column: 1 / -1; }
   .vocab-rows button { padding: 8px; }
   .vocab-detail { padding: 20px; }
@@ -215,7 +218,7 @@
   .vocab-bar h1 { padding-left: 7px; font-size: 16px; }
   .vocab-export { padding-left: 0; }
   .vocab-workspace { gap: 10px; padding: 10px; }
-  .vocab-filters { gap: 6px; }
+  .vocab-filters { gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vocab-filters select { padding-inline: 4px; }
   .vocab-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .vocab-rows { display: flex; overflow-x: auto; border-inline-end: none; border-bottom: 1px solid var(--border); }
@@ -224,3 +227,17 @@
   .vocab-detail h3 { margin-top: 16px; padding-top: 12px; }
   .vocab-meaning { margin-top: 12px; }
 }
+
+.vocab button.vocab-daily, .vocab button.vocab-across, .vocab button.vocab-jump { color: var(--accent); }
+.vocab button.vocab-across { margin-top: 16px; }
+.vocab .vocab-daily[aria-pressed=true], .vocab .vocab-levels button[aria-pressed=true] {
+  background: var(--accent-soft); color: var(--accent); font-weight: 600;
+}
+.vocab .vocab-levels { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px; }
+.vocab .vocab-levels button { font-size: 12px; min-height: 30px; padding: 4px 12px; border: 1px solid var(--border); }
+.vocab .vocab-levels button[aria-pressed=true] { border-color: var(--accent-ring); }
+.vocab-variants { font: 12px var(--font-ui); color: var(--accent); }
+.vocab-alternate { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
+.vocab-alternate button:first-child { flex: 1; min-width: 0; padding: 12px 6px; display: grid; text-align: start; justify-content: start; }
+.vocab-alternate .vocab-sentence { font-size: 17px; color: var(--ink); }
+.vocab-alternate small { font-size: 12px; color: var(--ink-muted); }

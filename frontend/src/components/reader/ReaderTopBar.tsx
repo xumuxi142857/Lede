@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowLeft,
-  ArrowLeftRight,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   BookMarked,
   BookOpenText,
-  Columns2,
   Download,
   ExternalLink,
   FileText,
@@ -19,7 +17,6 @@ import {
   NotebookPen,
   PanelLeft,
   Plus,
-  RectangleVertical,
   RotateCw,
   Search,
   Settings,
@@ -58,7 +55,6 @@ interface ReaderTopBarProps {
   prefs: BionicPrefs;
   onPrefsChange: (next: BionicPrefs) => void;
   pageWidth: { percent: number; min: number };
-  onWidthStep: (step: number) => void;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
   onBack: () => void;
@@ -122,7 +118,6 @@ export function ReaderTopBar({
   prefs,
   onPrefsChange,
   pageWidth,
-  onWidthStep,
   theme,
   onThemeChange,
   onBack,
@@ -268,7 +263,7 @@ export function ReaderTopBar({
 
   return (
     <header className="lede-reader-tools z-20 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--shell)]/95 px-3 py-1.5 backdrop-blur-sm select-none">
-      {/* Left: home, TOC, title, status pill, page badge */}
+      {/* Left: home, TOC, section, status pill, page badge */}
       <div className="lede-document-label flex min-w-0 flex-1 items-center gap-1.5">
         <button
           type="button"
@@ -324,64 +319,24 @@ export function ReaderTopBar({
 
       {/* Right: grouped reading toolbar */}
       <div role="toolbar" aria-label={zh ? '阅读工具栏' : 'Reader controls'} className="flex shrink-0 items-center gap-1">
-        <div className="lede-top-presets">{presets}</div>
-
         <div className="lede-top-tones flex items-center" role="group" aria-label={t.reader.theme}>
           <PaperTones compact theme={theme} onChange={onThemeChange} />
           <button type="button" className="lede-tb-btn min-h-8 gap-1 px-1" aria-controls={typoId}
             popoverTarget={typoId} aria-expanded={typoOpen && fontPane === 'paper'} onClick={event => openPane(event, 'paper')}
             title={zh ? '更多纸色与自定义配色' : 'More and custom colors'} aria-label={zh ? '更多纸色与自定义配色' : 'More and custom colors'}>
-            <span className="lede-current-tone" />
             <ChevronDown className="h-3 w-3" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="lede-top-width flex items-center" role="group" aria-label={t.reader.pageWidth}>
-          <button type="button" className="lede-tb-btn min-h-8 px-1.5" aria-label={zh ? '收窄纸面' : 'Narrow page'}
-            disabled={pageWidth.min >= MAX_WIDTH || pageWidth.percent <= pageWidth.min} onClick={() => onWidthStep(-1)}>
-            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button type="button" className="lede-tb-btn min-h-8 gap-1 px-1 text-[12px] tabular-nums"
-            aria-label={t.reader.pageWidth + ' ' + pageWidth.percent + '%'} title={t.reader.pageWidth}
-            popoverTarget={typoId} aria-controls={typoId} aria-expanded={typoOpen && fontPane === 'page'} onClick={event => openPane(event, 'page')}>
-            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-            {pageWidth.percent}%
-          </button>
-          <button type="button" className="lede-tb-btn min-h-8 px-1.5" aria-label={zh ? '加宽纸面' : 'Widen page'}
-            disabled={pageWidth.percent >= MAX_WIDTH} onClick={() => onWidthStep(1)}>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Group 2: Layout (1-col / 2-col), Typography popover (Aa), Find */}
         <div role="group" aria-label={zh ? '排版和搜索' : 'Reading layout and search'} className="flex items-center gap-0.5">
           <button
-            type="button"
-            onClick={() =>
-              onPrefsChange({ ...prefs, columns: prefs.columns === 'two' ? 'single' : 'two' })
-            }
-            aria-pressed={prefs.columns === 'two'}
-            title={`${t.reader.layout}: ${prefs.columns === 'two' ? t.reader.layoutTwo : t.reader.layoutSingle}`}
-            aria-label={t.reader.layout}
-            className="lede-tb-btn min-h-8 gap-1 px-2 text-[12px] font-medium"
-          >
-            {prefs.columns === 'two' ? (
-              <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <RectangleVertical className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span className="hidden 2xl:inline">
-              {prefs.columns === 'two' ? t.reader.layoutTwo : t.reader.layoutSingle}
-            </span>
-          </button>
-
-          <button
             ref={typoBtnRef}
             type="button"
             popoverTarget={typoId}
-            onClick={event => openPane(event, 'font')}
+            onClick={event => openPane(event, typoOpen ? fontPane : 'page')}
             aria-controls={typoId}
-            aria-expanded={typoOpen && fontPane === 'font'}
+            aria-expanded={typoOpen}
             title={t.reader.typography + ' · ' + t.reader.appearance}
             aria-label={t.reader.typography}
             className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[12.5px] font-medium transition-colors ${
@@ -393,7 +348,7 @@ export function ReaderTopBar({
             <span style={{ fontFamily: 'var(--font-reading-stix)' }} className="text-[16px] font-semibold">
               Aa
             </span>
-            <span className="text-[12px] tabular-nums">{prefs.fontSize}</span>
+            <span className="hidden text-[12px] sm:inline">{zh ? '排版' : 'Type'}</span>
           </button>
 
           <button
@@ -695,6 +650,10 @@ export function ReaderTopBar({
 
         <span role="separator" aria-orientation="vertical" className="mx-0.5 h-4 w-px bg-[var(--border-strong)]" />
 
+        <button type="button" onClick={() => onOpenVocab()} title={t.reader.openVocab} aria-label={t.reader.openVocab}
+          className="lede-tb-btn min-h-8 gap-1.5 px-2 text-[12.5px] font-medium">
+          <BookMarked size={15} /><span className="hidden lg:inline">{t.vocab.title}</span>
+        </button>
         {/* Group 3: Split PDF, Notes, Focus Mode */}
         <div role="group" aria-label={zh ? '对照和笔记' : 'Panels'} className="flex items-center gap-1">
           <button
@@ -804,17 +763,6 @@ export function ReaderTopBar({
               </button>
               <hr className="my-1 border-[var(--border)]" />
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                closeMore();
-                onOpenVocab();
-              }}
-              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
-            >
-              <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.reader.openVocab}
-            </button>
             <button
               type="button"
               onClick={() => {

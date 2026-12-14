@@ -1,4 +1,4 @@
-# 发布 Windows 更新
+# 发布 Windows 和 macOS 更新
 
 ## 首次授权
 
@@ -10,10 +10,10 @@
 ## 日常发布
 
 1. 更新客户端版本号和 `CHANGELOG.md`，将改动推到 `main`，再推送对应的 `vX.Y.Z` 标签。
-2. [Release Windows](https://github.com/xumuxi142857/Lede/actions/workflows/release.yml) 构建、测试并发布 GitHub Release。完成后 [Deploy Docs Site](https://github.com/xumuxi142857/Lede/actions/workflows/pages.yml) 读取最新正式版，自动补齐 COS 文件，并更新官网。
-3. 检查两次工作流都成功。发布后可以打开[官网](https://xumuxi142857.github.io/Lede/#download)，或在旧客户端「设置 → 检查更新」核对版本和下载地址。0.6.0 及更早的客户端升级到 0.6.1 后才支持国内检查。
+2. [Release Desktop](https://github.com/xumuxi142857/Lede/actions/workflows/release.yml) 构建、测试并发布 GitHub Release。完成后 [Deploy Docs Site](https://github.com/xumuxi142857/Lede/actions/workflows/pages.yml) 读取最新正式版，自动补齐 COS 文件，并更新官网。
+3. 检查各平台构建、发布和官网同步都成功。发布后可以打开[官网](https://xumuxi142857.github.io/Lede/#download)，或在旧客户端「设置 → 检查更新」核对版本和下载地址。0.6.0 及更早的客户端升级到 0.6.1 后才支持国内检查。
 
-同步只使用正式版的两个 Windows 文件和 `SHA256SUMS.txt`。发布程序先核对 GitHub 的 SHA-256，再上传文件并从外网匿名检验。确认本次版本仍是最新正式版后，最后写入 `latest.json`。存储桶可保持私有，程序只给这些发布文件设置公有读私有写。同步不会删除旧安装包。
+0.7.0 起，同步需要两个 Windows 包、Apple 芯片和 Intel 两个 DMG 以及 SHA256SUMS.txt。旧版仍可只同步 Windows 包。Mac 文件名复用 Lede-Setup-* 的授权范围。发布程序先核对 GitHub 的 SHA-256，再上传文件并从外网匿名检验。确认本次版本仍是最新正式版后，最后写入 `latest.json`。存储桶可保持私有，程序只给这些发布文件设置公有读私有写。同步不会删除旧安装包。
 
 大文件按 1 MiB 分块并行上传，单个文件最多同时传 4 块。网络超时时会重试单个分块。如果原策略只允许 `PutObject`，初始化分块返回 403 时会退回整包上传。更新同一个 CAM 策略即可启用分块传输，无需更换密钥。
 

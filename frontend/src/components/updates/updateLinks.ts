@@ -29,7 +29,8 @@ export function updateLinks(info: UpdateCheckResult): UpdateLinks {
       !Number.isSafeInteger(info.asset_size) || (info.asset_size ?? 0) <= 0) return links;
 
   const windows = name === `Lede-Setup-${version}-win64.exe` || name === `Lede-Portable-${version}-win64.zip`;
-  // Preserve the existing macOS and self-hosted GitHub release paths.
+  const mac = ['arm64', 'x86_64'].some(arch => name === 'Lede-Setup-' + version + '-macos-' + arch + '.dmg');
+  // Older macOS names and self-hosted versions stay GitHub-only.
   const dmg = /^[\w.+-]+\.dmg$/i.test(name);
   const custom = repo !== official && /^[\w.+-]+\.(?:zip|exe)$/i.test(name);
   if (!windows && !dmg && !custom) return links;
@@ -39,7 +40,7 @@ export function updateLinks(info: UpdateCheckResult): UpdateLinks {
   if ((info.github_download_url ?? info.download_url) !== github) return links;
   links.github = github;
   if (typeof info.asset_sha256 === 'string' && /^[a-f0-9]{64}$/.test(info.asset_sha256)) links.sha256 = info.asset_sha256;
-  if (repo === official && windows && info.download_source === 'cos' && links.sha256 &&
+  if (repo === official && (windows || mac) && info.download_source === 'cos' && links.sha256 &&
       /^v\d+\.\d+\.\d+$/.test(tag) && info.download_url === `${china}/${name}`) {
     links.china = info.download_url;
   }

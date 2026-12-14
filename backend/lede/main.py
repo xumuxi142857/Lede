@@ -173,7 +173,7 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
 
     if (frontend_dist / "index.html").is_file():
-        index_html = frontend_dist / "index.html"
+        index_html = (frontend_dist / "index.html").resolve()
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def serve_spa(full_path: str):
@@ -182,11 +182,13 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
             if full_path:
                 try:
                     candidate = safe_resolve(frontend_dist, full_path)
-                    if candidate.is_file():
+                    if candidate != index_html and candidate.is_file():
                         return FileResponse(str(candidate))
                 except ValueError:
                     pass
-            return FileResponse(str(index_html))
+            # Only the HTML entry point selects this build's hashed JS and CSS.
+            # A persistent WebView must not reuse it across in-place upgrades.
+            return FileResponse(index_html, headers={"Cache-Control": "no-store"})
 
     return app
 

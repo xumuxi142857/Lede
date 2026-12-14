@@ -49,10 +49,11 @@ test('Pages entry point completes without network or credentials and embeds GitH
 });
 
 // Fake GitHub and anonymous COS reads share no state until a successful PUT.
-function fixture() {
-  const source = new Map([setup, portable, checksum].map(name => [name, Buffer.from(name)]));
+function fixture(version = tag, names = [setup, portable, checksum]) {
+  const prefix = repo + '/download/' + version + '/';
+  const source = new Map(names.map(name => [name, Buffer.from(name)]));
   const release = {
-    tag_name: tag, published_at: '2026-12-13T00:00:00Z', body: '新版说明'.repeat(400),
+    tag_name: version, published_at: '2026-12-13T00:00:00Z', body: '新版说明'.repeat(400),
     assets: [...source].map(([name, data]) => ({
       name, state: 'uploaded', size: data.length, digest: digest(data),
     })),
@@ -65,7 +66,7 @@ function fixture() {
     objects.set(name, Buffer.from(bytes));
   };
   const request = async (url, { method = 'GET' }) => {
-    if (url.startsWith(github)) return new Response(source.get(url.slice(github.length)));
+    if (url.startsWith(prefix)) return new Response(source.get(url.slice(prefix.length)));
     assert.ok(url.startsWith(bucket + '/'), 'unexpected URL ' + url);
     const bytes = objects.get(url.slice(bucket.length + 1));
     if (!bytes) return new Response(null, { status: 403 });
@@ -290,4 +291,20 @@ test('aborts incomplete multipart uploads, only falling back on missing init per
   await put(portable, bytes);
   assert.equal(single.ACL, 'public-read');
   assert.equal(single.Body, bytes);
+});
+
+test('publishes both Mac builds and both Windows builds before changing latest.json', async () => {
+  const names = ['Lede-Setup-0.7.0-win64.exe', 'Lede-Portable-0.7.0-win64.zip',
+    'Lede-Setup-0.7.0-macos-arm64.dmg', 'Lede-Setup-0.7.0-macos-x86_64.dmg', checksum];
+  const { run, writes, objects } = fixture('v0.7.0', names);
+  const items = await run();
+  assert.deepEqual(writes, [...names, latest]);
+  assert.equal(items.macArm.china, bucket + '/' + names[2]);
+  assert.equal(items.macIntel.github, repo + '/download/v0.7.0/' + names[3]);
+  assert.deepEqual(JSON.parse(objects.get(latest)).assets.map(a => a.name), names);
+  for (const count of [2, 3]) {
+    const incomplete = fixture('v0.7.0', [...names.slice(0, count), checksum]);
+    await assert.rejects(incomplete.run(), /Missing complete GitHub release asset: mac/);
+    assert.deepEqual(incomplete.writes, []);
+  }
 });

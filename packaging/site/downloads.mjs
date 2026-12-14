@@ -49,6 +49,8 @@ export async function selectDownloads(release, cache = {}, request = fetch) {
   const names = {
     setup: 'Lede-Setup-' + version + '-win64.exe',
     portable: 'Lede-Portable-' + version + '-win64.zip',
+    macArm: 'Lede-Setup-' + version + '-macos-arm64.dmg',
+    macIntel: 'Lede-Setup-' + version + '-macos-x86_64.dmg',
     checksum: 'SHA256SUMS.txt',
   };
   const result = { tag };
