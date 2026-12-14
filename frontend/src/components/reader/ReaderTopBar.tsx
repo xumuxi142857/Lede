@@ -29,6 +29,7 @@ import { MAX_WIDTH, setWidthPreference, widthPreference } from './readerWidth';
 import { PaperTones } from '../ui/PaperTones';
 import { ReadingFonts } from '../ui/ReadingFonts';
 import { ReaderUpdateBadge } from '../updates/UpdateNotices';
+import { PageNumber } from './PageNumber';
 import { useI18n } from '../../i18n';
 
 interface ReaderTopBarProps {
@@ -38,6 +39,7 @@ interface ReaderTopBarProps {
   onCycleStatus?: () => void;
   currentPage: number;
   pageCount: number;
+  onJumpPage: (page: number) => void;
   onPreviousPage?: () => void;
   onNextPage?: () => void;
   isSample?: boolean;
@@ -100,6 +102,7 @@ export function ReaderTopBar({
   readingStatus,
   onCycleStatus,
   currentPage,
+  onJumpPage,
   pageCount,
   onPreviousPage,
   onNextPage,
@@ -308,7 +311,7 @@ export function ReaderTopBar({
               title={zh ? '上一页' : 'Previous page'} aria-label={zh ? '上一页' : 'Previous page'}>
               <ChevronLeft size={16} />
             </button>
-            <span aria-live="polite" aria-atomic="true">{currentPage + 1} / {pageCount}</span>
+            <PageNumber page={currentPage + 1} total={pageCount} onJump={onJumpPage} />
             <button type="button" className="lede-tb-btn" disabled={!onNextPage} onClick={onNextPage}
               title={zh ? '下一页' : 'Next page'} aria-label={zh ? '下一页' : 'Next page'}>
               <ChevronRight size={16} />

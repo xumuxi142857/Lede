@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { Highlight, HighlightColor } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { MarkStyles } from './MarkStyles';
 import { NoteEditor, type NoteQuickAction, type NoteTemplateItem } from '../notes/NoteEditor';
 import type { NoteDraftState } from '../notes/useNoteDraft';
 
@@ -21,7 +22,7 @@ interface NotesSidebarProps {
   onExportMd: () => void;
   highlights: Highlight[];
   onJumpToBlock: (blockId: string) => void;
-  onUpdateHighlight: (id: string, body: { color?: HighlightColor; comment?: string }) => Promise<void>;
+  onUpdateHighlight: (id: string, body: Partial<Pick<Highlight, 'color' | 'style' | 'comment'>>) => Promise<boolean>;
   onDeleteHighlight: (id: string) => Promise<void>;
   onQuoteToNote?: (hl: Highlight) => void;
   onImportAllHighlights?: () => void;
@@ -94,8 +95,7 @@ export function NotesSidebar({
   }, [highlights.length, onImportAllHighlights, t]);
 
   const saveEdit = async (id: string) => {
-    await onUpdateHighlight(id, { comment: draftComment });
-    setEditingId(null);
+    if (await onUpdateHighlight(id, { comment: draftComment })) setEditingId(null);
   };
 
   return (
@@ -211,6 +211,7 @@ export function NotesSidebar({
                     <textarea
                       autoFocus
                       rows={2}
+                      maxLength={4000}
                       value={draftComment}
                       onChange={(e) => setDraftComment(e.target.value)}
                       placeholder={t.reader.commentPlaceholder}
@@ -240,7 +241,8 @@ export function NotesSidebar({
                         {hl.comment}
                       </p>
                     )}
-                    <div className="mt-2 flex items-center justify-between pt-1">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1 pt-1">
+                      <MarkStyles value={hl.style} onSelect={style => onUpdateHighlight(hl.id, { style })} />
                       <div className="flex items-center gap-1.5">
                         {(['amber', 'sage', 'slate', 'rose'] as HighlightColor[]).map((c) => (
                           <button

@@ -404,8 +404,8 @@
             <!-- Tile 3: On-demand LLM providers -->
             <div class="tile">
               <div class="tile-head">
-                <h2 data-i18n="t3Title">按需查词，不翻全文</h2>
-                <p data-i18n="t3Sub">配置翻译服务或本机 Ollama 后，点击单词查义，选中句子翻译。</p>
+                <h2 data-i18n="t3Title">记单词，也记表达</h2>
+                <p data-i18n="t3Sub">划选短语，点「记表达」存下原句。写下自己的理解，日后也能搜到。查词和译句可选用下方服务。</p>
               </div>
               <div class="provider-chips">
                 <span>DeepSeek</span>
@@ -423,7 +423,7 @@
             <div class="tile">
               <div class="tile-head">
                 <h2 data-i18n="t4Title">文件留在你的硬盘里</h2>
-                <p data-i18n="t4Sub">可选择保存目录，也可将书库备份为 ZIP 文件。</p>
+                <p data-i18n="t4Sub">导入 PDF 时就能新建专栏。保存位置由你选，整个书库可备份为 ZIP 文件。</p>
               </div>
               <pre class="dir-tree">LedeData/
 ├── lede.db
@@ -435,7 +435,7 @@
             <div class="tile">
               <div class="tile-head">
                 <h2 data-i18n="t5Title">调页宽，专注阅读</h2>
-                <p data-i18n="t5Sub">在纸张两侧滚动调页宽，双击留白还原。单栏、双栏分别记忆。按 F 隐藏工具栏和标签页，鼠标移到顶部可临时查看。</p>
+                <p data-i18n="t5Sub">在纸张两侧滚动调页宽，双击留白还原。点击页码，输入数字后按回车跳转。划选文字，可加高亮、下划线或波浪线。</p>
               </div>
               <div class="shortcut-chips">
                 <span><kbd>B</kbd> <em data-i18n="kBionic">词首加粗</em></span>
@@ -551,7 +551,7 @@
 
           <details class="faq-item">
             <summary data-i18n="q1">完全离线也能用吗？</summary>
-            <p data-i18n="a1">PDF 解析、阅读、高亮、笔记和搜索可离线使用。题录联网查询和模型提取默认关闭。查词译句时将所选内容和语境交给你配置的模型，也可连接本机 Ollama。</p>
+            <p data-i18n="a1">PDF 解析、阅读、批注、搜索和收藏单词或表达都能离线使用。题录联网查询和模型提取默认关闭。查词译句时将所选内容和语境交给你配置的模型，也可连接本机 Ollama。</p>
           </details>
 
           <details class="faq-item">
@@ -591,6 +591,6 @@
     </footer>
 
     <script type="application/json" id="site-release">null</script>
-    <script src="./app.js?v=bionic-preview" defer></script>
+    <script src="./app.js?v=0.8.0" defer></script>
   </body>
 </html>

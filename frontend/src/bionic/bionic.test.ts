@@ -106,3 +106,13 @@ describe('tokenizer & segmentMerger', () => {
     expect(slices[1]).toMatchObject({ highlightColor: undefined, vocabId: 'v1' });
   });
 });
+
+it('keeps line style and color on either side of an overlapping word or annotation', () => {
+  const slices = mergeRangeDecorations('a long word', 0, [
+    { id: 'first', color: 'sage', style: 'wavy', start: 0, end: 11 },
+    { id: 'second', color: 'rose', style: 'underline', start: 2, end: 6 },
+  ], [{ id: 'word', start: 2, end: 6, meaning: '长' }]);
+  expect(slices.map(s => s.highlightStyle)).toEqual(['wavy', 'underline', 'wavy']);
+  expect(slices[1]).toMatchObject({ text: 'long', highlightColor: 'rose', vocabId: 'word' });
+  expect(slices.map(s => s.text).join('')).toBe('a long word');
+});

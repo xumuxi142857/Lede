@@ -152,14 +152,12 @@ export const BionicText = memo(function BionicText({
       onHighlightClick({ highlightId, rect });
       return;
     }
-    // Earlier tokenizers could save just “GPT” within “GPT-4”. Keep the
-    // stored offsets so reopening the entry doesn't create a duplicate.
-    const previous = saved && saved.start >= start && saved.end <= end ? saved : undefined;
+    // Use the entire saved range, even when only one word of a phrase was clicked.
     onWordClick({
       blockId,
-      word: previous ? text.slice(previous.start, previous.end) : word,
-      startOffset: previous?.start ?? start,
-      endOffset: previous?.end ?? end,
+      word: saved ? text.slice(saved.start, saved.end) : word,
+      startOffset: saved?.start ?? start,
+      endOffset: saved?.end ?? end,
       sentence: sentenceSpan.cleanText,
       vocabId: saved?.id,
       rect,
@@ -279,10 +277,10 @@ export const BionicText = memo(function BionicText({
           if (tok.kind === 'word') {
             const isActive =
               activeWordRange != null &&
-              activeWordRange.start >= tok.start &&
-              activeWordRange.end <= tok.end;
+              activeWordRange.start < tok.end &&
+              activeWordRange.end > tok.start;
             const tokVocab = vocabs.find((v) => v.end > tok.start && v.start < tok.end);
-            const tokHighlight = highlights.find((h) => h.end > tok.start && h.start < tok.end);
+            const tokHighlight = highlights.findLast((h) => h.end > tok.start && h.start < tok.end);
             const pieces = bionicEnabled
               ? splitWordFixation(tok.text, tok.start, fixation)
               : [{ text: tok.text, lead: false, start: tok.start, end: tok.end }];
@@ -316,6 +314,7 @@ export const BionicText = memo(function BionicText({
                         data-os={sl.start}
                         data-oe={sl.end}
                         data-hl-id={sl.highlightId}
+                        data-mark-style={sl.highlightStyle}
                         data-vocab-id={sl.vocabId}
                       >
                         {sl.text}
@@ -355,6 +354,7 @@ export const BionicText = memo(function BionicText({
                 data-os={sl.start}
                 data-oe={sl.end}
                 data-hl-id={sl.highlightId}
+                data-mark-style={sl.highlightStyle}
               >
                 {sl.text}
               </Tag>

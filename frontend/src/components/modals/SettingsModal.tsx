@@ -118,7 +118,7 @@ export function SettingsModal({
 
   const handleSelectCard = async (prov: ProviderPublic) => {
     hydrateProvider(prov);
-    // One-click switch when picking a provider that already has credentials (or keyless Ollama).
+    // Only switch on selection when the profile is already configured.
     if (prov.configured && settings && prov.id !== settings.active_provider) {
       try {
         const updated = await api.updateSettings({ active_provider: prov.id });
@@ -373,7 +373,7 @@ export function SettingsModal({
           {/* Preset provider cards */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {(settings?.providers ?? []).map((prov) => {
-              const isActive = settings?.active_provider === prov.id;
+              const isActive = settings?.active_provider === prov.id && prov.configured;
               const isSelected = selectedPid === prov.id;
               return (
                 <button
@@ -395,7 +395,7 @@ export function SettingsModal({
                       </span>
                     ) : prov.configured ? (
                       <span
-                        title={t.settings.readyBadge}
+                        title={prov.requires_key ? t.settings.readyBadge : t.settings.saved}
                         className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]"
                       />
                     ) : null}

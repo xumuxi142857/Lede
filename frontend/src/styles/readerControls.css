@@ -13,6 +13,18 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.lede-page-number { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; cursor: text; }
+.lede-page-number input {
+  min-width: 2.4ch;
+  border-radius: 5px;
+  padding: 3px 0;
+  color: var(--ink);
+  text-align: center;
+  font: inherit;
+}
+.lede-page-number:hover input, .lede-page-number input:focus { background: var(--accent-soft); color: var(--accent); }
+.lede-page-number input:focus { outline: 1px solid var(--accent); }
+.lede-page-number input:invalid { outline-color: var(--danger); }
 .lede-page-turn button { width: 30px; height: 30px; }
 .lede-page-turn button:disabled { opacity: .32; cursor: default; background: none; }
 .lede-page-turn button:not(:disabled):hover { background: var(--accent-soft); color: var(--accent); }

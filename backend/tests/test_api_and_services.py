@@ -38,6 +38,9 @@ def test_upgrade_062_preserves_word_and_reading_position(tmp_path: Path):
     db.init_schema()
     with db.connect() as conn:
         conn.execute("ALTER TABLE vocab_entries DROP COLUMN mastery")
+        conn.execute("ALTER TABLE vocab_entries DROP COLUMN note")
+        conn.execute("ALTER TABLE vocab_entries DROP COLUMN kind")
+        conn.execute("ALTER TABLE highlights DROP COLUMN style")
         conn.execute("ALTER TABLE papers DROP COLUMN last_read_excerpt")
         conn.execute(
             "INSERT INTO papers(id, title, last_block_id, created_at, updated_at) VALUES ('p', 'Test', 'b', '', '')"
@@ -51,6 +54,8 @@ def test_upgrade_062_preserves_word_and_reading_position(tmp_path: Path):
     with db.connect() as conn:
         record = conn.execute("SELECT id, mastery, meaning, start_offset FROM vocab_entries").fetchone()
         assert tuple(record) == ("v", "new", "记录", 2)
+        assert tuple(conn.execute("SELECT kind, note FROM vocab_entries").fetchone()) == ("word", "")
+        assert "style" in {r[1] for r in conn.execute("PRAGMA table_info(highlights)")}
         assert tuple(conn.execute("SELECT last_block_id, last_read_excerpt FROM papers").fetchone()) == ("b", "")
 
 
@@ -288,3 +293,53 @@ def test_end_to_end_api_collections_translate_cache_vocab_search_and_backup(tmp_
         assert (cfg.models_dir / "dummy.onnx").read_bytes() == b"model-data"
 
     assert secret not in caplog.text
+
+
+def test_ollama_presets_are_not_user_configuration(tmp_path: Path):
+    app = create_app(_make_config(tmp_path), frontend_dist=tmp_path / "no-dist")
+    with TestClient(app) as client:
+        def ollama():
+            return next(item for item in client.get("/api/settings").json()["providers"] if item["id"] == "ollama")
+
+        defaults = ollama()
+        assert defaults["base_url"] and defaults["model"] and not defaults["configured"]
+        client.put("/api/settings", json={"active_provider": "ollama"})
+        assert not ollama()["configured"]
+        client.put("/api/settings", json={"provider_id": "ollama", "llm_model": defaults["model"],
+                                          "llm_base_url": defaults["base_url"]})
+        assert ollama()["configured"]
+        client.put("/api/settings", json={"provider_id": "ollama", "llm_model": " "})
+        assert not ollama()["configured"]
+
+
+def test_saved_expressions_notes_and_marks(tmp_path: Path):
+    app = create_app(_make_config(tmp_path), frontend_dist=tmp_path / "no-dist")
+    with TestClient(app) as client:
+        with app.state.services.db.connect() as conn:
+            conn.execute("INSERT INTO papers(id,title,created_at,updated_at) VALUES ('p','Study','','')")
+        anchor = {"block_id": "b1", "start_offset": 0, "end_offset": 11}
+        payload = {**anchor, "paper_id": "p", "kind": "expression", "term": "In light of",
+                   "source_sentence": "In light of recent evidence, we reconsider."}
+        entry = client.post("/api/vocab", json=payload).json()
+        assert entry["meaning"] == entry["note"] == ""
+        path = "/api/vocab/" + entry["id"]
+        assert client.patch(path + "/note", json={"note": "  引出依据\n例句  "}).is_success
+        assert client.patch(path, json={"meaning": "鉴于"}).is_success
+        again = client.post("/api/vocab", json={**payload, "meaning": "ignored"}).json()
+        assert (again["id"], again["meaning"], again["note"]) == (entry["id"], "鉴于", "引出依据\n例句")
+        assert client.get("/api/vocab?kind=word").json()["total"] == 0
+        assert client.get("/api/vocab", params={"q":"引出依据", "kind":"expression"}).json()["total"] == 1
+        assert client.get("/api/vocab?kind=unknown").status_code == 422
+        for fmt in ("csv", "md"):
+            data = client.get("/api/vocab/export?kind=expression&format=" + fmt).content.decode("utf-8-sig")
+            assert "expression" in data and "引出依据" in data
+            assert "引出依据" not in client.get("/api/vocab/export?kind=word&format=" + fmt).text
+        assert client.patch(path + "/note", json={"note": ""}).is_success
+        assert client.get("/api/vocab").json()["items"][0]["note"] == ""
+        mark = client.post("/api/papers/p/highlights", json={**anchor, "quote": "In light of", "style": "underline"}).json()
+        assert mark["style"] == "underline"
+        url = "/api/highlights/" + mark["id"]
+        assert client.patch(url, json={"style": "wavy", "comment": "verify"}).is_success
+        assert client.patch(url, json={"color": "rose"}).json()["style"] == "wavy"
+        assert client.patch(url, json={"style": "bad"}).status_code == 422
+        assert "wavy" in client.get("/api/papers/p/export").text

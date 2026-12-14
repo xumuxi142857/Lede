@@ -125,6 +125,8 @@ PRESET_BY_ID: dict[str, dict] = {p["id"]: p for p in PROVIDER_PRESETS}
 
 
 class ProviderProfile(BaseModel):
+    # Selecting a preset alone does not configure a local server.
+    saved_explicitly: bool = False
     base_url: str = ""
     api_key: str = ""
     model: str = ""
@@ -261,9 +263,13 @@ class SettingsStore:
             model = prof.model if prof is not None else preset["default_model"]
             key = prof.api_key if prof is not None else ""
             has_key = bool(key.strip())
-            configured = (not preset["requires_key"] and bool(base_url.strip()) and bool(model.strip())) or (
-                has_key and bool(base_url.strip()) and bool(model.strip())
+            # Older builds materialized the defaults just by clicking Ollama.
+            saved_local = prof is not None and (
+                prof.saved_explicitly or base_url != preset["base_url"] or model != preset["default_model"]
             )
+            configured = bool(base_url.strip() and model.strip() and (
+                has_key if preset["requires_key"] else saved_local
+            ))
             provider_list.append(
                 {
                     "id": pid,
@@ -332,6 +338,8 @@ class SettingsStore:
             )
             current.providers[target_pid] = profile
 
+        if llm_base_url is not None or llm_model is not None:
+            profile.saved_explicitly = True
         if llm_base_url is not None:
             profile.base_url = llm_base_url.strip()
         if clear_api_key:

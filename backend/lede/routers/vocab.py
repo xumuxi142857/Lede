@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..db import get_descendant_collection_ids, utc_now
-from ..models import VocabCreateRequest, VocabLevel, VocabMasteryUpdate, VocabMeaningUpdate
+from ..models import VocabCreateRequest, VocabKind, VocabLevel, VocabMasteryUpdate, VocabMeaningUpdate, VocabNoteUpdate
 from ..services.exporter import export_vocab_csv, export_vocab_markdown
 from ..state import AppServices, get_services
 
@@ -19,6 +19,7 @@ def _query_vocab(
     collection_id: str | None = None,
     paper_id: str | None = None,
     mastery: VocabLevel | None = None,
+    kind: VocabKind | None = None,
     q: str | None = None,
     sort: Literal["recent", "alpha"] = "recent",
 ) -> list[dict]:
@@ -34,6 +35,9 @@ def _query_vocab(
             f"v.paper_id IN (SELECT paper_id FROM paper_collections WHERE collection_id IN ({ph}))"
         )
         params.extend(desc)
+    if kind:
+        clauses.append("v.kind = ?")
+        params.append(kind)
     if mastery:
         clauses.append("v.mastery = ?")
         params.append(mastery)
@@ -42,9 +46,9 @@ def _query_vocab(
         like = f"%{term}%"
         clauses.append(
             "(v.term LIKE ? ESCAPE '!' OR v.lemma LIKE ? ESCAPE '!' "
-            "OR v.meaning LIKE ? ESCAPE '!' OR v.source_sentence LIKE ? ESCAPE '!')"
+            "OR v.meaning LIKE ? ESCAPE '!' OR v.source_sentence LIKE ? ESCAPE '!' OR v.note LIKE ? ESCAPE '!')"
         )
-        params.extend([like, like, like, like])
+        params.extend([like] * 5)
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     order = "v.term COLLATE NOCASE, " if sort == "alpha" else ""
@@ -67,11 +71,12 @@ def list_vocab(
     collection_id: str | None = Query(default=None),
     paper_id: str | None = Query(default=None),
     mastery: VocabLevel | None = None,
+    kind: VocabKind | None = None,
     q: str | None = Query(default=None),
     services: AppServices = Depends(get_services),
 ) -> dict:
     with services.db.connect() as conn:
-        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort, mastery=mastery)
+        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort, mastery=mastery, kind=kind)
         papers = conn.execute(
             "SELECT id, title FROM papers WHERE id IN (SELECT DISTINCT paper_id FROM vocab_entries) "
             "ORDER BY title COLLATE NOCASE"
@@ -91,6 +96,8 @@ def create_vocab(
         paper = conn.execute("SELECT id, title, venue_short, year FROM papers WHERE id = ?", (payload.paper_id,)).fetchone()
         if paper is None:
             raise HTTPException(status_code=404, detail="Paper not found.")
+        # Serialize repeated saves at the same source, including double clicks.
+        conn.execute("BEGIN IMMEDIATE")
         dup = conn.execute(
             """
             SELECT id FROM vocab_entries
@@ -99,26 +106,20 @@ def create_vocab(
             (payload.paper_id, payload.block_id, payload.start_offset, payload.end_offset),
         ).fetchone()
         if dup is not None:
-            conn.execute(
-                "UPDATE vocab_entries SET term = ?, lemma = ?, phonetic = ?, pos = ?, meaning = ?, source_sentence = ? WHERE id = ?",
-                (
-                    payload.term.strip(),
-                    payload.lemma.strip(),
-                    payload.phonetic.strip(),
-                    payload.pos.strip(),
-                    payload.meaning.strip(),
-                    payload.source_sentence.strip(),
-                    dup["id"],
-                ),
-            )
+            # Re-saving a selection should not replace a personal definition or note.
+            if payload.meaning.strip():
+                conn.execute(
+                    "UPDATE vocab_entries SET meaning = ? WHERE id = ? AND meaning = ''",
+                    (payload.meaning.strip(), dup["id"]),
+                )
             vid = dup["id"]
         else:
             vid = f"v_{uuid.uuid4().hex[:12]}"
             conn.execute(
                 """
                 INSERT INTO vocab_entries(
-                    id, paper_id, block_id, start_offset, end_offset, term, lemma, phonetic, pos, meaning, source_sentence, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, paper_id, block_id, start_offset, end_offset, term, lemma, phonetic, pos, meaning, source_sentence, kind, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     vid,
@@ -132,6 +133,7 @@ def create_vocab(
                     payload.pos.strip(),
                     payload.meaning.strip(),
                     payload.source_sentence.strip(),
+                    payload.kind,
                     now,
                 ),
             )
@@ -153,11 +155,12 @@ def export_vocab(
     collection_id: str | None = Query(default=None),
     paper_id: str | None = Query(default=None),
     mastery: VocabLevel | None = None,
+    kind: VocabKind | None = None,
     q: str | None = Query(default=None),
     services: AppServices = Depends(get_services),
 ) -> Response:
     with services.db.connect() as conn:
-        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort, mastery=mastery)
+        items = _query_vocab(conn, collection_id=collection_id, paper_id=paper_id, q=q, sort=sort, mastery=mastery, kind=kind)
     if format == "csv":
         return Response(
             content=export_vocab_csv(items),
@@ -175,6 +178,15 @@ def export_vocab(
 def edit_meaning(vocab_id: str, payload: VocabMeaningUpdate, services: AppServices = Depends(get_services)) -> dict:
     with services.db.connect() as conn:
         cur = conn.execute("UPDATE vocab_entries SET meaning = ? WHERE id = ?", (payload.meaning, vocab_id))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
+    return {"ok": True}
+
+
+@router.patch("/{vocab_id}/note")
+def edit_note(vocab_id: str, payload: VocabNoteUpdate, services: AppServices = Depends(get_services)) -> dict:
+    with services.db.connect() as conn:
+        cur = conn.execute("UPDATE vocab_entries SET note = ? WHERE id = ?", (payload.note.strip(), vocab_id))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
     return {"ok": True}

@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS highlights (
     quote TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT 'amber'
         CHECK (color IN ('amber', 'sage', 'slate', 'rose')),
+    style TEXT NOT NULL DEFAULT 'highlight' CHECK (style IN ('highlight', 'underline', 'wavy')),
     comment TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -103,6 +104,8 @@ CREATE TABLE IF NOT EXISTS vocab_entries (
     pos TEXT NOT NULL DEFAULT '',
     meaning TEXT NOT NULL,
     source_sentence TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'word' CHECK (kind IN ('word', 'expression')),
+    note TEXT NOT NULL DEFAULT '',
     mastery TEXT NOT NULL DEFAULT 'new' CHECK (mastery IN ('new', 'learning', 'known')),
     created_at TEXT NOT NULL
 );
@@ -183,6 +186,18 @@ class Database:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
             vocab_fields = {r[1] for r in conn.execute("PRAGMA table_info(vocab_entries)")}
+            if "kind" not in vocab_fields:
+                conn.execute(
+                    "ALTER TABLE vocab_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'word' "
+                    "CHECK (kind IN ('word', 'expression'))"
+                )
+            if "note" not in vocab_fields:
+                conn.execute("ALTER TABLE vocab_entries ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            if "style" not in {r[1] for r in conn.execute("PRAGMA table_info(highlights)")}:
+                conn.execute(
+                    "ALTER TABLE highlights ADD COLUMN style TEXT NOT NULL DEFAULT 'highlight' "
+                    "CHECK (style IN ('highlight', 'underline', 'wavy'))"
+                )
             if "mastery" not in vocab_fields:
                 conn.execute(
                     "ALTER TABLE vocab_entries ADD COLUMN mastery TEXT NOT NULL DEFAULT 'new' "

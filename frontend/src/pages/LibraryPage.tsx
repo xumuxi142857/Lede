@@ -1225,6 +1225,7 @@ export function LibraryPage({
         <ImportModal
           onClose={() => { setImportOpen(false); setDroppedBatch(undefined); }}
           collections={collections}
+          onCollectionCreated={item => setCollections(prev => [...prev.filter(c => c.id !== item.id), item])}
           defaultCollectionId={filter.kind === 'collection' ? filter.id : null}
           modelStatus={modelStatus}
           droppedBatch={droppedBatch}

@@ -44,7 +44,9 @@ def export_paper_markdown(
     if highlights:
         lines.extend(["## Highlights & Comments", ""])
         for hl in highlights:
-            lines.append(f"- **[{hl['color']}]** “{hl['quote'].strip()}”")
+            style = hl.get("style", "highlight")
+            label = hl["color"] if style == "highlight" else f"{hl['color']} · {style}"
+            lines.append(f"- **[{label}]** “{hl['quote'].strip()}”")
             if hl.get("comment", "").strip():
                 lines.append(f"  - Note: {hl['comment'].strip()}")
         lines.append("")
@@ -70,7 +72,11 @@ def export_vocab_markdown(entries: list[dict]) -> str:
     for item in entries:
         phon = f" `{item['phonetic']}`" if item.get("phonetic") else ""
         pos = f" *{item['pos']}*" if item.get("pos") else ""
-        lines.append(f"- **{item['term']}**{phon}{pos} — {item['meaning']} · {item.get('mastery', 'new')}")
+        kind = " *expression*" if item.get("kind") == "expression" else ""
+        meaning = f" — {item['meaning']}" if item.get("meaning") else ""
+        lines.append(f"- **{item['term']}**{kind}{phon}{pos}{meaning} · {item.get('mastery', 'new')}")
+        if item.get("note"):
+            lines.append("  - Note: " + item["note"].replace("\n", "\n    "))
         if item.get("source_sentence"):
             src = item.get("paper_title", "")
             suffix = f" ({src})" if src else ""
@@ -82,7 +88,7 @@ def export_vocab_markdown(entries: list[dict]) -> str:
 def export_vocab_csv(entries: list[dict]) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["term", "lemma", "phonetic", "pos", "meaning", "source_sentence", "paper_title", "created_at", "mastery"])
+    writer.writerow(["term", "lemma", "phonetic", "pos", "meaning", "source_sentence", "paper_title", "created_at", "mastery", "kind", "note"])
     for item in entries:
         writer.writerow(
             [
@@ -95,6 +101,8 @@ def export_vocab_csv(entries: list[dict]) -> bytes:
                 item.get("paper_title", ""),
                 item.get("created_at", ""),
                 item.get("mastery", "new"),
+                item.get("kind", "word"),
+                item.get("note", ""),
             ]
         )
     # UTF-8 with BOM so Excel on Windows displays Chinese meanings cleanly on double-click.

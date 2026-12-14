@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { wheelSteps, zoomAnchor } from './readerZoom';
+import { PageNumber } from './PageNumber';
 import { useI18n } from '../../i18n';
 
 interface PdfDocLike {
@@ -389,9 +390,8 @@ export function PdfComparePane({
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-[54px] text-center tabular-nums text-[var(--ink-secondary)]">
-            {numPages > 0 ? `${visiblePage} / ${numPages}` : '—'}
-          </span>
+          {numPages > 0 ? <PageNumber page={visiblePage} total={numPages}
+            onJump={page => scrollToPage(page, 0, 'instant')} /> : '—'}
           <button
             type="button"
             disabled={visiblePage >= numPages}

@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, field_validator
 
 
 ReadingStatus = Literal["unread", "reading", "done"]
+HighlightStyle = Literal["highlight", "underline", "wavy"]
+VocabKind = Literal["word", "expression"]
 HighlightColor = Literal["amber", "sage", "slate", "rose"]
 ThemeId = Literal["editorial", "sepia", "mist", "graphite", "frost", "blush", "midnight", "umber", "custom"]
 CollectionColor = Literal["", "sage", "amber", "slate", "rose", "violet", "teal"]
@@ -100,11 +102,13 @@ class HighlightCreateRequest(BaseModel):
     end_offset: int = Field(gt=0)
     quote: str = Field(min_length=1, max_length=4000)
     color: HighlightColor = "amber"
+    style: HighlightStyle = "highlight"
     comment: str = Field(default="", max_length=4000)
 
 
 class HighlightUpdateRequest(BaseModel):
     color: HighlightColor | None = None
+    style: HighlightStyle | None = None
     comment: str | None = Field(default=None, max_length=4000)
 
 
@@ -113,12 +117,20 @@ class VocabCreateRequest(BaseModel):
     block_id: str = Field(min_length=1, max_length=80)
     start_offset: int = Field(ge=0)
     end_offset: int = Field(gt=0)
-    term: str = Field(min_length=1, max_length=160)
+    kind: VocabKind = "word"
+    term: str = Field(min_length=1, max_length=1800)
     lemma: str = Field(default="", max_length=160)
     phonetic: str = Field(default="", max_length=120)
     pos: str = Field(default="", max_length=60)
-    meaning: str = Field(min_length=1, max_length=600)
-    source_sentence: str = Field(min_length=1, max_length=1600)
+    meaning: str = Field(default="", max_length=1800)
+    source_sentence: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("term", "source_sentence")
+    @classmethod
+    def require_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A term and source are required.")
+        return value.strip()
 
 
 VocabLevel = Literal["new", "learning", "known"]
@@ -128,8 +140,12 @@ class VocabMasteryUpdate(BaseModel):
     mastery: VocabLevel
 
 
+class VocabNoteUpdate(BaseModel):
+    note: str = Field(max_length=4000)
+
+
 class VocabMeaningUpdate(BaseModel):
-    meaning: str = Field(min_length=1, max_length=600)
+    meaning: str = Field(min_length=1, max_length=1800)
 
     @field_validator("meaning")
     @classmethod

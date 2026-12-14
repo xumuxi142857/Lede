@@ -1,10 +1,11 @@
-import type { HighlightColor } from '../api/types';
+import type { HighlightColor, HighlightStyle } from '../api/types';
 
 export interface HighlightRange {
   id: string;
   start: number;
   end: number;
   color: HighlightColor;
+  style?: HighlightStyle;
 }
 
 export interface VocabRange {
@@ -21,6 +22,7 @@ export interface DecoratedSlice {
   end: number;
   highlightId?: string;
   highlightColor?: HighlightColor;
+  highlightStyle?: HighlightStyle;
   vocabId?: string;
   vocabMeaning?: string;
 }
@@ -76,6 +78,7 @@ export function mergeRangeDecorations(
       end: e,
       highlightId: activeHl?.id,
       highlightColor: activeHl?.color,
+      highlightStyle: activeHl?.style,
       vocabId: activeVoc?.id,
       vocabMeaning: activeVoc?.meaning,
     });

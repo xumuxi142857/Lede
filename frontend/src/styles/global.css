@@ -359,13 +359,34 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
-.lede-word[data-known]:not(:hover) .lede-vocab-mark { text-decoration: none; }
+.lede-word[data-known]:not(:hover) .lede-vocab-mark:not([data-mark-style="underline"], [data-mark-style="wavy"]) { text-decoration: none; }
 .lede-word:hover .lede-vocab-mark { text-decoration-color: var(--accent); }
 
-.lede-hl-amber { background-color: var(--hl-amber); border-radius: 2px; }
-.lede-hl-sage { background-color: var(--hl-sage); border-radius: 2px; }
-.lede-hl-slate { background-color: var(--hl-slate); border-radius: 2px; }
-.lede-hl-rose { background-color: var(--hl-rose); border-radius: 2px; }
+.lede-hl-amber { --mark-color: var(--hl-amber-bar); background-color: var(--hl-amber); border-radius: 2px; }
+.lede-hl-sage { --mark-color: var(--hl-sage-bar); background-color: var(--hl-sage); border-radius: 2px; }
+.lede-hl-slate { --mark-color: var(--hl-slate-bar); background-color: var(--hl-slate); border-radius: 2px; }
+.lede-hl-rose { --mark-color: var(--hl-rose-bar); background-color: var(--hl-rose); border-radius: 2px; }
+
+.lede-mark-styles { display: inline-flex; align-items: center; gap: 2px; }
+.lede-mark-styles button {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  color: var(--ink-secondary);
+}
+.lede-mark-styles button:is(:hover, [aria-pressed="true"]) { background: var(--accent-soft); color: var(--accent); }
+.lede-prose :is([data-mark-style="underline"], [data-mark-style="wavy"]) {
+  background: transparent;
+  text-decoration-line: underline;
+  text-decoration-style: var(--mark-line, solid);
+  text-decoration-color: color-mix(in srgb, var(--mark-color) 80%, var(--ink));
+  text-decoration-thickness: .085em;
+  text-underline-offset: .16em;
+  text-decoration-skip-ink: none;
+}
+.lede-prose [data-mark-style="wavy"] { --mark-line: wavy; }
 
 /* Academic inline citations & figure refs — flow naturally in the same serif typeface */
 .lede-cite {
@@ -834,4 +855,33 @@
 .lede-word[data-sample-word="true"] {
   text-decoration: underline dotted var(--accent);
   text-underline-offset: .24em;
+}
+
+.lede-entry-note { margin-top: 10px; }
+.lede-entry-note > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 0;
+  min-height: 28px;
+}
+.lede-entry-note > p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 9px 13px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--accent-soft);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.lede-entry-note button.lede-save-note {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-radius: 8px;
+  padding: 6px 16px;
+  font-size: 13px;
 }

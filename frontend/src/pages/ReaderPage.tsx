@@ -59,6 +59,8 @@ import { NotesSidebar } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { PaperPreview } from '../components/reader/PaperPreview';
 import { ReadingAside, recallSentence } from '../components/reader/ReadingAside';
+import { MarkStyles } from '../components/reader/MarkStyles';
+import { VocabNote } from '../components/notes/VocabNote';
 import { contextParts } from './vocabContext';
 import { affiliationStart, bylineIds, pageFootnotes, pageStarts, pageSuperscripts } from '../components/reader/paperLayout';
 import { FigureActions } from '../components/reader/ReaderFigure';
@@ -305,10 +307,12 @@ export function ReaderPage({
     errorCode: string;
   } | null>(null);
   const [footnote, setFootnote] = useState<FootnoteInfo | null>(null);
+  const [savingSelection, setSavingSelection] = useState(false);
   const [selAnchor, setSelAnchor] = useState<SelectionAnchor | null>(null);
   const [commentComposer, setCommentComposer] = useState<{
     anchor: SelectionAnchor;
     color: HighlightColor;
+    style: Highlight['style'];
     text: string;
   } | null>(null);
   const [sentenceState, setSentenceState] = useState<{
@@ -316,6 +320,7 @@ export function ReaderPage({
     startOffset: number;
     endOffset: number;
     sourceText: string;
+    sentence: string;
     rect: DOMRect;
     loading: boolean;
     result: SelectionTranslationResult | null;
@@ -688,7 +693,19 @@ export function ReaderPage({
         const el = blockRefs.current.get(blockId);
         if (container && el) {
           const cRect = container.getBoundingClientRect();
-          const word = vocabId && el.querySelector('[data-vocab-id="' + CSS.escape(vocabId) + '"]')?.closest<HTMLElement>('.lede-word');
+          const entry = vocabId && annotationsRef.current.vocab.find(v => v.id === vocabId);
+          // A phrase can contain other saved words. Locate by offsets, not by the
+          // single decoration that won at each overlap.
+          const destinations = new Set<HTMLElement>();
+          if (entry) {
+            for (const part of el.querySelectorAll<HTMLElement>('[data-os][data-oe]')) {
+              if (Number(part.dataset.os) < entry.end_offset && Number(part.dataset.oe) > entry.start_offset) {
+                const word = part.closest<HTMLElement>('.lede-word');
+                if (word) destinations.add(word);
+              }
+            }
+          }
+          const word = destinations.values().next().value;
           const line = resumeRatio === undefined ? undefined : position.line(blockId, resumeRatio);
           const token = line && el.querySelector<HTMLElement>('[data-os="' + line.offset + '"]');
           const eRect = (word || token || el).getBoundingClientRect();
@@ -700,8 +717,8 @@ export function ReaderPage({
           const nextTop = Math.max(0, container.scrollTop + eRect.top - cRect.top - offset);
           container.scrollTo({ top: nextTop, behavior: instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
           if (word) {
-            word.classList.add('lede-word-destination');
-            window.setTimeout(() => word.classList.remove('lede-word-destination'), 2200);
+            destinations.forEach(item => item.classList.add('lede-word-destination'));
+            window.setTimeout(() => destinations.forEach(item => item.classList.remove('lede-word-destination')), 2200);
           } else if (resumeOffset === undefined) {
             setFlashedBlockId('');
             window.requestAnimationFrame(() => setFlashedBlockId(blockId));
@@ -1058,7 +1075,7 @@ export function ReaderPage({
     const m = new Map<string, HighlightRange[]>();
     for (const h of highlights) {
       const list = m.get(h.block_id) ?? [];
-      list.push({ id: h.id, start: h.start_offset, end: h.end_offset, color: h.color });
+      list.push({ id: h.id, start: h.start_offset, end: h.end_offset, color: h.color, style: h.style });
       m.set(h.block_id, list);
     }
     return m;
@@ -1068,9 +1085,11 @@ export function ReaderPage({
     const m = new Map<string, VocabRange[]>();
     for (const v of vocab) {
       const list = m.get(v.block_id) ?? [];
-      list.push({ id: v.id, start: v.start_offset, end: v.end_offset, meaning: v.meaning, known: v.mastery === 'known' });
+      list.push({ id: v.id, start: v.start_offset, end: v.end_offset, meaning: v.meaning || v.note || v.term, known: v.mastery === 'known' });
       m.set(v.block_id, list);
     }
+    // When a saved word is inside a phrase, keep the word clickable too.
+    for (const list of m.values()) list.sort((a, b) => (a.end - a.start) - (b.end - b.start));
     return m;
   }, [vocab]);
 
@@ -1093,6 +1112,20 @@ export function ReaderPage({
     [prefs.ratio, prefs.skipStopwords, prefs.skipAcronyms],
   );
 
+  const openSaved = useCallback((entry: VocabEntry, rect: DOMRect) => {
+    setWordState({
+      info: {
+        word: entry.term, blockId: entry.block_id, startOffset: entry.start_offset,
+        endOffset: entry.end_offset, sentence: entry.source_sentence, vocabId: entry.id, rect,
+      },
+      loading: false, error: '', errorCode: '',
+      result: {
+        word: entry.term, lemma: entry.lemma, phonetic: entry.phonetic, pos: entry.pos,
+        meaning: entry.meaning, note: '', target_lang: '', cached: true, model: 'vocab',
+      },
+    });
+  }, []);
+
   const handleWordClick = useCallback(
     async (info: ClickedWordInfo) => {
       setSelAnchor(null);
@@ -1103,26 +1136,7 @@ export function ReaderPage({
 
       // Instant zero-latency open for words already recorded in the paper's vocabulary.
       const existingSaved = info.vocabId ? annotationsRef.current.vocab.find((v) => v.id === info.vocabId) : undefined;
-      if (existingSaved) {
-        setWordState({
-          info,
-          loading: false,
-          error: '',
-          errorCode: '',
-          result: {
-            word: existingSaved.term,
-            lemma: existingSaved.lemma,
-            phonetic: existingSaved.phonetic,
-            pos: existingSaved.pos,
-            meaning: existingSaved.meaning,
-            note: '',
-            target_lang: '',
-            cached: true,
-            model: 'vocab',
-          },
-        });
-        return;
-      }
+      if (existingSaved) return openSaved(existingSaved, info.rect);
 
       setWordState({ info, loading: true, result: null, error: '', errorCode: '' });
       try {
@@ -1136,7 +1150,7 @@ export function ReaderPage({
         );
       }
     },
-    [paperId],
+    [paperId, openSaved],
   );
 
   const handleHighlightClick = useCallback(
@@ -1171,6 +1185,7 @@ export function ReaderPage({
         startOffset,
         endOffset,
         sourceText: text,
+        sentence: context,
         rect,
         loading: true,
         result: null,
@@ -1230,15 +1245,30 @@ export function ReaderPage({
     });
   };
 
-  const handleQuickHighlight = async (anchor: SelectionAnchor, color: HighlightColor, comment = '') => {
+  const updateMark = async (id: string, patch: Partial<Pick<Highlight, 'style' | 'color' | 'comment'>>) => {
+    try {
+      const updated = await api.updateHighlight(id, patch);
+      setHighlights(prev => prev.map(h => h.id === id ? updated : h));
+      return true;
+    } catch (err) {
+      showToast(String(err));
+      return false;
+    }
+  };
+
+  const handleQuickHighlight = async (
+    anchor: SelectionAnchor, color: HighlightColor, comment = '', style: Highlight['style'] = 'highlight',
+  ) => {
     const created = await api.createHighlight(paperId, {
       block_id: anchor.blockId,
       start_offset: anchor.startOffset,
       end_offset: anchor.endOffset,
       quote: anchor.quote,
       color,
+      style,
       comment,
-    });
+    }).catch(err => { showToast(String(err)); return null; });
+    if (!created) return;
     setHighlights((prev) => [...prev, created]);
     setSelAnchor(null);
     setCommentComposer(null);
@@ -1246,6 +1276,32 @@ export function ReaderPage({
     if (comment.trim()) {
       changePanel('notes', true);
       setNotesTab('highlights');
+    }
+  };
+
+  const saveSelection = async (info: ClickedWordInfo, meaning = '') => {
+    if (savingSelection) return;
+    const term = info.word.trim();
+    if (term.length > 1800 || meaning.length > 1800) {
+      showToast(lang === 'zh' ? '选段或译文过长，请选短一点的片段' : 'Select a shorter passage to save.');
+      return;
+    }
+    setSavingSelection(true);
+    try {
+      const entry = await api.createVocab({
+        paper_id: paperId, block_id: info.blockId, start_offset: info.startOffset, end_offset: info.endOffset,
+        term, kind: /\s/.test(term) ? 'expression' : 'word',
+        lemma: '', phonetic: '', pos: '', meaning,
+        source_sentence: info.sentence.includes(term) && info.sentence.length <= 4000 ? info.sentence : term,
+      });
+      setVocab(prev => [...prev.filter(v => v.id !== entry.id), entry]);
+      window.getSelection()?.removeAllRanges();
+      dismissFloating();
+      openSaved(entry, info.rect);
+    } catch (err) {
+      showToast(String(err));
+    } finally {
+      setSavingSelection(false);
     }
   };
 
@@ -1259,6 +1315,7 @@ export function ReaderPage({
         block_id: info.blockId,
         start_offset: info.startOffset,
         end_offset: info.endOffset,
+        kind: 'word',
         term: result.word || info.word,
         lemma: result.lemma || '',
         phonetic: result.phonetic || '',
@@ -1615,6 +1672,14 @@ export function ReaderPage({
         onCycleStatus={cyclePaperStatus}
         currentPage={activePageIdx}
         pageCount={content?.page_count ?? paper?.page_count ?? 0}
+        onJumpPage={page => {
+          const target = starts.find(block => block.page_idx === page - 1);
+          if (target) { turnToPage(target); return; }
+          // Some PDF pages have no reflowable text (e.g. a full-page scan).
+          pushPdfSync(page - 1, null);
+          changePanel('pdf', true);
+          showToast(lang === 'zh' ? '这一页没有可排版的正文，已打开原 PDF' : 'No reader text on this page. Showing the original PDF.');
+        }}
         onPreviousPage={previousPage && (() => turnToPage(previousPage))}
         onNextPage={nextPage && (() => turnToPage(nextPage))}
         isSample={paper?.is_sample ?? false}
@@ -1857,7 +1922,7 @@ export function ReaderPage({
                         {t.library.llmGuideBtn}
                       </button>
                     ) : <span>{t.reader.guideBarClickWord}</span>}
-                    <span>{lang === 'zh' ? '选中句子可高亮或批注' : 'Select text to highlight or annotate'}</span>
+                    <span>{lang === 'zh' ? '划选文字可记表达、写批注' : 'Select text to save a phrase or annotate'}</span>
                     <span>{t.reader.guideBarCtrlWheel}</span>
                     <button
                       type="button"
@@ -2259,10 +2324,7 @@ export function ReaderPage({
                 if (layout.overlay) changePanel('notes', false);
                 jumpToBlock(bid);
               }}
-              onUpdateHighlight={async (id, body) => {
-                const upd = await api.updateHighlight(id, body);
-                setHighlights((prev) => prev.map((h) => (h.id === upd.id ? upd : h)));
-              }}
+              onUpdateHighlight={updateMark}
               onDeleteHighlight={async (id) => {
                 await api.deleteHighlight(id);
                 setHighlights((prev) => prev.filter((h) => h.id !== id));
@@ -2287,7 +2349,7 @@ export function ReaderPage({
       {/* Word lookup */}
       {wordState && (
         <ReadingAside anchor={wordState.info.rect} width={320} kind="word" onReturn={backToSentence}>
-          <div className="lede-aside-label">{t.vocab.inContext}</div>
+          <div className="lede-aside-label">{savedWordMatch?.kind === 'expression' ? t.vocab.phrase : t.vocab.inContext}</div>
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-baseline gap-1.5">
               <span
@@ -2335,6 +2397,10 @@ export function ReaderPage({
               <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
                 {wordState.errorCode === 'LLM_NOT_CONFIGURED' ? t.reader.llmMissingHint : wordState.error}
               </p>
+              <button type="button" disabled={savingSelection} onClick={() => saveSelection(wordState.info)}
+                className="mr-2 inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-3 py-1.5 text-xs text-[var(--accent)]">
+                <Bookmark size={14} />{t.reader.saveVocab}
+              </button>
               {wordState.errorCode === 'LLM_NOT_CONFIGURED' && (
                 <button
                   type="button"
@@ -2353,13 +2419,20 @@ export function ReaderPage({
             wordState.result && (
               <>
                 <p className="mt-2 text-[14px] leading-snug font-medium text-[var(--ink)]">
-                  {wordState.result.meaning}
+                  {wordState.result.meaning || <button type="button" className="text-xs text-[var(--accent)]"
+                    onClick={() => {
+                      const { blockId, startOffset, endOffset, word, sentence, rect } = wordState.info;
+                      void runSelectionTranslate(blockId, startOffset, endOffset, word, sentence, rect);
+                    }}>{t.reader.translate}</button>}
                 </p>
                 {wordState.result.note && (
                   <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--ink-muted)]">
                     {wordState.result.note}
                   </p>
                 )}
+                {savedWordMatch && <VocabNote key={savedWordMatch.id} entry={savedWordMatch} onSaved={(id, note) => {
+                  setVocab(prev => prev.map(v => v.id === id ? { ...v, note } : v));
+                }} />}
                 {wordState.info.sentence && <p className="lede-aside-example" lang="en">
                   {contextParts(wordState.info.sentence, wordState.info.word, wordState.result.lemma || '').map((part, i) =>
                     i % 2 ? <mark key={i}>{part}</mark> : part)}
@@ -2409,7 +2482,7 @@ export function ReaderPage({
         return (
           <div
             data-floating-overlay="true"
-            style={clampFloatingPosition(activeHl.rect, activeHl.editing ? 300 : 210, activeHl.editing ? 150 : currentHl.comment ? 84 : 42, true)}
+            style={clampFloatingPosition(activeHl.rect, activeHl.editing ? 300 : 312, activeHl.editing ? 150 : currentHl.comment ? 152 : 50, true)}
             className="fixed z-40 rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] p-2 shadow-[var(--shadow-popover)]"
           >
             {activeHl.editing ? (
@@ -2417,6 +2490,7 @@ export function ReaderPage({
                 <textarea
                   autoFocus
                   rows={2}
+                  maxLength={4000}
                   value={activeHl.draft}
                   onChange={(e) => setActiveHl({ ...activeHl, draft: e.target.value })}
                   placeholder={t.reader.commentPlaceholder}
@@ -2433,9 +2507,7 @@ export function ReaderPage({
                   <button
                     type="button"
                     onClick={async () => {
-                      const upd = await api.updateHighlight(currentHl.id, { comment: activeHl.draft });
-                      setHighlights((prev) => prev.map((h) => (h.id === upd.id ? upd : h)));
-                      setActiveHl(null);
+                      if (await updateMark(currentHl.id, { comment: activeHl.draft })) setActiveHl(null);
                     }}
                     className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--accent-contrast)]"
                   >
@@ -2446,20 +2518,18 @@ export function ReaderPage({
             ) : (
               <div>
                 {currentHl.comment && (
-                  <p className="mb-1.5 max-w-[260px] px-1 text-[12px] leading-snug text-[var(--ink-secondary)]">
+                  <p className="mb-1.5 max-h-24 max-w-[280px] overflow-y-auto whitespace-pre-wrap px-1 text-[12px] leading-snug text-[var(--ink-secondary)]">
                     {currentHl.comment}
                   </p>
                 )}
                 <div className="flex items-center gap-1.5 px-1">
+                  <MarkStyles value={currentHl.style} onSelect={style => updateMark(currentHl.id, { style })} />
                   {(['amber', 'sage', 'slate', 'rose'] as HighlightColor[]).map((c) => (
                     <button
                       key={c}
                       type="button"
                       aria-label={`${t.reader.highlight} ${c}`}
-                      onClick={async () => {
-                        const upd = await api.updateHighlight(currentHl.id, { color: c });
-                        setHighlights((prev) => prev.map((h) => (h.id === upd.id ? upd : h)));
-                      }}
+                      onClick={() => updateMark(currentHl.id, { color: c })}
                       className={`h-4 w-4 rounded-full transition-transform hover:scale-115 ${
                         currentHl.color === c ? 'ring-2 ring-[var(--ink)] ring-offset-1' : 'opacity-75'
                       }`}
@@ -2506,51 +2576,39 @@ export function ReaderPage({
       {selAnchor && !commentComposer && (
         <div
           data-floating-overlay="true"
-          style={clampFloatingPosition(selAnchor.rect, 268, 42, true)}
-          className="fixed z-40 flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)] px-2 py-1 shadow-[var(--shadow-popover)]"
+          style={clampFloatingPosition(selAnchor.rect, 300, 92, true)}
+          className="fixed z-40 w-[300px] rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-2 py-1.5 shadow-[var(--shadow-popover)]"
         >
-          <button
-            type="button"
-            onClick={() =>
-              runSelectionTranslate(
-                selAnchor.blockId,
-                selAnchor.startOffset,
-                selAnchor.endOffset,
-                selAnchor.quote,
-                selAnchor.sentence,
-                selAnchor.rect,
-              )
-            }
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
-          >
-            <Languages className="h-3.5 w-3.5" />
-            {t.reader.translate}
-          </button>
-          <span className="h-4 w-px bg-[var(--border)]" />
-          <div className="flex items-center gap-1.5 px-1.5">
-            {(['amber', 'sage', 'slate', 'rose'] as HighlightColor[]).map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-label={`${t.reader.highlight} ${c}`}
-                onClick={() => handleQuickHighlight(selAnchor, c)}
-                className="h-4 w-4 rounded-full transition-transform hover:scale-115"
-                style={{ backgroundColor: SWATCH_DOT[c] }}
-              />
-            ))}
+          <div className="flex items-center justify-between text-xs text-[var(--ink-secondary)]">
+            <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-2 hover:bg-[var(--shell-hover)]"
+              onClick={() => runSelectionTranslate(selAnchor.blockId, selAnchor.startOffset, selAnchor.endOffset,
+                selAnchor.quote, selAnchor.sentence, selAnchor.rect)}>
+              <Languages size={15} />{t.reader.translate}
+            </button>
+            <button type="button" disabled={savingSelection}
+              onClick={() => saveSelection({ ...selAnchor, word: selAnchor.quote })}
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-2 font-medium text-[var(--accent)] hover:bg-[var(--shell-hover)]">
+              <Bookmark size={15} />{/\s/.test(selAnchor.quote) ? t.vocab.saveExpression : t.vocab.saveWord}
+            </button>
+            <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-2 hover:bg-[var(--shell-hover)]"
+              onClick={() => {
+                setCommentComposer({ anchor: selAnchor, color: 'amber', style: 'highlight', text: '' });
+                setSelAnchor(null);
+              }}>
+              <MessageSquarePlus size={15} />{t.reader.annotate}
+            </button>
           </div>
-          <span className="h-4 w-px bg-[var(--border)]" />
-          <button
-            type="button"
-            onClick={() => {
-              setCommentComposer({ anchor: selAnchor, color: 'amber', text: '' });
-              setSelAnchor(null);
-            }}
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-            {t.reader.annotate}
-          </button>
+          <div className="mt-1 flex items-center justify-between gap-2 border-t border-[var(--border)] px-1 pt-1">
+            <MarkStyles onSelect={style => handleQuickHighlight(selAnchor, 'amber', '', style)} />
+            <div className="flex items-center gap-3 px-1">
+              {(['amber', 'sage', 'slate', 'rose'] as HighlightColor[]).map(c => (
+                <button key={c} type="button" aria-label={t.reader.highlight + ' ' + c}
+                  onClick={() => handleQuickHighlight(selAnchor, c)}
+                  className="h-4 w-4 rounded-full transition-transform hover:scale-115"
+                  style={{ backgroundColor: SWATCH_DOT[c] }} />
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -2558,11 +2616,15 @@ export function ReaderPage({
       {commentComposer && (
         <div
           data-floating-overlay="true"
-          style={clampFloatingPosition(commentComposer.anchor.rect, 310, 156, false)}
+          style={clampFloatingPosition(commentComposer.anchor.rect, 310, 206, false)}
           className="fixed z-40 w-[310px] rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3 shadow-[var(--shadow-popover)]"
         >
+          <div className="mb-2">
+            <MarkStyles value={commentComposer.style} onSelect={style => setCommentComposer({ ...commentComposer, style })} />
+          </div>
           <textarea
             autoFocus
+            maxLength={4000}
             rows={3}
             value={commentComposer.text}
             onChange={(e) => setCommentComposer({ ...commentComposer, text: e.target.value })}
@@ -2575,6 +2637,7 @@ export function ReaderPage({
                 <button
                   key={c}
                   type="button"
+                  aria-label={t.reader.highlight + ' ' + c}
                   onClick={() => setCommentComposer({ ...commentComposer, color: c })}
                   className={`h-3.5 w-3.5 rounded-full ${
                     commentComposer.color === c ? 'ring-2 ring-[var(--ink)] ring-offset-1' : 'opacity-65'
@@ -2594,7 +2657,7 @@ export function ReaderPage({
               <button
                 type="button"
                 onClick={() =>
-                  handleQuickHighlight(commentComposer.anchor, commentComposer.color, commentComposer.text)
+                  handleQuickHighlight(commentComposer.anchor, commentComposer.color, commentComposer.text, commentComposer.style)
                 }
                 className="rounded-md bg-[var(--accent)] px-3 py-1 text-[12px] font-medium text-[var(--accent-contrast)]"
               >
@@ -2633,6 +2696,10 @@ export function ReaderPage({
               <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
                 {sentenceState.errorCode === 'LLM_NOT_CONFIGURED' ? t.reader.llmMissingHint : sentenceState.error}
               </p>
+              <button type="button" disabled={savingSelection} className="mr-2 inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-3 py-1.5 text-xs text-[var(--accent)]"
+                onClick={() => saveSelection({ ...sentenceState, word: sentenceState.sourceText })}>
+                <Bookmark size={14} />{/\s/.test(sentenceState.sourceText) ? t.vocab.saveExpression : t.vocab.saveWord}
+              </button>
               {sentenceState.errorCode === 'LLM_NOT_CONFIGURED' && (
                 <button
                   type="button"
@@ -2658,7 +2725,11 @@ export function ReaderPage({
                     {sentenceState.result.note}
                   </p>
                 )}
-                <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2.5">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-[var(--border)] pt-2.5">
+                  <button type="button" disabled={savingSelection} className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-1 text-xs text-[var(--accent)]"
+                    onClick={() => saveSelection({ ...sentenceState, word: sentenceState.sourceText }, sentenceState.result?.translation)}>
+                    <Bookmark size={13} />{/\s/.test(sentenceState.sourceText) ? t.vocab.saveExpression : t.vocab.saveWord}
+                  </button>
                   <span className="text-[11px] text-[var(--ink-faint)]">
                     {sentenceState.result.cached ? t.reader.cached : sentenceState.result.model}
                   </span>

@@ -1,6 +1,7 @@
 export type ThemeId = 'editorial' | 'sepia' | 'mist' | 'graphite' | 'frost' | 'blush' | 'midnight' | 'umber' | 'custom';
 export type LangId = 'zh' | 'en';
 export type ReadingStatus = 'unread' | 'reading' | 'done';
+export type HighlightStyle = 'highlight' | 'underline' | 'wavy';
 export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
 export type CollectionColor = '' | 'sage' | 'amber' | 'slate' | 'rose' | 'violet' | 'teal';
 export type BionicPreset = 'off' | 'light' | 'medium' | 'heavy';
@@ -182,6 +183,7 @@ export interface Highlight {
   end_offset: number;
   quote: string;
   color: HighlightColor;
+  style: HighlightStyle;
   comment: string;
   created_at: string;
   updated_at: string;
@@ -190,6 +192,8 @@ export interface Highlight {
 export type VocabLevel = 'new' | 'learning' | 'known';
 
 export interface VocabEntry {
+  kind: 'word' | 'expression';
+  note: string;
   mastery: VocabLevel;
   id: string;
   paper_id: string;

@@ -3,6 +3,7 @@ import {
   ArrowLeft, ArrowUpRight, BookMarked, ChevronLeft, ChevronRight, Download, Eye,
   EyeOff, FileText, PencilLine, Search, Trash2, Volume2, X,
 } from 'lucide-react';
+import { VocabNote } from '../components/notes/VocabNote';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { contextParts, groupContexts, termKey } from './vocabContext';
 import '../styles/vocabulary.css';
@@ -37,6 +38,7 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
   const [draft, setDraft] = useState('');
   const [actionError, setActionError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [kind, setKind] = useState<VocabEntry['kind'] | ''>('');
   const [level, setLevel] = useState<VocabLevel | ''>('');
   const [records, setEntries] = useState<VocabEntry[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -51,6 +53,7 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
   useEffect(() => {
     setPaperId(initialPaperId ?? '');
     setLevel('');
+    setKind('');
     setHidden(false);
     setLoading(true);
     setQ('');
@@ -76,6 +79,7 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
     const timer = window.setTimeout(async () => {
       try {
         const res = await api.listVocab({
+          kind: kind || undefined,
           mastery: level || undefined,
           collection_id: collectionId || undefined,
           paper_id: paperId || undefined,
@@ -94,10 +98,11 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
       }
     }, q ? 120 : 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [level, collectionId, paperId, q, sort, isActive, refresh, navSeq]);
+  }, [level, kind, collectionId, paperId, q, sort, isActive, refresh, navSeq]);
 
   const exportUrl = (format: 'md' | 'csv') => {
     const qs = new URLSearchParams({ format, sort });
+    if (kind) qs.set('kind', kind);
     if (level) qs.set('mastery', level);
     if (collectionId) qs.set('collection_id', collectionId);
     if (paperId) qs.set('paper_id', paperId);
@@ -111,9 +116,9 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
   const index = Math.max(0, entries.findIndex(e => e.id === selected));
   const current = entries[index];
   const contexts = current ? groups.get(termKey(current)) ?? [] : [];
-  const filtered = Boolean(q.trim() || collectionId || paperId || level);
+  const filtered = Boolean(q.trim() || collectionId || paperId || level || kind);
   const clearFilters = () => {
-    setQ(''); setCollectionId(''); setPaperId(''); setLevel(''); setSort('recent');
+    setKind(''); setQ(''); setCollectionId(''); setPaperId(''); setLevel(''); setSort('recent');
   };
   const setMastery = async (mastery: VocabLevel) => {
     if (!current || saving || current.mastery === mastery) return;
@@ -213,6 +218,12 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
         <span className="vocab-count" aria-live="polite">{entries.length} {v.countSuffix}
           {records.length > entries.length && <> · {records.length} {v.contexts}</>}
         </span>
+        <div className="vocab-kinds" role="group" aria-label={v.title}>
+          {(['', 'word', 'expression'] as const).map(key =>
+            <button key={key} type="button" aria-pressed={kind === key} onClick={() => setKind(key)}>
+              {key ? v[key] : v.allKinds}
+            </button>)}
+        </div>
         <button className="vocab-hide" aria-pressed={hidden} onClick={() => {
           if (!hidden) currentRow.current?.focus();
           setHidden(h => !h);
@@ -277,9 +288,9 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
                 <button key={entry.id} ref={current.id === entry.id ? currentRow : undefined}
                   aria-current={current.id === entry.id ? 'true' : undefined} onClick={() => choose(entry.id)}>
                   <span className="vocab-term">{entry.term}</span>
-                  <i>{entry.pos} {(groups.get(termKey(entry))?.length ?? 0) > 1 &&
+                  <i>{entry.kind === 'expression' ? <span className="vocab-phrase">{v.phrase}</span> : entry.pos} {(groups.get(termKey(entry))?.length ?? 0) > 1 &&
                     <span className="vocab-variants">×{groups.get(termKey(entry))!.length}</span>}</i>
-                  {!hidden && <span className="vocab-line">{entry.meaning}</span>}
+                  {!hidden && <span className="vocab-line">{entry.meaning || entry.note || entry.source_sentence}</span>}
                   {hidden && !paperId && papers.length > 1 && <span className="vocab-line">{entry.paper_title}</span>}
                 </button>
               ))}
@@ -288,11 +299,12 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
             <article className="vocab-sheet">
               <div key={current.id} className="vocab-detail lede-scroll">
                 <div className="vocab-title">
-                  <h2 lang="en">{current.term}</h2>
+                  <h2 lang="en" data-kind={current.kind}>{current.term}</h2>
                   <button className="vocab-speak" title={t.reader.pronounce} aria-label={t.reader.pronounce}
                     onClick={() => speakEnglish(current.term)}><Volume2 size={19} /></button>
                 </div>
                 <div className="vocab-meta">
+                  {current.kind === 'expression' && <span className="vocab-phrase">{v.phrase}</span>}
                   {current.phonetic && <span>{current.phonetic}</span>}
                   {current.pos && <i>{current.pos}</i>}
                   {current.lemma && current.lemma.toLowerCase() !== current.term.toLowerCase() && <span>{current.lemma}</span>}
@@ -300,9 +312,9 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
 
                 <div className="vocab-meaning">
                   {showMeaning ? <>
-                    <p>{current.meaning}</p>
-                    <button title={v.edit} aria-label={v.edit} onClick={() => startAction('edit')}>
-                      <PencilLine size={16} />
+                    {current.meaning && <p>{current.meaning}</p>}
+                    <button title={current.meaning ? v.edit : v.addMeaning} aria-label={current.meaning ? v.edit : v.addMeaning} onClick={() => startAction('edit')}>
+                      <PencilLine size={16} />{!current.meaning && v.addMeaning}
                     </button>
                   </> : <button className="vocab-primary" aria-label={v.reveal} aria-keyshortcuts="Space"
                     onClick={() => setRevealed(current.id)}>
@@ -314,6 +326,10 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
                   {levels.map(key => <button key={key} disabled={saving} aria-pressed={current.mastery === key}
                     onClick={() => void setMastery(key)}>{v[key]}</button>)}
                 </div>
+                {showMeaning && <VocabNote entry={current} onSaved={(id, note) => {
+                  setEntries(prev => prev.map(e => e.id === id ? { ...e, note } : e));
+                  if (q) setRefresh(n => n + 1);
+                }} />}
                 <h3>{v.origin}</h3>
                 <button className="vocab-source" onClick={() => onJumpToPaper(current.paper_id, current.block_id, current.id)}>
                   {current.source_sentence && <span className="vocab-sentence" lang="en">
@@ -339,7 +355,7 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
                           {contextParts(e.source_sentence || e.term, e.term, e.lemma).map((part, i) =>
                             i % 2 ? <mark key={i}>{part}</mark> : part)}
                         </span>
-                        {showMeaning && <span>{e.meaning}</span>}
+                        {showMeaning && <span>{e.meaning || e.note}</span>}
                         <small>{e.paper_title} · {v[e.mastery]}</small>
                       </button>
                       <button className="vocab-jump" title={v.jumpBack} aria-label={v.jumpBack}
@@ -376,7 +392,7 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
           </button>
         </>}>
         <strong className="vocab-modal-term">{action.entry.term}</strong>
-        {action.kind === 'edit' ? <textarea autoFocus rows={4} maxLength={600}
+        {action.kind === 'edit' ? <textarea autoFocus rows={4} maxLength={1800}
           aria-label={v.edit} value={draft} onChange={e => setDraft(e.target.value)}
           onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && draft.trim()) void submit(); }} />
           : <p>{v.removeHint}</p>}

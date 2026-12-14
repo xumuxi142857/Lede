@@ -1,8 +1,9 @@
 import type { VocabEntry } from '../api/types';
 
 // Only group for display. Each source keeps its own translation, level and ID.
-export function termKey({ term, lemma }: Pick<VocabEntry, 'term' | 'lemma'>) {
+export function termKey({ term, lemma, kind }: Pick<VocabEntry, 'term' | 'lemma' | 'kind'>) {
   const surface = term.trim().normalize();
+  if (kind === 'expression') return 'expression:' + surface.replace(/\s+/g, ' ').toLowerCase();
   if (/[A-Z].*[A-Z]|[a-z][A-Z]|\d/.test(surface)) return surface;
   return (lemma.trim().normalize() || surface).toLowerCase();
 }

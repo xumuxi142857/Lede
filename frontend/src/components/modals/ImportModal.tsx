@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { FileText, Info, Loader2, Trash2, Upload } from 'lucide-react';
+import { FileText, FolderPlus, Info, Loader2, Trash2, Upload } from 'lucide-react';
 import { api } from '../../api/client';
 import type { Collection, ModelStatus } from '../../api/types';
 import { useI18n } from '../../i18n';
@@ -11,6 +11,7 @@ import { ZoteroPicker } from './ZoteroPicker';
 interface ImportModalProps {
   onClose: () => void;
   collections: Collection[];
+  onCollectionCreated: (item: Collection) => void;
   defaultCollectionId: string | null;
   modelStatus: ModelStatus | null;
   onImported: (count: number) => void;
@@ -37,7 +38,7 @@ function buildIndentedOptions(collections: Collection[]) {
 }
 
 export function ImportModal({
-  onClose, collections, defaultCollectionId, modelStatus, onImported, onOpenPaper, droppedBatch,
+  onClose, collections, onCollectionCreated, defaultCollectionId, modelStatus, onImported, onOpenPaper, droppedBatch,
 }: ImportModalProps) {
   const { t, lang } = useI18n();
   const zh = lang === 'zh';
@@ -47,6 +48,27 @@ export function ImportModal({
   const [arxivText, setArxivText] = useState('');
   const [mode, setMode] = useState<'pdf' | 'arxiv'>('pdf');
   const [collectionId, setCollectionId] = useState((droppedBatch ? droppedBatch.collectionId : defaultCollectionId) ?? '');
+  const [newName, setNewName] = useState<string | null>(null);
+  const [parentId, setParentId] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [collectionError, setCollectionError] = useState('');
+  const createCollection = async () => {
+    const name = newName?.trim();
+    if (creating || !name) return;
+    const parent = parentId || null;
+    const existing = collections.find(c => c.parent_id === parent && c.name.toLowerCase() === name.toLowerCase());
+    setCreating(true);
+    try {
+      const item = existing ?? await api.createCollection(name, parent);
+      if (!existing) onCollectionCreated(item);
+      setCollectionId(item.id);
+      setNewName(null);
+    } catch (err) {
+      setCollectionError(String(err));
+    } finally {
+      setCreating(false);
+    }
+  };
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState(initial?.messages ?? []);
@@ -152,16 +174,16 @@ export function ImportModal({
   const outcome = Boolean(accepted || errors.length || duplicates.length);
   return (
     <ModalDialog
-      open
+      open locked={creating}
       onClose={onClose}
       title={t.importModal.title}
       footer={
         <>
-          <button type="button" onClick={onClose}
+          <button type="button" disabled={creating} onClick={onClose}
             className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]">
             {outcome || busy ? t.settings.close : t.reader.cancel}
           </button>
-          <button type="button" disabled={!count || busy} onClick={handleSubmit}
+          <button type="button" disabled={!count || busy || newName !== null} onClick={handleSubmit}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)] disabled:opacity-45">
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {busy ? t.importModal.uploading : mode === 'arxiv' ? t.importModal.arxivFetch : t.importModal.start}
@@ -170,7 +192,7 @@ export function ImportModal({
         </>
       }
     >
-      <fieldset className="min-w-0 space-y-3.5" disabled={busy}
+      <fieldset className="min-w-0 space-y-3.5" disabled={busy || creating}
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
         onDrop={(e) => {
           if (!busy) setMode('pdf');
@@ -235,14 +257,50 @@ export function ImportModal({
               className="mt-1 block w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)]" />
           </label>
         )}
-        <label className="flex items-center gap-2 text-[12.5px] text-[var(--ink-secondary)]">
-          {t.importModal.targetCollection}
-          <select value={collectionId} onChange={(e) => setCollectionId(e.target.value)}
-            className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[13px] text-[var(--ink)]">
-            <option value="">{t.importModal.noneCollection}</option>
-            {buildIndentedOptions(collections).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-          </select>
-        </label>
+        {newName === null ? (
+          <div className="flex items-center gap-2 text-[12.5px]">
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-[var(--ink-secondary)]">
+              {t.importModal.targetCollection}
+              <select value={collectionId} onChange={e => setCollectionId(e.target.value)}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[13px] text-[var(--ink)]">
+                <option value="">{t.importModal.noneCollection}</option>
+                {buildIndentedOptions(collections).map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            </label>
+            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+              onClick={() => { setParentId(''); setCollectionError(''); setNewName(''); }}>
+              <FolderPlus size={15} />{t.nav.newCollection}
+            </button>
+          </div>
+        ) : (
+          <form className="space-y-2 rounded-xl bg-[var(--surface-subtle)] p-3 text-[13px]"
+            onSubmit={e => { e.preventDefault(); void createCollection(); }}
+            onKeyDown={e => {
+              if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                e.preventDefault(); e.stopPropagation(); setNewName(null);
+              }
+            }}>
+            <div className="flex items-center gap-2">
+              <FolderPlus size={16} className="text-[var(--accent)]" />
+              <input autoFocus required maxLength={120} aria-label={t.nav.newCollection} value={newName}
+                placeholder={zh ? '专栏名称' : 'Collection name'} onChange={e => setNewName(e.target.value)}
+                className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={parentId} aria-label={zh ? '上级专栏' : 'Parent collection'}
+                className="min-w-0 flex-1 rounded-md bg-[var(--surface)] px-2 py-1.5"
+                onChange={e => setParentId(e.target.value)}>
+                <option value="">{zh ? '顶层专栏' : 'Top level'}</option>
+                {buildIndentedOptions(collections).map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+              <button type="button" className="px-2" onClick={() => setNewName(null)}>{t.reader.cancel}</button>
+              <button type="submit" disabled={!newName.trim()} className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-[var(--accent-contrast)] disabled:opacity-50">
+                {zh ? '创建并选中' : 'Create and select'}
+              </button>
+            </div>
+            {collectionError && <p role="alert" className="text-[var(--danger)]">{collectionError}</p>}
+          </form>
+        )}
         <MetadataChoices options={options} onChange={setOptions} disabled={busy} />
 
         {modelStatus && modelStatus.state !== 'ready' && (
@@ -285,12 +343,12 @@ export function ImportModal({
                     {t.library.openExisting}
                   </button>
                   {collectionId && !dup.existing_paper.collection_ids.includes(collectionId) && (
-                    <button type="button" onClick={() => resolveDuplicate(dup, true)}
+                    <button type="button" disabled={newName !== null} onClick={() => resolveDuplicate(dup, true)}
                       className="rounded-md border border-[var(--border)] px-2 py-1 text-[var(--accent)]">
                       {zh ? '把已有论文加入专栏' : 'Add existing paper to collection'}
                     </button>
                   )}
-                  <button type="button" onClick={() => resolveDuplicate(dup)}
+                  <button type="button" disabled={newName !== null} onClick={() => resolveDuplicate(dup)}
                     className="rounded-md border border-[var(--border)] px-2 py-1 text-[var(--ink-secondary)]">
                     {t.library.importCopy}
                   </button>
