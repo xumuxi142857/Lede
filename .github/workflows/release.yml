@@ -198,12 +198,3 @@ jobs:
           fi
           gh release upload "$TAG" *.exe *.zip *.dmg SHA256SUMS.txt --clobber
           gh release edit "$TAG" --notes-file notes.md --draft=false
-
-  distribute:
-    needs: publish
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
-    secrets: inherit
