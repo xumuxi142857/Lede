@@ -4,10 +4,10 @@
   var releaseInfo = document.getElementById('site-release');
   var release = releaseInfo && JSON.parse(releaseInfo.textContent);
   var PRESETS = {
-    off: { ratio: 0, tail: 100 },
-    light: { ratio: 0.28, tail: 96, weight: 525 },
-    medium: { ratio: 0.36, tail: 93, weight: 565 },
-    heavy: { ratio: 0.46, tail: 87, weight: 630 },
+    off: { ratio: 0, tail: 100, min: Infinity, stroke: 0, ink: 0 },
+    light: { ratio: 0.28, tail: 96, min: 8, stroke: 0.014, ink: 48 },
+    medium: { ratio: 0.36, tail: 93, min: 6, stroke: 0.023, ink: 79 },
+    heavy: { ratio: 0.46, tail: 87, min: 2, stroke: 0.036, ink: 100 },
   };
 
   var FONT_VARS = {
@@ -20,10 +20,12 @@
   };
 
   var STOPWORDS = new Set([
-    'a', 'an', 'the', 'and', 'or', 'but', 'of', 'in', 'on', 'at', 'to', 'for',
-    'from', 'by', 'with', 'as', 'is', 'are', 'was', 'were', 'be', 'that', 'this',
-    'while', 'under', 'across', 'into', 'than',
-  ]);
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'being', 'by', 'can', 'do',
+  'for', 'from', 'had', 'has', 'have', 'he', 'in', 'into', 'is', 'it', 'its',
+  'may', 'of', 'on', 'or', 'our', 'she', 'so', 'such', 'than', 'that', 'the',
+  'their', 'them', 'these', 'they', 'this', 'those', 'to', 'was', 'we', 'were',
+  'which', 'who', 'will', 'with',
+]);
 
   var GLOSSARY = {
     prosody: {
@@ -392,12 +394,14 @@
     return svg;
   }
 
-  function appendBionicWord(parent, word, ratio) {
-    if (ratio <= 0 || word.length <= 1 || /^[A-Z]{2,}s?$/.test(word) || STOPWORDS.has(word.toLowerCase())) {
+  function appendBionicWord(parent, word, cfg) {
+    var stem = word.split('-')[0];
+    if (word.replace(/-/g, '').length < cfg.min || stem.length <= 1 || /^[A-Z]{2,}|[a-z][A-Z]/.test(word) ||
+        STOPWORDS.has(word.toLowerCase()) || state.savedWords.has(word)) {
       parent.appendChild(document.createTextNode(word));
       return;
     }
-    var leadLen = word.length <= 3 ? 1 : Math.max(1, Math.min(word.length - 1, Math.round(Math.pow(word.length, 0.92) * ratio + 0.2)));
+    var leadLen = stem.length <= 3 ? 1 : Math.max(1, Math.min(stem.length - 1, Math.round(Math.pow(stem.length, 0.92) * cfg.ratio + 0.2)));
     var lead = document.createElement('span');
     lead.className = 'b-lead';
     lead.textContent = word.slice(0, leadLen);
@@ -408,13 +412,13 @@
     parent.appendChild(tail);
   }
 
-  function appendBionicText(parent, text, ratio) {
-    var tokens = text.split(/([A-Za-z]+)/);
+  function appendBionicText(parent, text, cfg) {
+    var tokens = text.split(/([A-Za-z]+(?:-[A-Za-z]+)*)/);
     for (var i = 0; i < tokens.length; i++) {
       var tok = tokens[i];
       if (!tok) continue;
-      if (/^[A-Za-z]+$/.test(tok)) {
-        appendBionicWord(parent, tok, ratio);
+      if (/^[A-Za-z]/.test(tok)) {
+        appendBionicWord(parent, tok, cfg);
       } else {
         parent.appendChild(document.createTextNode(tok));
       }
@@ -430,17 +434,17 @@
         if (seg.highlight) {
           var mark = document.createElement('span');
           mark.className = 'demo-hl';
-          appendBionicText(mark, seg.text, cfg.ratio);
+          appendBionicText(mark, seg.text, cfg);
           el.appendChild(mark);
         } else {
-          appendBionicText(el, seg.text, cfg.ratio);
+          appendBionicText(el, seg.text, cfg);
         }
       } else if (seg.word) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'demo-word' + (state.savedWords.has(seg.word) ? ' is-saved' : '');
         btn.dataset.word = seg.word;
-        appendBionicWord(btn, seg.word, cfg.ratio);
+        appendBionicWord(btn, seg.word, cfg);
         btn.addEventListener('click', onWordClick);
         el.appendChild(btn);
       } else if (seg.cite) {
@@ -466,9 +470,11 @@
     var cfg = PRESETS[state.preset] || PRESETS.medium;
     document.documentElement.style.setProperty('--bionic-tail-pct', cfg.tail + '%');
     document.documentElement.style.setProperty('--demo-font', FONT_VARS[state.font] || FONT_VARS.serif);
-    document.documentElement.style.setProperty('--lead-weight', String(cfg.weight || 400));
+    var scale = { serif: 1, latex: 0.91, newsreader: 1.04, source: 0.96, palatino: 0.94, sans: 0.88 };
+    document.documentElement.style.setProperty('--lead-stroke', (cfg.stroke * (scale[state.font] || 1)) + 'em');
+    document.documentElement.style.setProperty('--lead-ink-pct', cfg.ink + '%');
     bionicSample.textContent = '';
-    appendBionicText(bionicSample, sampleText, cfg.ratio);
+    appendBionicText(bionicSample, sampleText, cfg);
     demoArticle.setAttribute('data-cols', state.cols);
     renderParagraph(demoP1, P1_SEGMENTS);
     renderParagraph(demoP2, P2_SEGMENTS);

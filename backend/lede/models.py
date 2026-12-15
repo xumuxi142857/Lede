@@ -26,6 +26,7 @@ class PaperUpdateRequest(BaseModel):
     one_liner: str | None = Field(default=None, max_length=600)
     reading_status: ReadingStatus | None = None
     starred: bool | None = None
+    star_level: int | None = Field(default=None, strict=True, ge=0, le=3)
     note_md: str | None = Field(default=None, max_length=500000)
     last_block_id: str | None = Field(default=None, max_length=80)
     last_read_excerpt: str | None = Field(default=None, max_length=400)

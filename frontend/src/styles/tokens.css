@@ -68,7 +68,7 @@
   --reader-size: 18px;
   --reader-leading: 1.7;
   --reader-measure: 66ch;
-  --bionic-weight: 585;
+  --bionic-stroke: 0.023em;
   --bionic-tail-pct: 93%;
 
   accent-color: var(--accent);

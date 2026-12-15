@@ -42,11 +42,11 @@ describe('inlineParser', () => {
 });
 
 describe('fixation engine', () => {
-  it('bolds hyphenated compounds per sub-word and preserves contractions losslessly', () => {
+  it('emphasizes one prefix per compound and preserves contractions losslessly', () => {
     const word = 'modality-invariant';
     const pieces = splitWordFixation(word, 10, { ratio: 0.44, skipStopwords: false, skipAcronyms: true });
     expect(pieces.map((p) => p.text).join('')).toBe(word);
-    expect(pieces.filter((p) => p.lead).length).toBe(2);
+    expect(pieces.filter((p) => p.lead).length).toBe(1);
 
     const contraction = "model's";
     const cPieces = splitWordFixation(contraction, 0, { ratio: 0.44, skipStopwords: false, skipAcronyms: true });

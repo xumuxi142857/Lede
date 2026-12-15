@@ -71,13 +71,56 @@ def test_library_pages_and_lightweight_progress(library):
     assert client.get(f"/api/papers/{pid}").json()["note_md"] == "test note"
 
 
+def test_star_levels_and_legacy_clients(library):
+    client, services, pid = library
+    url = f"/api/papers/{pid}"
+    assert client.get(url).json()["star_level"] == 1
+    assert client.patch(url, json={"star_level": 3}).json()["starred"] is True
+    assert client.patch(url, json={"starred": True}).json()["star_level"] == 3
+    assert client.get("/api/search?q=disentanglement").json()["items"][0]["paper"]["star_level"] == 3
+    for bad in (-1, 4, 1.5, True):
+        assert client.patch(url, json={"star_level": bad}).status_code == 422
+    assert client.get("/api/papers?star_level=4").status_code == 422
+    with services.db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO papers(id, title, created_at, updated_at) VALUES (?, 'Test', '9999', '')",
+            [("p_a",), ("p_b",), ("p_c",)],
+        )
+    client.patch("/api/papers/p_a", json={"star_level": 2})
+    client.patch("/api/papers/p_b", json={"starred": True})
+    pages = [client.get(f"/api/papers?sort=stars_desc&limit=2&offset={n}").json() for n in (0, 2)]
+    assert [p["star_level"] for page in pages for p in page["items"]] == [3, 2, 1, 0]
+    assert pages[0]["counts"]["starred"] == 3
+    assert client.get("/api/papers?starred=true").json()["total"] == 3
+    assert client.get("/api/papers?star_level=2&status=unread").json()["items"][0]["id"] == "p_a"
+    assert client.get("/api/papers?star_level=2&status=reading").json()["total"] == 0
+    assert client.patch(url, json={"star_level": 0}).json()["starred"] is False
+    assert client.patch("/api/papers/p_a", json={"starred": False}).json()["star_level"] == 0
+    assert client.get("/api/papers?starred=true").json()["total"] == 1
+
+
+def test_legacy_stars_upgrade_once(library):
+    client, services, pid = library
+    with services.db.connect() as conn:
+        conn.execute("DROP INDEX idx_papers_stars")
+        conn.execute("ALTER TABLE papers DROP COLUMN star_level")
+        conn.execute("INSERT INTO papers(id, title, created_at, updated_at) VALUES ('plain', 'Test', '', '')")
+    services.db.init_schema()
+    assert client.get(f"/api/papers/{pid}").json()["star_level"] == 1
+    assert client.get("/api/papers/plain").json()["star_level"] == 0
+    client.patch(f"/api/papers/{pid}", json={"star_level": 3})
+    services.db.init_schema()
+    assert client.get(f"/api/papers/{pid}").json()["star_level"] == 3
+
+
 def test_snapshot_rollback_and_limits(library, tmp_path, monkeypatch):
     client, services, pid = library
     cfg, db = services.config, services.db
+    client.patch(f"/api/papers/{pid}", json={"star_level": 2})
     snap = backup.create_backup_zip(cfg, db, tmp_path / "old.zip")
     current = cfg.paper_dir(pid) / "marker"
     current.write_text("fresh")
-    client.patch(f"/api/papers/{pid}", json={"title": "fresh title"})
+    client.patch(f"/api/papers/{pid}", json={"title": "fresh title", "star_level": 0})
     replace = os.replace
 
     def fail_publish(src, dst):
@@ -100,6 +143,7 @@ def test_snapshot_rollback_and_limits(library, tmp_path, monkeypatch):
         assert not (tmp_path / "large.zip").exists()
     backup.restore_backup_zip(cfg, db, snap)
     assert not current.exists()
+    assert client.get(f"/api/papers/{pid}").json()["star_level"] == 2
     assert client.get(f"/api/papers/{pid}").json()["title"] != "fresh title"
 
 

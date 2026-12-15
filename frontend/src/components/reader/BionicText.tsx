@@ -1,5 +1,5 @@
 import { memo, useMemo, type MouseEvent } from 'react';
-import { splitWordFixation, type FixationOptions } from '../../bionic/fixation';
+import { isMathIdentifier, splitWordFixation, type FixationOptions } from '../../bionic/fixation';
 import { parseInlineNodes } from '../../bionic/inlineParser';
 import { mergeRangeDecorations, type HighlightRange, type VocabRange } from '../../bionic/segmentMerger';
 import { findSentenceAtOffset, tokenizeTextRun } from '../../bionic/tokenizer';
@@ -281,7 +281,7 @@ export const BionicText = memo(function BionicText({
               activeWordRange.end > tok.start;
             const tokVocab = vocabs.find((v) => v.end > tok.start && v.start < tok.end);
             const tokHighlight = highlights.findLast((h) => h.end > tok.start && h.start < tok.end);
-            const pieces = bionicEnabled
+            const pieces = bionicEnabled && !tokVocab && !isMathIdentifier(text, tok)
               ? splitWordFixation(tok.text, tok.start, fixation)
               : [{ text: tok.text, lead: false, start: tok.start, end: tok.end }];
 

@@ -1,0 +1,30 @@
+.paper-stars {
+  display: inline-flex;
+  align-items: center;
+  --star-ink: color-mix(in srgb, #d99a16 80%, var(--ink));
+}
+.paper-stars button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--ink-faint);
+  opacity: .42;
+  transition: color 110ms, opacity 110ms;
+}
+.paper-stars button[data-filled="true"] {
+  opacity: 1;
+  color: var(--star-ink);
+}
+.paper-stars button[data-filled="true"] svg { fill: currentColor; }
+.paper-stars:is(:hover, :focus-within) button { opacity: .85; }
+.paper-stars button:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: var(--accent-soft);
+}
+@media (hover: hover) {
+  .paper-stars:not(:hover, :focus-within) button:not(:first-child)[data-filled="false"] { opacity: .32; }
+  .paper-stars button:hover,
+  .paper-stars button:has(~ button:hover) { color: var(--star-ink); }
+}

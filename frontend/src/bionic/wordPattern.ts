@@ -8,6 +8,6 @@ const join = `(?:${hyphen}|['’])`;
 
 // Check numeric model names before ordinary words so GPT-4o stays clickable
 // as a single term. The optional lowercase s is a plural, not a new stem.
-export const latinWord = `(?:${capitals}${hyphen}?${version}|${letters})(?:${join}${letters})*`;
+export const latinWord = `(?:${capitals}${hyphen}?${version}|${letters}${hyphen}${version}|${letters})(?:${join}${letters})*`;
 export const acronymPrefix = new RegExp(`^${capitals}(?:s|${version})?(?=$|${join})`, 'u');
 export const hyphenParts = new RegExp(`(${hyphen})`, 'u');

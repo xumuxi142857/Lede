@@ -140,6 +140,7 @@ def _serialize_paper_row(conn, row, relations: dict | None = None, *, compact: b
         "one_liner": row["one_liner"],
         "reading_status": row["reading_status"],
         "starred": bool(row["starred"]),
+        "star_level": row["star_level"],
         "metadata_pending": row["parse_status"] == "ready" and bool(row["online_metadata"] or row["llm_metadata"]),
         "parse_status": row["parse_status"],
         "parse_progress": row["parse_progress"],
@@ -534,8 +535,13 @@ def update_paper(
         if payload.one_liner is not None:
             updates["one_liner"] = payload.one_liner.strip()
             fts_dirty = True
-        if payload.starred is not None:
-            updates["starred"] = 1 if payload.starred else 0
+        if payload.star_level is not None or payload.starred is not None:
+            # A legacy boolean patch must not demote an already rated paper.
+            level = payload.star_level
+            if level is None:
+                level = max(1, row["star_level"]) if payload.starred else 0
+            updates["star_level"] = level
+            updates["starred"] = int(level > 0)
         if payload.note_md is not None:
             updates["note_md"] = payload.note_md
             fts_dirty = True

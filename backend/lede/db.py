@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS papers (
     reading_status TEXT NOT NULL DEFAULT 'unread'
         CHECK (reading_status IN ('unread', 'reading', 'done')),
     starred INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1)),
+    star_level INTEGER NOT NULL DEFAULT 0 CHECK (star_level BETWEEN 0 AND 3),
     parse_status TEXT NOT NULL DEFAULT 'queued'
         CHECK (parse_status IN ('queued', 'downloading_model', 'parsing', 'extracting_meta', 'ready', 'failed')),
     parse_progress INTEGER NOT NULL DEFAULT 0,
@@ -185,6 +186,8 @@ class Database:
     def init_schema(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Keep column additions and data migrations (including legacy stars) atomic.
+            conn.execute("BEGIN IMMEDIATE")
             vocab_fields = {r[1] for r in conn.execute("PRAGMA table_info(vocab_entries)")}
             if "kind" not in vocab_fields:
                 conn.execute(
@@ -205,6 +208,13 @@ class Database:
                 )
             # Non-destructive incremental column migrations for v0.1/v0.2 databases.
             paper_cols = {r["name"] for r in conn.execute("PRAGMA table_info(papers)").fetchall()}
+            if "star_level" not in paper_cols:
+                conn.execute(
+                    "ALTER TABLE papers ADD COLUMN star_level INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK (star_level BETWEEN 0 AND 3)"
+                )
+                conn.execute("UPDATE papers SET star_level = 1 WHERE starred = 1")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_stars ON papers(star_level DESC, created_at DESC, id DESC)")
             if "pdf_sha256" not in paper_cols:
                 conn.execute("ALTER TABLE papers ADD COLUMN pdf_sha256 TEXT NOT NULL DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_sha256 ON papers(pdf_sha256)")

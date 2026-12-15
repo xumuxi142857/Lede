@@ -12,7 +12,6 @@ import {
   RotateCw,
   Search,
   SlidersHorizontal,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -25,6 +24,7 @@ import type {
   Paper,
   ReadingStatus,
   SearchHit,
+  StarLevel,
   TagItem,
   ThemeId,
 } from '../api/types';
@@ -32,6 +32,7 @@ import { LibraryUpdateBanner } from '../components/updates/UpdateNotices';
 import { CollectionNoteCard } from '../components/library/CollectionNoteCard';
 import { collectionColorHex } from '../components/library/collectionColors';
 import { LibrarySidebar, type LibraryFilter } from '../components/library/LibrarySidebar';
+import { PaperStars, StarFilter } from '../components/library/PaperStars';
 import { PaperResources } from '../components/library/PaperResources';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
 import { ImportModal } from '../components/modals/ImportModal';
@@ -119,6 +120,8 @@ export function LibraryPage({
   });
   const [filter, setFilter] = useState<LibraryFilter>({ kind: 'all' });
   const [statusOverlay, setStatusOverlay] = useState<StatusOverlay>('all');
+  const [starLevel, setStarLevel] = useState<StarLevel>(0);
+  const showStarFilter = filter.kind === 'starred' || statusOverlay === 'starred';
   const [sort, setSort] = useState('created_desc');
   const [papers, setPapers] = useState<Paper[]>([]);
   const [counts, setCounts] = useState<LibraryCounts>({
@@ -251,7 +254,6 @@ export function LibraryPage({
 
   const loadPage = useCallback(async () => {
     const request = ++pageRequest.current;
-    const effectiveStarred = filter.kind === 'starred' || statusOverlay === 'starred';
     const effectiveStatus =
       statusOverlay === 'unread' || statusOverlay === 'reading' || statusOverlay === 'done'
         ? statusOverlay
@@ -261,7 +263,8 @@ export function LibraryPage({
       uncategorized: filter.kind === 'uncategorized' ? true : undefined,
       tag: filter.kind === 'tag' ? filter.name : null,
       status: effectiveStatus,
-      starred: effectiveStarred ? true : undefined,
+      starred: showStarFilter || undefined,
+      star_level: showStarFilter ? starLevel : undefined,
       sort,
     };
     try {
@@ -291,7 +294,9 @@ export function LibraryPage({
     } finally {
       if (request === pageRequest.current) setLoading(false);
     }
-  }, [filter, statusOverlay, sort, pageIndex]);
+  }, [filter, statusOverlay, showStarFilter, starLevel, sort, pageIndex]);
+  const currentPageLoader = useRef(loadPage);
+  currentPageLoader.current = loadPage;
 
   const loadSidebar = useCallback(async () => {
     const request = ++metaRequest.current;
@@ -321,7 +326,7 @@ export function LibraryPage({
 
   useEffect(() => {
     resultsRef.current?.scrollTo({ top: 0 });
-  }, [filter, sort, statusOverlay, pageIndex, query]);
+  }, [filter, sort, statusOverlay, starLevel, pageIndex, query]);
 
   // One small status request at a time. Re-fetch only the current page at job boundaries.
   useEffect(() => {
@@ -417,10 +422,16 @@ export function LibraryPage({
     }
   };
 
-  const toggleStar = async (paper: Paper) => {
-    const updated = await api.updatePaper(paper.id, { starred: !paper.starred });
-    setPapers((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-    loadAll().catch(() => {});
+  const setPaperStars = async (paper: Paper, level: StarLevel) => {
+    try {
+      const updated = await api.updatePaper(paper.id, { star_level: level });
+      setPapers(prev => prev.map(p => p.id === updated.id ? updated : p));
+      setSearchHits(prev => prev?.map(hit => hit.paper.id === updated.id ? { ...hit, paper: updated } : hit) ?? null);
+      // Reload the current filters and pagination, even if the user switched collections during the save.
+      await currentPageLoader.current();
+    } catch (err) {
+      showToast(String(err));
+    }
   };
 
   const cycleStatus = async (paper: Paper) => {
@@ -661,6 +672,7 @@ export function LibraryPage({
           setQuery('');
           setPageIndex(0);
           setFilter(next);
+          setStarLevel(0);
           if (next.kind === 'starred' && statusOverlay === 'starred') {
             setStatusOverlay('all');
           }
@@ -780,6 +792,7 @@ export function LibraryPage({
                 className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
               >
                 <option value="created_desc">{t.library.sortNewest}</option>
+                <option value="stars_desc">{zh ? '高星优先' : 'Most stars first'}</option>
                 <option value="updated_desc">{t.library.sortUpdated}</option>
                 <option value="year_desc">{t.library.sortYearDesc}</option>
                 <option value="year_asc">{t.library.sortYearAsc}</option>
@@ -830,7 +843,11 @@ export function LibraryPage({
                   <button
                     key={id}
                     type="button"
-                    onClick={() => { setPageIndex(0); setStatusOverlay(id); }}
+                    onClick={() => {
+                      setPageIndex(0);
+                      setStatusOverlay(id);
+                      if (filter.kind !== 'starred') setStarLevel(0);
+                    }}
                     className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors ${
                       active
                         ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)] ring-1 ring-[var(--accent-ring)]'
@@ -841,6 +858,10 @@ export function LibraryPage({
                   </button>
                 );
               })}
+              {showStarFilter && <StarFilter value={starLevel} onChange={level => {
+                setPageIndex(0);
+                setStarLevel(level);
+              }} />}
               <button
                 type="button"
                 className="library-tip-toggle"
@@ -969,6 +990,7 @@ export function LibraryPage({
                   setQuery('');
                   setStatusOverlay('all');
                   setPageIndex(0);
+                  setStarLevel(0);
                   setFilter({ kind: 'all' });
                 }}
                 className="mt-3 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
@@ -981,7 +1003,7 @@ export function LibraryPage({
               <table className="w-full min-w-[700px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-[var(--border)] text-[11.5px] font-medium tracking-[0.04em] whitespace-nowrap uppercase text-[var(--ink-faint)]">
-                    <th className="w-13 py-2.5 pr-1" />
+                    <th className="w-25 py-2.5 pr-1" aria-label={t.nav.starred} />
                     <th className="py-2.5 pr-5">{t.library.colTitle}</th>
                     <th className="w-32 py-2.5 pr-3">{t.library.colFirstAuthor}</th>
                     <th className="w-24 py-2.5 pr-3">{t.library.colVenue}</th>
@@ -1038,21 +1060,7 @@ export function LibraryPage({
                                   }`}
                                 />
                               </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleStar(paper);
-                                }}
-                                aria-label="Toggle star"
-                                className={`rounded p-0.5 transition-colors ${
-                                  paper.starred
-                                    ? 'text-[#c7911d]'
-                                    : 'text-[var(--ink-faint)] opacity-40 hover:opacity-100 group-hover:opacity-80'
-                                }`}
-                              >
-                                <Star className="h-3.5 w-3.5" fill={paper.starred ? 'currentColor' : 'none'} />
-                              </button>
+                              <PaperStars value={paper.star_level} onChange={level => setPaperStars(paper, level)} />
                             </div>
                           </td>
                           <td className="py-3.5 pr-5 align-top">

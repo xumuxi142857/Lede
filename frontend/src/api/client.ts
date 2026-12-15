@@ -70,6 +70,7 @@ export const api = {
     tag?: string | null;
     status?: ReadingStatus | null;
     starred?: boolean;
+    star_level?: Paper['star_level'];
     sort?: string;
     limit: number;
     offset: number;
@@ -80,6 +81,7 @@ export const api = {
     if (params.tag) qs.set('tag', params.tag);
     if (params.status) qs.set('status', params.status);
     if (params.starred) qs.set('starred', 'true');
+    if (params.star_level) qs.set('star_level', String(params.star_level));
     if (params.sort) qs.set('sort', params.sort);
     qs.set('limit', String(params.limit));
     qs.set('offset', String(params.offset));

@@ -54,12 +54,30 @@ export const BIONIC_PREFS_VERSION = 3;
 
 export const PRESET_RATIOS: Record<
   Exclude<BionicPreset, 'off'>,
-  { ratio: number; tailOpacity: number; weight: number }
+  { ratio: number; tailOpacity: number; minLetters: number; stroke: number; ink: number }
 > = {
-  light: { ratio: 0.28, tailOpacity: 0.96, weight: 525 },
-  medium: { ratio: 0.36, tailOpacity: 0.93, weight: 565 },
-  heavy: { ratio: 0.46, tailOpacity: 0.87, weight: 630 },
+  light: { ratio: 0.28, tailOpacity: 0.96, minLetters: 8, stroke: 0.014, ink: 48 },
+  medium: { ratio: 0.36, tailOpacity: 0.93, minLetters: 6, stroke: 0.023, ink: 79 },
+  heavy: { ratio: 0.46, tailOpacity: 0.87, minLetters: 2, stroke: 0.036, ink: 100 },
 };
+
+// Scale the outline in em. Glyph advances stay the same, even with non-variable fonts.
+const FONT_STROKE: Record<string, number> = {
+  stix: 1, literata: 0.91, newsreader: 1.04, source: 0.96, palatino: 0.94, inter: 0.88,
+};
+
+export function emphasisStyle(prefs: BionicPrefs) {
+  const font = resolveReadingFont(prefs.fontFamily);
+  const preset = prefs.preset === 'off' ? prefs.lastActivePreset : prefs.preset;
+  const profile = PRESET_RATIOS[preset] ?? PRESET_RATIOS.medium;
+  const stroke = profile.stroke * (FONT_STROKE[font.id] ?? 0.94);
+  return {
+    '--reader-font': font.cssVar,
+    '--bionic-stroke': stroke.toFixed(4) + 'em',
+    '--bionic-ink-pct': profile.ink + '%',
+    '--bionic-tail-pct': Math.round(Math.max(0.76, Math.min(1, prefs.tailOpacity)) * 100) + '%',
+  };
+}
 
 export const DEFAULT_BIONIC_PREFS: BionicPrefs = {
   version: BIONIC_PREFS_VERSION,
@@ -105,9 +123,18 @@ export interface FixationPiece {
 }
 
 export interface FixationOptions {
+  preset?: BionicPreset;
   ratio: number;
   skipStopwords: boolean;
   skipAcronyms: boolean;
+}
+
+// Assets and citations are separate inline nodes. Preserve textual math identifiers too.
+export function isMathIdentifier(text: string, token: { start: number; end: number; text: string }) {
+  const before = text[token.start - 1];
+  const after = text[token.end];
+  return before === '\\' || before === '_' || before === '^' || after === '_' || after === '^' ||
+    (after === '(' && /^(?:sin|cos|tan|log|exp|min|max|argmax|argmin|softmax|sqrt|sigmoid|relu|norm)$/i.test(token.text));
 }
 
 function leadGraphemeCount(length: number, ratio: number): number {
@@ -129,60 +156,42 @@ export function splitWordFixation(
   baseOffset: number,
   options: FixationOptions,
 ): FixationPiece[] {
-  // Treat an initial acronym and its suffix as one unit, including in
-  // LLM-based and GPT-4. Uppercase IT and AS obey the acronym switch alone.
-  const startsWithAcronym = acronymPrefix.test(word);
-  if (options.skipAcronyms && startsWithAcronym) {
-    return [{ text: word, lead: false, start: baseOffset, end: baseOffset + word.length }];
+  const plain = () => [{ text: word, lead: false, start: baseOffset, end: baseOffset + word.length }];
+  if (options.preset === 'off') return plain();
+  const acronym = acronymPrefix.test(word) || /\p{Ll}\p{M}*\p{Lu}|\p{Lu}{2,}\p{Ll}/u.test(word);
+  if (options.skipAcronyms && acronym) {
+    return plain();
   }
 
-  const parts = word.split(hyphenParts);
-  const pieces: FixationPiece[] = [];
-  let cursor = baseOffset;
+  const stem = word.split(/['’]/, 1)[0];
+  const parts = stem.split(hyphenParts);
+  const common = parts.length === 1 && !acronym && STOPWORDS.has(stem.toLowerCase());
+  if (common && options.skipStopwords) return plain();
 
-  for (let index = 0; index < parts.length; index++) {
-    const part = parts[index];
-    if (!part) continue;
-    if (index % 2 || /^\d/.test(part)) {
-      pieces.push({ text: part, lead: false, start: cursor, end: cursor + part.length });
-      cursor += part.length;
-      continue;
-    }
+  // Count the entire compound, but emphasize just one prefix. Explicitly enabled
+  // stopwords and acronyms should still respond even when they are short.
+  const minLetters = PRESET_RATIOS[options.preset ?? 'heavy'].minLetters;
+  const letters = parts.length === 1 ? stem : parts.filter((p, i) => i % 2 === 0 && !/^\d/.test(p)).join('');
+  const length = /^[a-z]+$/i.test(letters) ? letters.length : splitGraphemes(letters).length;
+  if (!common && !acronym && length < minLetters) return plain();
 
-    const apostropheIdx = part.search(/['’]/);
-    const stem = apostropheIdx > 0 ? part.slice(0, apostropheIdx) : part;
-    const suffix = apostropheIdx > 0 ? part.slice(apostropheIdx) : '';
-
-    if (
-      (options.skipAcronyms && index > 0 && acronymPrefix.test(stem)) ||
-      (options.skipStopwords && !startsWithAcronym && parts.length === 1 && STOPWORDS.has(stem.toLowerCase()))
-    ) {
-      pieces.push({ text: part, lead: false, start: cursor, end: cursor + part.length });
-      cursor += part.length;
-      continue;
-    }
-
-    const graphemes = splitGraphemes(stem);
-    const leadCount = leadGraphemeCount(graphemes.length, options.ratio);
-    if (leadCount <= 0) {
-      pieces.push({ text: part, lead: false, start: cursor, end: cursor + part.length });
-      cursor += part.length;
-      continue;
-    }
-
-    const leadText = graphemes.slice(0, leadCount).join('');
-    const tailText = graphemes.slice(leadCount).join('') + suffix;
-    pieces.push({ text: leadText, lead: true, start: cursor, end: cursor + leadText.length });
-    if (tailText) {
-      pieces.push({
-        text: tailText,
-        lead: false,
-        start: cursor + leadText.length,
-        end: cursor + part.length,
-      });
-    }
-    cursor += part.length;
+  let offset = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    const start = offset;
+    offset += part.length;
+    if (!part || i % 2 || /^\d/.test(part)) continue;
+    if (options.skipAcronyms && acronymPrefix.test(part)) continue;
+    if (parts.length > 1 && options.skipStopwords && STOPWORDS.has(part.toLowerCase())) continue;
+    const graphemes = /^[a-z]+$/i.test(part) ? part.split('') : splitGraphemes(part);
+    const count = leadGraphemeCount(graphemes.length, options.ratio);
+    if (!count) continue;
+    const end = start + graphemes.slice(0, count).join('').length;
+    const pieces: FixationPiece[] = [];
+    if (start) pieces.push({ text: word.slice(0, start), lead: false, start: baseOffset, end: baseOffset + start });
+    pieces.push({ text: word.slice(start, end), lead: true, start: baseOffset + start, end: baseOffset + end });
+    pieces.push({ text: word.slice(end), lead: false, start: baseOffset + end, end: baseOffset + word.length });
+    return pieces;
   }
-
-  return pieces;
+  return plain();
 }

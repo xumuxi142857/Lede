@@ -143,7 +143,7 @@ export const zh = {
     fixationRatio: '词首加粗比例',
     tailDimming: '其余字母深浅',
     skipStopwords: '常见虚词不加粗（如 the、and、of）',
-    skipAcronyms: '全大写缩写（如 LLM）保留原大小写，整词不加粗',
+    skipAcronyms: '跳过缩写和大小写混排的名称（如 LLM、ImageNet）',
     font: '英文字体',
     layout: '分栏',
     layoutSingle: '单栏',

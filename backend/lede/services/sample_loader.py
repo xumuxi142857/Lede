@@ -71,9 +71,9 @@ def load_sample_paper(config: AppConfig, db: Database) -> dict:
             INSERT INTO papers(
                 id, title, authors_json, first_author, second_author, venue, venue_short,
                 year, doi, arxiv_id, abstract, meta_sources_json, one_liner, reading_status,
-                starred, parse_status, parse_progress, page_count, pdf_filename, note_md,
+                starred, star_level, parse_status, parse_progress, page_count, pdf_filename, note_md,
                 body_text, is_sample, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reading', 1, 'ready', 100, ?, ?, ?, ?, 1, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reading', 1, 1, 'ready', 100, ?, ?, ?, ?, 1, ?, ?)
             """,
             (
                 paper_id,

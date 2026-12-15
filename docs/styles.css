@@ -688,7 +688,9 @@ html:lang(en) .bionic-zh { display: none; }
 }
 
 .b-lead {
-  font-weight: var(--lead-weight, 585);
+  --lead-ink: color-mix(in srgb, currentColor var(--lead-ink-pct), transparent);
+  text-shadow: calc(var(--lead-stroke) * .52) 0 0 var(--lead-ink),
+               calc(var(--lead-stroke) * -.52) 0 0 var(--lead-ink);
   color: var(--ink-anchor);
 }
 

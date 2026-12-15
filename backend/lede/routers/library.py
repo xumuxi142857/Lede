@@ -10,7 +10,7 @@ router = APIRouter(prefix="/papers", tags=["library"])
 
 _COMMON = """
     p.id, p.title, p.authors_json, p.first_author, p.second_author, p.venue, p.venue_short,
-    p.year, p.doi, p.arxiv_id, p.meta_sources_json, p.one_liner, p.reading_status, p.starred,
+    p.year, p.doi, p.arxiv_id, p.meta_sources_json, p.one_liner, p.reading_status, p.starred, p.star_level,
     p.parse_status, p.parse_progress, p.parse_error_code, p.parse_error, p.page_count,
     p.pdf_filename, p.online_metadata, p.llm_metadata, p.last_block_id, p.scroll_ratio, p.is_sample, p.created_at, p.updated_at
 """
@@ -42,10 +42,12 @@ def list_papers(
     tag: str | None = Query(default=None),
     status: str | None = Query(default=None),
     starred: bool | None = Query(default=None),
+    star_level: int | None = Query(default=None, ge=1, le=3),
     sort: str = Query(default="created_desc"),
     services: AppServices = Depends(get_services),
 ) -> dict:
     order_map = {
+        "stars_desc": "p.star_level DESC, p.created_at DESC",
         "created_desc": "p.created_at DESC",
         "created_asc": "p.created_at ASC",
         "updated_desc": "p.updated_at DESC",
@@ -83,7 +85,10 @@ def list_papers(
         if status in ("unread", "reading", "done"):
             clauses.append("p.reading_status = ?")
             params.append(status)
-        if starred is True:
+        if star_level is not None:
+            clauses.append("p.star_level = ?")
+            params.append(star_level)
+        elif starred is True:
             clauses.append("p.starred = 1")
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""

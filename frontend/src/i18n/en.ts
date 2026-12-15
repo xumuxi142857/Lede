@@ -145,7 +145,7 @@ export const en: Messages = {
     fixationRatio: 'Bold portion of each word',
     tailDimming: 'Contrast of remaining letters',
     skipStopwords: 'Leave common words like “the” and “of” unbolded',
-    skipAcronyms: 'Keep acronyms like LLM in their original case, with no bold letters',
+    skipAcronyms: 'Skip acronyms and mixed-case names like LLM and ImageNet',
     font: 'Typeface',
     layout: 'Page layout',
     layoutSingle: 'Single column',

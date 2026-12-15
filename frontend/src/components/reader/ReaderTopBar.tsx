@@ -23,12 +23,13 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { BionicPrefs, BionicPreset, ReadingAlign, ReadingStatus, ThemeId } from '../../api/types';
-import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont, splitWordFixation } from '../../bionic/fixation';
+import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS } from '../../bionic/fixation';
 import { readerSize } from './readerZoom';
 import { MAX_WIDTH, setWidthPreference, widthPreference } from './readerWidth';
 import { PaperTones } from '../ui/PaperTones';
 import { ReadingFonts } from '../ui/ReadingFonts';
 import { ReaderUpdateBadge } from '../updates/UpdateNotices';
+import { BionicPreview, type PreviewSource } from './BionicPreview';
 import { PageNumber } from './PageNumber';
 import { useI18n } from '../../i18n';
 
@@ -55,6 +56,7 @@ interface ReaderTopBarProps {
   onOpenFind: () => void;
   highlightCount: number;
   prefs: BionicPrefs;
+  previewSource: PreviewSource;
   onPrefsChange: (next: BionicPrefs) => void;
   pageWidth: { percent: number; min: number };
   theme: ThemeId;
@@ -119,6 +121,7 @@ export function ReaderTopBar({
   onOpenFind,
   highlightCount,
   prefs,
+  previewSource,
   onPrefsChange,
   pageWidth,
   theme,
@@ -225,10 +228,6 @@ export function ReaderTopBar({
         ? t.library.statusReading
         : t.library.statusUnread;
 
-  const previewWeight = prefs.preset === 'off' ? 400 : PRESET_RATIOS[prefs.preset].weight;
-  const previewInk = prefs.preset === 'off' ? 'var(--ink)' : theme === 'custom' ?
-    `color-mix(in srgb, var(--ink-anchor) max(var(--tone-tail-min), ${prefs.tailOpacity * 100}%), var(--paper))` :
-    `color-mix(in oklab, var(--ink-anchor) ${prefs.tailOpacity * 100}%, var(--paper))`;
   const presets = (
     <div
       role="group"
@@ -572,23 +571,23 @@ export function ReaderTopBar({
             </div>
           ) : (
             <div key="bionic" className="lede-type-body lede-scroll space-y-4 overflow-y-auto p-4 text-[12.5px]">
-              <div className="lede-word-preview" style={{ fontFamily: resolveReadingFont(prefs.fontFamily).cssVar }}>
-                {['The', 'LLM', 'predicts', 'the', 'next', 'word'].map((word, index) => (
-                  <span key={word}>
-                    {index > 0 && ' '}
-                    {splitWordFixation(word, 0, prefs).map(piece => {
-                      const lead = prefs.preset !== 'off' && piece.lead;
-                      return (
-                        <span key={piece.start} style={{
-                          fontWeight: lead ? previewWeight : 400,
-                          color: lead ? 'var(--ink-anchor)' : previewInk,
-                        }}>{piece.text}</span>
-                      );
-                    })}
-                  </span>
-                ))}.
+              {typoOpen && <BionicPreview source={previewSource} prefs={prefs} zh={zh} />}
+              <div className="lede-preview-presets">
+                {presets}
+                <p className="lede-preview-hint">
+                  {zh ? {
+                    off: '保留原文排版，按 B 可重新开启。',
+                    light: '重点强调长词，适合连续阅读。',
+                    medium: '中长词稍加重，短词保持原样。',
+                    heavy: '短词也会加粗，方便扫读。',
+                  }[prefs.preset] : {
+                    off: 'Plain text. Press B to turn emphasis back on.',
+                    light: 'Focus on long words for sustained reading.',
+                    medium: 'Emphasize longer words and leave short words plain.',
+                    heavy: 'Include short words for a quicker scan.',
+                  }[prefs.preset]}
+                </p>
               </div>
-              <div className="lede-preview-presets">{presets}</div>
               <div className="space-y-3">
                 <label className="block">
                   <div className="mb-1.5 flex justify-between text-[11.5px] text-[var(--ink-secondary)]">

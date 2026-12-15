@@ -39,7 +39,7 @@ import type {
   VocabEntry,
   WordTranslationResult,
 } from '../api/types';
-import { BIONIC_PREFS_VERSION, DEFAULT_BIONIC_PREFS, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
+import { BIONIC_PREFS_VERSION, DEFAULT_BIONIC_PREFS, emphasisStyle, PRESET_RATIOS, resolveReadingFont } from '../bionic/fixation';
 import { findSentenceAtOffset } from '../bionic/tokenizer';
 import { extractCaptionFigureKey } from '../bionic/inlineParser';
 import type { HighlightRange, VocabRange } from '../bionic/segmentMerger';
@@ -1103,13 +1103,16 @@ export function ReaderPage({
     return m;
   }, [pinned]);
 
+  // Keep the exact same spans for B and Space. Only their paint changes.
+  const emphasisPreset = prefs.preset === 'off' ? prefs.lastActivePreset : prefs.preset;
   const fixationOpts = useMemo(
     () => ({
+      preset: emphasisPreset,
       ratio: prefs.ratio,
       skipStopwords: prefs.skipStopwords,
       skipAcronyms: prefs.skipAcronyms,
     }),
-    [prefs.ratio, prefs.skipStopwords, prefs.skipAcronyms],
+    [emphasisPreset, prefs.ratio, prefs.skipStopwords, prefs.skipAcronyms],
   );
 
   const openSaved = useCallback((entry: VocabEntry, rect: DOMRect) => {
@@ -1618,16 +1621,12 @@ export function ReaderPage({
 
   const isTwoCol = prefs.columns === 'two';
   const effectiveAlign = prefs.textAlign ?? 'auto';
-  const bionicWeight =
-    prefs.preset === 'off' ? 400 : PRESET_RATIOS[prefs.preset]?.weight ?? 585;
   const proseStyle = {
     fontSynthesisWeight: prefs.fontFamily.startsWith('local:') ? 'auto' : 'none',
-    '--reader-font': resolveReadingFont(prefs.fontFamily).cssVar,
+    ...emphasisStyle(prefs),
     '--reader-size': `${prefs.fontSize}px`,
     '--reader-leading': String(isTwoCol ? Math.max(1.52, Number((prefs.lineHeight - 0.04).toFixed(2))) : prefs.lineHeight),
     '--reader-measure': `${prefs.measure}ch`,
-    '--bionic-weight': String(bionicWeight),
-    '--bionic-tail-pct': `${Math.round(Math.max(0.76, Math.min(1, prefs.tailOpacity)) * 100)}%`,
   } as CSSProperties;
 
   const savedWordMatch = wordState
@@ -1666,6 +1665,7 @@ export function ReaderPage({
       data-focus={focusMode}
     >
       <ReaderTopBar
+        previewSource={{ blocks: bodyBlocks, activeBlockId, authorBlocks, captionIds, vocabByBlock }}
         paperId={paperId}
         title={content?.toc.find(item => item.block_id === activeTocId)?.text || paper?.title || '…'}
         readingStatus={paper?.reading_status}
@@ -2000,7 +2000,7 @@ export function ReaderPage({
                                 blockId={blk.id}
                                 text={blk.caption}
                                 isSample={paper.is_sample}
-                                bionicEnabled={prefs.preset !== 'off'}
+                                bionicEnabled
                                 fixation={fixationOpts}
                                 knownRefs={knownRefs}
                                 knownFigures={knownFigures}
@@ -2064,7 +2064,7 @@ export function ReaderPage({
                             blockId={blk.id}
                             text={foldAt !== undefined && !affiliations ? blk.text.slice(0, foldAt) : blk.text}
                             isSample={paper.is_sample}
-                            bionicEnabled={!byline && prefs.preset !== 'off'}
+                            bionicEnabled={!byline && blk.type !== 'reference'}
                             raisedOffsets={group.superscripts.get(blk.id)}
                             footnotes={byline || blk.type === 'footnote' ? undefined : group.footnotes}
                             onFootnote={handleFootnote}

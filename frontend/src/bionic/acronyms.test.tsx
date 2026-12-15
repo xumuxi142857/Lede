@@ -26,6 +26,7 @@ function renderText(text: string, skipAcronyms: boolean, marked = false) {
 describe('acronym emphasis across tokenization, inline parsing and React rendering', () => {
   it.each([
     'LLM', 'LLMs', 'LLM’s', 'LLM-based', 'LLM‑based', 'MSA', 'GPT-4', 'GPT-4o', 'GPT4',
+    'ChatGPT', 'ImageNet', 'ResNet-50', 'OpenAI', 'LaTeX', 'iPhone', 'RoBERTa', 'LLaMA',
     'GPT-4.1-based', 'CMU-MOSI', 'ＬＬＭ', 'ÉCO', 'IT', 'AS',
   ])('keeps the entire token %s regular only when skipping acronyms', (term) => {
     expect(tokenizeTextRun(term, 11)).toEqual([{ kind: 'word', text: term, start: 11, end: 11 + term.length }]);
@@ -38,6 +39,14 @@ describe('acronym emphasis across tokenization, inline parsing and React renderi
     expect(emphasized.replace(/<[^>]+>/g, '')).toBe(term);
   });
 
+  it('keeps saved words, formulas and variables free of overlapping emphasis', () => {
+    const saved = renderText('calibration', true, true);
+    expect(saved).not.toContain('b-lead');
+    expect(saved).toContain('lede-vocab-mark');
+    expect(saved).toContain('lede-hl-sage');
+    expect(renderText('softmax(x) + hidden_state + [[INLINE_IMG:math.png|20|22]]', true)).not.toContain('b-lead');
+  });
+
   it('preserves ranges on either side of a citation and inside a decorated acronym', () => {
     const markup = renderText('LLM[1] GPT-4', true, true);
     expect(markup).not.toContain('b-lead');
@@ -48,8 +57,8 @@ describe('acronym emphasis across tokenization, inline parsing and React renderi
     expect(markup.replace(/<[^>]+>/g, '')).toBe('LLM[1] GPT-4');
   });
 
-  it('keeps mixed case and ordinary compounds distinct from uppercase abbreviations', () => {
-    for (const term of ['Llm', 'llm', 'LaTeX', 'iPhone', 'ImageNet', 'Layer', 'modality-invariant']) {
+  it('distinguishes ordinary prose and compounds from model names', () => {
+    for (const term of ['Layers', 'language', 'modality-invariant']) {
       expect(renderText(term, true)).toContain('b-lead');
     }
     expect(renderText('It is the', false)).not.toContain('b-lead');

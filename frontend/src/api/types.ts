@@ -1,5 +1,6 @@
 export type ThemeId = 'editorial' | 'sepia' | 'mist' | 'graphite' | 'frost' | 'blush' | 'midnight' | 'umber' | 'custom';
 export type LangId = 'zh' | 'en';
+export type StarLevel = 0 | 1 | 2 | 3;
 export type ReadingStatus = 'unread' | 'reading' | 'done';
 export type HighlightStyle = 'highlight' | 'underline' | 'wavy';
 export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
@@ -57,6 +58,7 @@ export interface Paper {
   one_liner: string;
   reading_status: ReadingStatus;
   starred: boolean;
+  star_level: StarLevel;
   parse_status: 'queued' | 'downloading_model' | 'parsing' | 'extracting_meta' | 'ready' | 'failed';
   parse_progress: number;
   parse_error_code: string;
