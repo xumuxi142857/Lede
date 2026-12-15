@@ -1416,7 +1416,27 @@ html:lang(en) .bionic-zh { display: none; }
   scroll-margin-top: 84px;
 }
 
-#mac-download > h3 {
+.mac-download-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.mac-guide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 13px;
+  text-decoration: none;
+}
+.mac-download-title .mac-guide-link {
+  border-radius: 8px;
+  padding: 6px 11px;
+  background: var(--accent-soft);
+}
+.mac-guide-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mac-download-title h3 {
   margin: 0;
   color: var(--ink-anchor);
   font-size: 18px;

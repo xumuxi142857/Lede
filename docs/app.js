@@ -188,7 +188,11 @@
       kPdf: '原 PDF',
       kNote: '笔记',
       kFind: '搜本文',
-      macGuide: '在苹果菜单的「关于本机」里查看芯片。打开磁盘映像，将 Lede 拖到「应用程序」。此版本尚未通过 Apple 公证，首次打开时系统可能会阻止运行。',
+      macTutorial: 'Mac 安装教程',
+      macGuide: '在苹果菜单的「关于本机」里查看芯片。Lede 尚未通过 Apple 公证，首次打开时如遇提示，请查看安装教程。',
+      macQuestion: 'Mac 上第一次打开 Lede 时提示无法验证，怎么办？',
+      macAnswer: '先核对下载来源和安装包，再根据提示处理。',
+      macHelp: '查看首次打开的详细步骤 →',
       macArmDesc: '适用于 M 系列芯片。',
       macIntelDesc: '适用于搭载 Intel 处理器的 Mac。',
       downloadTitle: '下载',
@@ -291,7 +295,11 @@
       kPdf: 'PDF',
       kNote: 'Notes',
       kFind: 'Find',
-      macGuide: 'Check your chip in Apple menu → About This Mac. Open the disk image and drag Lede into Applications. This build is not notarized by Apple, so macOS may block the first launch.',
+      macTutorial: 'Mac installation guide',
+      macGuide: 'Check your chip in Apple menu → About This Mac. Lede is not notarized by Apple. If macOS blocks the first launch, see the guide.',
+      macQuestion: 'What if macOS cannot verify Lede when I first open it?',
+      macAnswer: 'Check the download source and the disk image before proceeding.',
+      macHelp: 'See the first launch instructions →',
       macArmDesc: 'For Macs with an M-series chip.',
       macIntelDesc: 'For Macs with an Intel processor.',
       downloadTitle: 'Download',
@@ -719,6 +727,7 @@
     var hasMac = !!(release.macArm && release.macIntel);
     // A Mac browser cannot reliably distinguish Intel from Apple silicon.
     var mac = hasMac && /^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
+    document.getElementById('hero-mac-guide').hidden = !mac;
     var hero = mac ? ['macArm', 'macIntel'] : ['setup', 'portable'];
     document.getElementById('mac-download').hidden = !hasMac;
     var other = document.getElementById('other-desktop');

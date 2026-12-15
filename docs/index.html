@@ -26,7 +26,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=0.8.1" />
+    <link rel="stylesheet" href="./styles.css?v=0.8.1-mac" />
   </head>
   <body>
     <header class="site-header">
@@ -117,6 +117,7 @@
               </span>
             </div>
             <div class="download-route" id="hero-route" hidden>
+              <a id="hero-mac-guide" class="mac-guide-link" href="./mac.html" hidden data-i18n="macTutorial">Mac 安装教程</a>
               <a id="other-desktop" href="#mac-download" hidden>macOS ↓</a>
               <span id="hero-source"></span>
               <a id="hero-macArm-alt" target="_blank" rel="noopener noreferrer" hidden></a>
@@ -502,8 +503,16 @@
           </div>
 
           <div id="mac-download" hidden>
-            <h3>macOS 14+</h3>
-            <p data-i18n="macGuide">在苹果菜单的「关于本机」里查看芯片。打开磁盘映像，将 Lede 拖到「应用程序」。此版本尚未通过 Apple 公证，首次打开时系统可能会阻止运行。</p>
+            <div class="mac-download-title">
+              <h3>macOS 14+</h3>
+              <a href="./mac.html" class="mac-guide-link">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+                  <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+                </svg>
+                <span data-i18n="macTutorial">Mac 安装教程</span><span aria-hidden="true">→</span>
+              </a>
+            </div>
+            <p data-i18n="macGuide">在苹果菜单的「关于本机」里查看芯片。Lede 尚未通过 Apple 公证，首次打开时如遇提示，请查看安装教程。</p>
             <div class="dl-grid">
               <div class="dl-card">
                 <h3>Mac · Apple Silicon</h3>
@@ -560,6 +569,13 @@
           </details>
 
           <details class="faq-item">
+            <summary data-i18n="macQuestion">Mac 上第一次打开 Lede 时提示无法验证，怎么办？</summary>
+            <p><span data-i18n="macAnswer">先核对下载来源和安装包，再根据提示处理。</span>
+              <a href="./mac.html#first-open" data-i18n="macHelp">查看首次打开的详细步骤 →</a>
+            </p>
+          </details>
+
+          <details class="faq-item">
             <summary data-i18n="q3">关掉窗口后程序去哪了？</summary>
             <p data-i18n="a3">Windows 上点 × 会收到系统托盘，单击图标可恢复窗口。Mac 上关闭窗口或按 ⌘Q 即可退出。</p>
           </details>
@@ -591,6 +607,6 @@
     </footer>
 
     <script type="application/json" id="site-release">null</script>
-    <script src="./app.js?v=0.8.1" defer></script>
+    <script src="./app.js?v=0.8.1-mac" defer></script>
   </body>
 </html>

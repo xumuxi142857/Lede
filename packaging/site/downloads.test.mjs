@@ -101,3 +101,13 @@ test('draft, prerelease and non-version tags are rejected before any request', a
   }
   assert.deepEqual(calls, []);
 });
+
+test('Mac guide receives only valid SHA-256 digests, including for GitHub-only downloads', async () => {
+  const arm = asset('Lede-Setup-0.6.0-macos-arm64.dmg');
+  const intel = asset('Lede-Setup-0.6.0-macos-x86_64.dmg');
+  const result = await selectDownloads(release(arm, { ...intel, digest: 'invalid' }), {}, mirror({ status: 403 }).request);
+  assert.equal(result.macArm.sha256, arm.digest.slice(7));
+  assert.equal(result.macArm.china, null);
+  assert.equal(result.macIntel.sha256, undefined);
+  assert.equal(result.macIntel.github, github + intel.name);
+});

@@ -63,6 +63,10 @@ export async function selectDownloads(release, cache = {}, request = fetch) {
       github: 'https://github.com/' + repo + '/releases/download/' + tag + '/' + name,
       china: await verifyMirror(asset, cache, request),
     };
+    // The installation guide checks a user-selected DMG locally against GitHub's digest.
+    if ((kind === 'macArm' || kind === 'macIntel') && /^sha256:[0-9a-f]{64}$/.test(asset.digest)) {
+      result[kind].sha256 = asset.digest.slice(7);
+    }
   }));
   return result;
 }

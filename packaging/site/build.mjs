@@ -48,12 +48,13 @@ async function build() {
     }
   }
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'mirror=' + status + '\n');
-  const page = 'docs/index.html';
-  const html = await readFile(page, 'utf8');
   const marker = '<script type="application/json" id="site-release">null</script>';
-  if (!html.includes(marker)) throw Error('Missing release placeholder in ' + page);
-  const rendered = renderDownloads(html, downloads);
-  await writeFile(page, rendered.replace(marker, marker.replace('null', JSON.stringify(downloads))));
+  for (const page of ['docs/index.html', 'docs/mac.html']) {
+    const html = await readFile(page, 'utf8');
+    if (!html.includes(marker)) throw Error('Missing release placeholder in ' + page);
+    const rendered = renderDownloads(html, downloads);
+    await writeFile(page, rendered.replace(marker, marker.replace('null', JSON.stringify(downloads))));
+  }
   await mkdir('.cache', { recursive: true });
   await writeFile(cachePath, JSON.stringify(cache));
 }

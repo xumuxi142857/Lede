@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="editorial">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Mac 安装教程 · Lede</title>
+    <meta name="description" content="在 Mac 上安装 Lede，选择 Apple 芯片版或 Intel 版，核对 DMG，了解首次打开时的系统提示与升级方法。" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232F5D50'/%3E%3Ctext x='9' y='23' font-family='Georgia,serif' font-size='20' font-weight='700' fill='%23FAF9F5'%3EL%3C/text%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('lede.site.theme');
+          if (['editorial', 'sepia', 'mist', 'graphite', 'frost', 'blush', 'midnight', 'umber'].includes(t)) {
+            document.documentElement.setAttribute('data-theme', t);
+          }
+          var l = localStorage.getItem('lede.site.lang');
+          if (l === 'en') document.documentElement.setAttribute('lang', 'en');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css?v=0.8.1-mac" />
+    <link rel="stylesheet" href="./mac.css?v=1" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./" aria-label="Lede">
+          <span class="brand-mark" aria-hidden="true">L</span><span class="brand-name">Lede</span>
+        </a>
+        <nav>
+          <a href="./#mac-download" data-en="All downloads">返回下载页</a>
+          <button type="button" id="lang-toggle" class="tool-btn">EN</button>
+        </nav>
+      </div>
+    </header>
+    <main class="container guide">
+      <div class="guide-intro">
+        <div class="guide-meta">macOS 14+ <span id="release-version"></span></div>
+        <h1 data-en="Install Lede on your Mac">在 Mac 上安装 Lede</h1>
+        <p data-en="The PDF reader and layout model are included. You can start reading without installing extra software or setting up a translation service.">安装包里已经有 PDF 解析模型。装好就能读论文，查词和翻译可以以后再设置。</p>
+        <nav class="shortcuts" aria-label="On this page">
+          <a href="#install" data-en="I have the DMG ↓">已下载，直接看安装 ↓</a>
+          <a href="#first-open" data-en="macOS blocked Lede ↓">首次打开被拦截 ↓</a>
+          <a href="#faq" data-en="Troubleshooting ↓">常见问题 ↓</a>
+        </nav>
+      </div>
+
+      <section id="choose" class="step">
+        <h2 data-en="Choose the right download">选对安装包</h2>
+        <p data-en="Open the Apple menu in the top-left corner and choose About This Mac. Check that you have macOS 14 or later, then look for Chip or Processor.">点左上角苹果菜单 →「关于本机」。确认系统是 macOS 14 或更高版本，再看「芯片」或「处理器」。</p>
+        <div class="chips">
+          <div>
+            <span class="chip-label" data-en="Chip">芯片</span>
+            <h3 data-en="Apple M series">Apple M 系列</h3>
+            <p data-en="For example, Apple M1 or M3 Pro.">例如 Apple M1、M3 Pro。</p>
+            <a id="card-macArm-link" class="btn btn-primary" href="./#mac-download">
+              <span data-en="Download for Apple silicon">下载 Apple 芯片版</span><span class="btn-meta">arm64.dmg</span>
+            </a>
+          </div>
+          <div>
+            <span class="chip-label" data-en="Processor">处理器</span>
+            <h3>Intel</h3>
+            <p data-en="For example, Intel Core i5 or i7.">例如 Intel Core i5、i7。</p>
+            <a id="card-macIntel-link" class="btn btn-secondary" href="./#mac-download">
+              <span data-en="Download for Intel">下载 Intel 版</span><span class="btn-meta">x86_64.dmg</span>
+            </a>
+          </div>
+        </div>
+        <div class="guide-route">
+          <span id="route"></span>
+          <a id="releases" href="https://github.com/xumuxi142857/Lede/releases/latest" target="_blank" rel="noopener noreferrer" data-en="GitHub release ↗">GitHub 发布页 ↗</a>
+        </div>
+        <details id="verify" class="verify">
+          <summary data-en="Optional · Check your disk image">可选 · 核对安装包是否完整</summary>
+          <p data-en="Select the original .dmg you just downloaded. Your browser compares its SHA-256 with this release on GitHub. The file stays on your Mac.">选择刚下载的 .dmg 文件。浏览器会在本机计算 SHA-256，与本版在 GitHub 发布的校验值比对。文件不会上传。</p>
+          <div class="verify-actions">
+            <button id="choose-dmg" type="button" class="btn btn-secondary" hidden data-en="Choose a .dmg file">选择 .dmg 文件</button>
+            <input id="dmg-file" type="file" accept=".dmg" hidden />
+            <a id="checksum-link" href="https://github.com/xumuxi142857/Lede/releases/latest" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt ↗</a>
+          </div>
+          <p role="status" id="verify-result" aria-live="polite"></p>
+          <a id="verify-return" href="#first-open" hidden data-en="Back to the first launch instructions ↓">回到首次打开的步骤 ↓</a>
+        </details>
+      </section>
+
+      <section id="install" class="step">
+        <h2 data-en="Drag Lede into Applications">把 Lede 拖进「应用程序」</h2>
+        <p data-en="In Finder, open Downloads. Double-click the Lede file ending in .dmg. In the window that opens, drag the green Lede icon onto the Applications folder.">打开「访达」里的「下载」文件夹，双击文件名以 .dmg 结尾的 Lede 安装包。在弹出的窗口里，把绿色的 Lede 图标拖到 Applications（应用程序）文件夹上。</p>
+        <figure class="drag-demo" aria-hidden="true">
+          <div class="window-bar"><i></i><i></i><i></i><span>Lede</span></div>
+          <div class="drag-path">
+            <div><span class="app-mark">L</span>Lede</div>
+            <svg viewBox="0 0 104 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 16h88" stroke-dasharray="3 7"/><path d="m85 6 11 10-11 10"/>
+            </svg>
+            <div>
+              <svg viewBox="0 0 80 64" width="70" height="56">
+                <defs>
+                  <linearGradient id="folder" x2="0" y2="1">
+                    <stop stop-color="#99dcff"/><stop offset="1" stop-color="#4aabeb"/>
+                  </linearGradient>
+                </defs>
+                <path fill="#459bd3" d="M2 11Q2 5 8 5h19q3 0 6 3l4 4h35q6 0 6 6v34q0 7-7 7H9q-7 0-7-7Z"/>
+                <rect x="6" y="16" width="68" height="30" rx="3" fill="#e9f6ff"/>
+                <rect x="2" y="19" width="76" height="42" rx="6" fill="url(#folder)"/>
+                <path d="m32 49 11-20m-6 0 11 20M28 43h24" fill="none" stroke="#2579b9" stroke-width="3.5" stroke-linecap="round"/>
+              </svg>
+              Applications
+            </div>
+          </div>
+        </figure>
+        <p data-en="Wait for copying to finish. In the Finder sidebar, click the eject icon next to the Lede disk. You can delete the downloaded .dmg after you open the installed app.">等复制完成，在「访达」侧边栏找到名为 Lede 的磁盘，点旁边的 ⏏ 推出。确认安装好的 Lede 能正常打开后，就可以删除下载的 .dmg 文件。</p>
+      </section>
+
+      <section id="first-open" class="step">
+        <h2 data-en="Open Lede for the first time">第一次打开 Lede</h2>
+        <p data-en="In Finder, open Applications and double-click Lede. If you see the library, you’re ready to read. Skip to the next step.">在「访达」里打开「应用程序」，双击 Lede。看到书库就表示安装成功，可以直接跳到下一步。</p>
+        <div class="security">
+          <h3 data-en="If Apple can’t verify Lede or its developer">如果提示无法验证开发者，或无法检查恶意软件</h3>
+          <p data-en="This release is locally signed and has not been notarized by Apple. Proceed only if you trust the source and have verified that the download is intact.">当前版本采用本地签名，尚未通过 Apple 公证。请先确认来源可信、文件未被篡改，再继续。</p>
+          <a href="#verify" data-en="Check my download first ↑">先核对安装包 ↑</a>
+          <ol>
+            <li data-en="Dismiss the alert. In the Apple menu, open System Settings → Privacy &amp; Security.">关闭提示窗口。点苹果菜单，进入「系统设置」→「隐私与安全性」。</li>
+            <li data-en="Scroll to Security. Find the message about Lede and click Open Anyway.">向下滚到「安全性」，找到关于 Lede 的提示，点「仍要打开」。</li>
+            <li data-en="Authenticate if prompted. Confirm the alert names Lede, then click Open. This exception applies only to Lede.">按系统提示验证身份。再次确认提示中的应用是 Lede，再点「打开」。这项例外只针对 Lede。</li>
+          </ol>
+          <p class="caution" data-en="If macOS reports damage, malware, or a risk of harm to your Mac, stop. Don’t override that warning.">如果系统明确提示「已损坏」「将损坏你的电脑」或检测到恶意软件，请停止安装，不要绕过警告。</p>
+          <a id="apple-help" href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noopener noreferrer" data-en="Apple Support · Understand these alerts ↗">Apple 支持 · 了解这些安全提示 ↗</a>
+        </div>
+      </section>
+
+      <section class="step" id="read">
+        <h2 data-en="Open your first paper">打开第一篇论文</h2>
+        <p data-en="Click Import papers in the library and choose a PDF with selectable text. Once processing finishes, open the paper. Press P to compare it with the original PDF.">在书库点「导入论文」，选择一份可以选中文字的 PDF。解析完成后点标题开始阅读，按 P 就能对照原 PDF。</p>
+      </section>
+
+      <section id="faq">
+        <h2 data-en="Troubleshooting">常见问题</h2>
+        <details class="faq-item">
+          <summary data-en="Why can’t I see Open Anyway?">找不到「仍要打开」怎么办？</summary>
+          <p data-en="First try opening Lede from Applications. The button is available for about an hour after a blocked attempt. On a managed Mac, contact your school or workplace administrator if it’s unavailable.">先从「应用程序」里尝试打开一次 Lede。系统拦截后，这个按钮通常只显示约一小时。如果使用学校或公司的受管电脑，仍找不到按钮时，请联系管理员。</p>
+        </details>
+        <details class="faq-item">
+          <summary data-en="The app is damaged, or the download doesn’t match. What now?">提示文件损坏，或校验不通过怎么办？</summary>
+          <p data-en="Don’t run the file. Check the version and chip, then download a fresh copy from this page or the official GitHub release. If the warning persists, report the exact alert and your macOS version.">不要运行这个文件。先核对版本和芯片，再从本页或官方 GitHub 发布页重新下载。如果仍有提示，请反馈系统版本和提示原文。</p>
+          <a href="https://github.com/xumuxi142857/Lede/issues" target="_blank" rel="noopener noreferrer" data-en="Report an issue ↗">反馈问题 ↗</a>
+        </details>
+        <details class="faq-item">
+          <summary data-en="How do I update without losing my library?">升级时要重新导入论文吗？</summary>
+          <p data-en="No. Export a backup in Settings → Data and backups. Press ⌘Q to quit Lede, then drag the new copy into Applications and choose Replace. Your library is stored separately.">不用。建议先到「设置」→「备份与恢复」导出备份。按 ⌘Q 退出 Lede，把新版拖到「应用程序」里，选择「替换」。书库和应用分开保存。</p>
+          <p><span data-en="Default library folder">书库默认位置</span> <code>~/Library/Application Support/Lede/data</code></p>
+        </details>
+      </section>
+      <footer><a href="./#mac-download" data-en="← Back to downloads">← 返回下载页</a><a href="#choose" data-en="Choose a version ↑">重新选版本 ↑</a></footer>
+    </main>
+    <script type="application/json" id="site-release">null</script>
+    <script src="./mac.js?v=1" defer></script>
+  </body>
+</html>

@@ -22,8 +22,12 @@ test('Pages entry point completes without network or credentials and embeds GitH
   const root = mkdtempSync(join(tmpdir(), 'lede-pages-'));
   const script = fileURLToPath(new URL('./build.mjs', import.meta.url));
   try {
-    const { release } = fixture();
+    const arm = 'Lede-Setup-0.6.0-macos-arm64.dmg';
+    const intel = 'Lede-Setup-0.6.0-macos-x86_64.dmg';
+    const { release } = fixture(tag, [setup, portable, arm, intel, checksum]);
     mkdirSync(join(root, 'docs'));
+    const guide = join(root, 'docs/mac.html');
+    writeFileSync(guide, readFileSync(new URL('../../docs/mac.html', import.meta.url)));
     const html = join(root, 'docs/index.html');
     writeFileSync(html, readFileSync(new URL('../../docs/index.html', import.meta.url)));
     writeFileSync(join(root, 'stub.mjs'), `
@@ -43,6 +47,13 @@ test('Pages entry point completes without network or credentials and embeds GitH
       assert.equal(result.split('href="' + github + name + '"').length - 1, 2);
     }
     assert.ok(result.includes('href="' + github + checksum + '"'));
+    const mac = readFileSync(guide, 'utf8');
+    assert.ok(result.includes('href="./mac.html"'));
+    assert.ok(mac.includes('id="release-version">' + tag + '</span>'));
+    for (const file of [arm, intel]) {
+      assert.ok(mac.includes('href="' + github + file + '"'));
+      assert.ok(mac.includes('"sha256":"' + digest(file).slice(7) + '"'));
+    }
   } finally {
     if (dirname(root) === tmpdir()) rmSync(root, { recursive: true, force: true });
   }
