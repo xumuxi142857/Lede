@@ -26,7 +26,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=0.8.1-mac" />
+    <link rel="stylesheet" href="./styles.css?v=web1" />
   </head>
   <body>
     <header class="site-header">
@@ -37,6 +37,7 @@
         </a>
 
         <nav class="header-nav" aria-label="Primary">
+          <a href="./app/" data-i18n="navWeb">网页版</a>
           <a href="#specimen" data-i18n="navSpec">排版</a>
           <a href="#download" data-i18n="navDownload">下载</a>
           <a href="#faq" data-i18n="navFaq">问答</a>
@@ -70,14 +71,21 @@
       <section class="hero">
         <div class="container">
           <div class="hero-copy">
-            <p class="eyebrow" data-i18n="eyebrow">桌面阅读器 · 本地解析 · MIT 开源</p>
+            <p class="eyebrow" data-i18n="eyebrow">网页版与桌面版 · 本地解析 · MIT 开源</p>
             <h1 class="hero-title" lang="en">Lede — Stay in the <em>flow</em> of reading.</h1>
             <p class="hero-sub" data-i18n="heroSub">沉浸阅读、自然积累。</p>
 
             <div class="hero-actions">
+              <a class="btn btn-primary web-link" href="./app/">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <rect x="2" y="4" width="20" height="16" rx="3"/>
+                  <path d="M2 9h20M5 6.5h1m2 0h1"/>
+                </svg>
+                <span data-i18n="openWeb">打开网页版</span>
+              </a>
               <a
                 id="hero-setup-link"
-                class="btn btn-primary"
+                class="btn btn-secondary"
                 href="https://github.com/xumuxi142857/Lede/releases/latest"
                 target="_blank"
                 rel="noopener noreferrer"
@@ -95,7 +103,7 @@
                 <span data-i18n="downloadPortable">便携版</span>
                 <span class="btn-meta" id="hero-portable-size">.zip</span>
               </a>
-              <a id="hero-macArm-link" class="btn btn-primary" href="#mac-download" target="_blank" rel="noopener noreferrer" hidden>
+              <a id="hero-macArm-link" class="btn btn-secondary" href="#mac-download" target="_blank" rel="noopener noreferrer" hidden>
                 <span>Mac · Apple Silicon</span>
                 <span class="btn-meta" id="hero-macArm-size">.dmg</span>
               </a>
@@ -559,6 +567,11 @@
           <h2 class="faq-title" data-i18n="faqTitle">问答</h2>
 
           <details class="faq-item">
+            <summary data-i18n="qWeb">用网页版读论文需要登录吗？</summary>
+            <p data-i18n="aWeb">不用登录。导入的 PDF 在浏览器里解析，书库保存在当前网站。清除网站数据或切换域名后，本机书库不会跟着迁移。云书库需要自己的 CloudBase 环境，只有确认上传的论文才会同步。</p>
+          </details>
+
+          <details class="faq-item">
             <summary data-i18n="q1">完全离线也能用吗？</summary>
             <p data-i18n="a1">PDF 解析、阅读、批注、搜索和收藏单词或表达都能离线使用。题录联网查询和模型提取默认关闭。查词译句时将所选内容和语境交给你配置的模型，也可连接本机 Ollama。</p>
           </details>
@@ -582,7 +595,7 @@
 
           <details class="faq-item">
             <summary data-i18n="q4">支持纯扫描件 PDF 吗？</summary>
-            <p data-i18n="a4">仅支持带原生文字层的数字版 PDF，纯图片扫描件导入时会提示不支持。</p>
+            <p data-i18n="a4">精读需要 PDF 自带文字层。网页版遇到扫描页会显示原 PDF，暂不支持 OCR。</p>
           </details>
 
           <details class="faq-item">
@@ -607,6 +620,6 @@
     </footer>
 
     <script type="application/json" id="site-release">null</script>
-    <script src="./app.js?v=0.8.1-mac" defer></script>
+    <script src="./app.js?v=web1" defer></script>
   </body>
 </html>

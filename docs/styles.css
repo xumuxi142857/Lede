@@ -428,6 +428,11 @@ button {
   background: var(--accent-hover);
 }
 
+.hero-actions .web-link {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .btn-secondary {
   background: var(--elevated);
   border-color: var(--border-strong);
@@ -1609,6 +1614,10 @@ html:lang(en) .bionic-zh { display: none; }
 }
 
 @media (max-width: 480px) {
+  .hero-actions { gap: 9px; }
+  .hero-actions .btn { justify-content: center; padding-inline: 10px; flex: 1 1 auto; }
+  .hero-actions .web-link { flex-basis: 100%; }
+  .hero-actions .hero-ver { flex-basis: 100%; margin: 3px 0 0; }
   .theme-dots { display: grid; grid-template-columns: repeat(4, 15px); }
   .header-inner, .header-tools { gap: 6px; }
   .paper-chip { padding: 8px; gap: 6px; }

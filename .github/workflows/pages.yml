@@ -6,6 +6,12 @@ on:
       - main
     paths:
       - "docs/**"
+      - "frontend/browser/**"
+      - "frontend/src/browser/**"
+      - "frontend/src/bionic/**"
+      - "frontend/vite.browser.config.ts"
+      - "frontend/package*.json"
+      - "sample/source.pdf"
       - "packaging/site/**"
       - ".github/workflows/pages.yml"
   # A reusable workflow would inherit the tag ref. Pages accepts deployments
@@ -56,6 +62,16 @@ jobs:
           npm ci --prefix packaging/site --ignore-scripts --no-fund --no-audit
           npm test --prefix packaging/site
 
+      - name: Build and test the browser reader
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm test -- src/browser
+          npm run build:web
+          test -s ../build/lede-web/index.html
+          test -s ../build/lede-web/sample.pdf
+          mv ../build/lede-web ../docs/app
+
       - name: Remember verified downloads between site builds
         uses: actions/cache@v4
         with:
@@ -83,7 +99,6 @@ jobs:
 
       - name: Use the same variable fonts as the reader
         run: |
-          npm ci --prefix frontend --ignore-scripts --omit=dev
           mkdir -p docs/fonts
           for font in stix-two-text inter literata newsreader source-serif-4; do
             dir="frontend/node_modules/@fontsource-variable/$font"

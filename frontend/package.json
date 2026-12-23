@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "tsc --noEmit && vite build",
+    "build:web": "tsc --noEmit && vite build --config vite.browser.config.ts",
+    "preview:web": "vite preview --config vite.browser.config.ts --host 127.0.0.1 --port 4179 --strictPort",
+    "build:local": "tsc --noEmit && vite build --config vite.browser.config.ts --mode standalone",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -25,6 +28,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "fflate": "^0.8.2",
     "lucide-react": "^0.511.0",
     "pdfjs-dist": "^5.2.133",
     "react": "^19.1.0",
