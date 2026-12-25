@@ -58,8 +58,8 @@ def create_highlight(
         conn.execute(
             """
             INSERT INTO highlights(
-                id, paper_id, block_id, start_offset, end_offset, quote, color, style, comment, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                id, paper_id, block_id, start_offset, end_offset, quote, color, style, comment, card_field, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 hid,
@@ -71,6 +71,7 @@ def create_highlight(
                 payload.color,
                 payload.style,
                 payload.comment.strip(),
+                payload.card_field,
                 now,
                 now,
             ),
@@ -92,9 +93,10 @@ def update_highlight(
             raise HTTPException(status_code=404, detail="Highlight not found.")
         color = payload.color if payload.color is not None else row["color"]
         comment = payload.comment.strip() if payload.comment is not None else row["comment"]
+        card_field = payload.card_field if payload.card_field is not None else row["card_field"]
         conn.execute(
-            "UPDATE highlights SET color = ?, style = ?, comment = ?, updated_at = ? WHERE id = ?",
-            (color, payload.style or row["style"], comment, utc_now(), highlight_id),
+            "UPDATE highlights SET color = ?, style = ?, comment = ?, card_field = ?, updated_at = ? WHERE id = ?",
+            (color, payload.style or row["style"], comment, card_field, utc_now(), highlight_id),
         )
         sync_paper_fts(conn, row["paper_id"])
         updated = conn.execute("SELECT * FROM highlights WHERE id = ?", (highlight_id,)).fetchone()

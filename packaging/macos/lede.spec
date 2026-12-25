@@ -16,6 +16,7 @@ datas = [
     (str(repo / "sample"), "sample"),
     (str(model), "models"),
     (str(repo / "LICENSE"), "licenses"),
+    *([(str(repo / "lede-cloud.json"), ".")] if (repo / "lede-cloud.json").is_file() else []),
     *collect_data_files("webview", includes=["js/**"]),
 ]
 hidden = [
@@ -25,6 +26,7 @@ hidden = [
     "uvicorn.protocols.http.auto", "uvicorn.protocols.http.h11_impl",
     "uvicorn.protocols.websockets.auto", "uvicorn.lifespan.on", "uvicorn.lifespan.off",
     "multipart", "python_multipart", "sqlite3",
+    "keyring", "keyring.backends", "keyring.backends.macOS", "keyring.backends.macOS.api",
 ]
 binaries = []
 for package in ("pypdfium2", "pypdfium2_raw", "onnxruntime"):

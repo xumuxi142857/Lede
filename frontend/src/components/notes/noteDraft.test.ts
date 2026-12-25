@@ -19,6 +19,19 @@ function deferred() {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('paper and collection autosave', () => {
+  it('accepts a received note without writing it back or replacing pending edits', async () => {
+    const write = vi.fn(async (_value: string) => {});
+    const draft = new NoteDraft('paper', 'initial', write, memory());
+    draft.acceptRemote('other computer');
+    expect(draft.snapshot().value).toBe('other computer');
+    expect(write).not.toHaveBeenCalled();
+    draft.change('typing');
+    draft.acceptRemote('later import');
+    expect(draft.snapshot().value).toBe('typing');
+    expect(await draft.flush()).toBe(true);
+    expect(write.mock.calls).toEqual([['typing']]);
+  });
+
   it('flushes immediately on close or export, without a second debounced request', async () => {
     vi.useFakeTimers();
     const storage = memory();

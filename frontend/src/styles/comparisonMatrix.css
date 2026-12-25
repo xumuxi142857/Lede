@@ -1,0 +1,106 @@
+.lede-matrix-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: calc(100vh - 250px);
+  min-block-size: 260px;
+  container-type: inline-size;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+.lede-matrix-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lede-matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+
+.lede-matrix-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+}
+
+.lede-matrix-table thead th {
+  background: var(--surface-subtle);
+  border-block-end: 1px solid var(--border-strong);
+  border-inline-end: 1px solid var(--border);
+  padding: 10px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.lede-matrix-table thead th:last-child,
+.lede-matrix-table tbody td:last-child {
+  border-inline-end: none;
+}
+
+.lede-matrix-table thead th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 4;
+  min-inline-size: 250px;
+  max-inline-size: 290px;
+  border-inline-end: 1px solid var(--border-strong);
+}
+
+.lede-matrix-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  min-inline-size: 250px;
+  max-inline-size: 290px;
+  vertical-align: top;
+  background: var(--elevated);
+  border-block-end: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border-strong);
+  padding: 12px;
+  font-weight: 400;
+  transition: background-color 120ms ease;
+}
+
+.lede-matrix-table tbody td {
+  min-inline-size: 205px;
+  max-inline-size: 300px;
+  vertical-align: top;
+  border-block-end: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  transition: background-color 120ms ease;
+}
+
+.lede-matrix-table tbody td.lede-matrix-col-compact {
+  min-inline-size: 118px;
+  max-inline-size: 150px;
+}
+
+.lede-matrix-table tbody tr:hover th,
+.lede-matrix-table tbody tr:hover td {
+  background: var(--surface-subtle);
+}
+
+.lede-matrix-table tbody tr:last-child th,
+.lede-matrix-table tbody tr:last-child td {
+  border-block-end: none;
+}
+
+@container (width < 640px) {
+  .lede-matrix-table thead th:first-child,
+  .lede-matrix-table tbody th {
+    position: static;
+    min-inline-size: 200px;
+  }
+}

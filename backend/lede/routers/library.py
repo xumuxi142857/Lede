@@ -10,7 +10,7 @@ router = APIRouter(prefix="/papers", tags=["library"])
 
 _COMMON = """
     p.id, p.title, p.authors_json, p.first_author, p.second_author, p.venue, p.venue_short,
-    p.year, p.doi, p.arxiv_id, p.meta_sources_json, p.one_liner, p.reading_status, p.starred, p.star_level,
+    p.year, p.doi, p.arxiv_id, p.meta_sources_json, p.one_liner, p.card_json, p.reading_status, p.starred, p.star_level,
     p.parse_status, p.parse_progress, p.parse_error_code, p.parse_error, p.page_count,
     p.pdf_filename, p.online_metadata, p.llm_metadata, p.last_block_id, p.scroll_ratio, p.is_sample, p.created_at, p.updated_at
 """
@@ -43,6 +43,10 @@ def list_papers(
     status: str | None = Query(default=None),
     starred: bool | None = Query(default=None),
     star_level: int | None = Query(default=None, ge=1, le=3),
+    venue_short: str | None = Query(default=None),
+    year: int | None = Query(default=None, ge=1800, le=2100),
+    role: str | None = Query(default=None),
+    include_card_evidence: bool = Query(default=False),
     sort: str = Query(default="created_desc"),
     services: AppServices = Depends(get_services),
 ) -> dict:
@@ -90,6 +94,15 @@ def list_papers(
             params.append(star_level)
         elif starred is True:
             clauses.append("p.starred = 1")
+        if venue_short:
+            clauses.append("p.venue_short = ? COLLATE NOCASE")
+            params.append(venue_short.strip())
+        if year is not None:
+            clauses.append("p.year = ?")
+            params.append(year)
+        if role:
+            clauses.append("COALESCE(json_extract(p.card_json, '$.role'), '') = ?")
+            params.append(role.strip())
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         total = conn.execute(f"SELECT count(*) FROM papers p {where_sql}", params).fetchone()[0]
@@ -106,8 +119,17 @@ def list_papers(
         ids = [r["id"] for r in rows]
         if recent and recent["id"] not in ids:
             ids.append(recent["id"])
-        relations = _paper_relations(conn, ids)
-        items = [_serialize_paper_row(conn, r, relations, compact=limit is not None) for r in rows]
+        relations = _paper_relations(conn, ids, include_card_evidence=include_card_evidence)
+        items = [
+            _serialize_paper_row(
+                conn,
+                r,
+                relations,
+                compact=limit is not None,
+                include_card_evidence=include_card_evidence,
+            )
+            for r in rows
+        ]
 
         counts_row = conn.execute(
             f"""
@@ -136,8 +158,39 @@ def list_papers(
             "done": int(counts_row["done"] or 0),
             "active_jobs": int(counts_row["active_jobs"] or 0),
         }
+        venues_list = [
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT venue_short FROM papers WHERE venue_short <> '' ORDER BY venue_short COLLATE NOCASE ASC"
+            ).fetchall()
+        ]
+        years_list = [
+            int(r[0])
+            for r in conn.execute(
+                "SELECT DISTINCT year FROM papers WHERE year IS NOT NULL ORDER BY year DESC"
+            ).fetchall()
+        ]
+        roles_list = [
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT json_extract(card_json, '$.role') AS r FROM papers "
+                "WHERE COALESCE(json_extract(card_json, '$.role'), '') <> '' ORDER BY r ASC"
+            ).fetchall()
+        ]
+        missing_meta_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM papers WHERE parse_status = 'ready' AND is_sample = 0 "
+                "AND (venue_short = '' OR year IS NULL OR first_author = '')"
+            ).fetchone()[0]
+        )
+        facets = {
+            "venues": venues_list,
+            "years": years_list,
+            "roles": roles_list,
+            "missing_metadata": missing_meta_count,
+        }
         return {
-            "items": items, "counts": counts, "total": total,
+            "items": items, "counts": counts, "total": total, "facets": facets,
             "continue_reading": {
                 **_serialize_paper_row(conn, recent, relations, compact=True),
                 "last_read_excerpt": recent["last_read_excerpt"],

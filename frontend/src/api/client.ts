@@ -1,14 +1,18 @@
 import type {
   ArxivImportResponse,
+  CardField,
   Collection,
   CollectionColor,
+  CollectionMatrixConfig,
   Highlight,
   HighlightColor,
   LibraryCounts,
+  LibraryFacets,
   MetadataOptions,
   ModelStatus,
   Paper,
   PaperContent,
+  PaperRole,
   ParseJob,
   PinnedTranslation,
   PublicSettings,
@@ -52,6 +56,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(resp.status, code, message);
   }
+  if (typeof window !== 'undefined' && init?.method && init.method !== 'GET'
+    && /^\/api\/(papers|vocab|collections|highlights)(\/|$)/.test(url)) {
+    window.dispatchEvent(new Event('lede-library-edited'));
+  }
   return resp.json() as Promise<T>;
 }
 
@@ -71,6 +79,10 @@ export const api = {
     status?: ReadingStatus | null;
     starred?: boolean;
     star_level?: Paper['star_level'];
+    venue_short?: string | null;
+    year?: number | null;
+    role?: PaperRole | null;
+    include_card_evidence?: boolean;
     sort?: string;
     limit: number;
     offset: number;
@@ -82,12 +94,20 @@ export const api = {
     if (params.status) qs.set('status', params.status);
     if (params.starred) qs.set('starred', 'true');
     if (params.star_level) qs.set('star_level', String(params.star_level));
+    if (params.venue_short) qs.set('venue_short', params.venue_short);
+    if (params.year) qs.set('year', String(params.year));
+    if (params.role) qs.set('role', params.role);
+    if (params.include_card_evidence) qs.set('include_card_evidence', 'true');
     if (params.sort) qs.set('sort', params.sort);
     qs.set('limit', String(params.limit));
     qs.set('offset', String(params.offset));
-    return request<{ items: Paper[]; counts: LibraryCounts; total: number; continue_reading: Paper | null }>(
-      `/api/papers?${qs}`,
-    );
+    return request<{
+      items: Paper[];
+      counts: LibraryCounts;
+      total: number;
+      facets?: LibraryFacets;
+      continue_reading: Paper | null;
+    }>(`/api/papers?${qs}`);
   },
 
   listJobs() {
@@ -108,13 +128,22 @@ export const api = {
     );
   },
 
-  uploadPdfs(files: File[], collectionId?: string | null, force = false, options?: MetadataOptions) {
+  uploadPdfs(
+    files: File[],
+    collectionId?: string | null,
+    force = false,
+    options?: MetadataOptions,
+    zoteroMeta?: Array<Record<string, unknown> | null>,
+  ) {
     const form = new FormData();
     for (const f of files) form.append('files', f);
     if (collectionId) form.append('collection_id', collectionId);
     if (force) form.append('force', 'true');
     form.append('online_metadata', String(options?.online_metadata ?? false));
     form.append('llm_metadata', String(options?.llm_metadata ?? false));
+    if (zoteroMeta && zoteroMeta.some(Boolean)) {
+      form.append('zotero_meta', JSON.stringify(zoteroMeta));
+    }
     return request<UploadPdfResponse>('/api/papers/upload', { method: 'POST', body: form });
   },
 
@@ -146,6 +175,30 @@ export const api = {
     return request<Paper>(`/api/papers/${encodeURIComponent(id)}/refresh-metadata?${qs}`, { method: 'POST' });
   },
 
+  batchRefreshMetadata(body: {
+    paper_ids?: string[];
+    missing_only?: boolean;
+    online_metadata?: boolean;
+    llm_metadata?: boolean;
+  }) {
+    return request<{ queued: number; paper_ids: string[] }>('/api/papers/batch-refresh-metadata', jsonInit('POST', body));
+  },
+
+  batchUpdatePapers(body: {
+    paper_ids: string[];
+    reading_status?: ReadingStatus;
+    role?: PaperRole;
+    add_collection_id?: string;
+    remove_collection_id?: string;
+    add_tags?: string[];
+  }) {
+    return request<{ ok: boolean; updated: number }>('/api/papers/batch-update', jsonInit('POST', body));
+  },
+
+  exportBibtex(paperIds: string[]) {
+    return request<{ bibtex: string; count: number }>('/api/papers/export-bibtex', jsonInit('POST', { paper_ids: paperIds }));
+  },
+
   deletePaper(id: string) {
     return request<{ ok: boolean }>(`/api/papers/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
@@ -166,6 +219,7 @@ export const api = {
       move_to_root?: boolean;
       color?: CollectionColor;
       note_md?: string;
+      matrix_config?: CollectionMatrixConfig;
     },
   ) {
     return request<Collection>(`/api/collections/${encodeURIComponent(id)}`, jsonInit('PATCH', body));
@@ -213,12 +267,13 @@ export const api = {
       color: HighlightColor;
       style?: Highlight['style'];
       comment?: string;
+      card_field?: CardField;
     },
   ) {
     return request<Highlight>(`/api/papers/${encodeURIComponent(paperId)}/highlights`, jsonInit('POST', body));
   },
 
-  updateHighlight(id: string, body: Partial<Pick<Highlight, 'color' | 'style' | 'comment'>>) {
+  updateHighlight(id: string, body: Partial<Pick<Highlight, 'color' | 'style' | 'comment' | 'card_field'>>) {
     return request<Highlight>(`/api/highlights/${encodeURIComponent(id)}`, jsonInit('PATCH', body));
   },
 

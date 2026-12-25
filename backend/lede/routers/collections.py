@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..db import get_descendant_collection_ids, utc_now
+from ..db import get_descendant_collection_ids, parse_matrix_config, utc_now
 from ..models import CollectionCreateRequest, CollectionUpdateRequest
 from ..state import AppServices, get_services
 
@@ -15,7 +16,7 @@ router = APIRouter(tags=["collections"])
 def list_collections(services: AppServices = Depends(get_services)) -> dict:
     with services.db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, name, parent_id, sort_order, color, note_md, created_at FROM collections ORDER BY sort_order ASC, created_at ASC"
+            "SELECT id, name, parent_id, sort_order, color, note_md, matrix_config_json, created_at FROM collections ORDER BY sort_order ASC, created_at ASC"
         ).fetchall()
         links = conn.execute("SELECT paper_id, collection_id FROM paper_collections").fetchall()
         direct_papers: dict[str, set[str]] = {}
@@ -38,6 +39,7 @@ def list_collections(services: AppServices = Depends(get_services)) -> dict:
                     "color": r["color"] or "",
                     "note_md": note_md,
                     "has_note": bool(note_md.strip()),
+                    "matrix_config": parse_matrix_config(r["matrix_config_json"]),
                     "direct_count": len(direct_papers.get(r["id"], set())),
                     "paper_count": len(union_papers),
                     "created_at": r["created_at"],
@@ -74,6 +76,7 @@ def create_collection(
             "color": payload.color,
             "note_md": "",
             "has_note": False,
+            "matrix_config": {},
             "direct_count": 0,
             "paper_count": 0,
             "created_at": now,
@@ -101,9 +104,16 @@ def update_collection(
         sort_order = payload.sort_order if payload.sort_order is not None else row["sort_order"]
         color = payload.color if payload.color is not None else (row["color"] or "")
         note_md = payload.note_md if payload.note_md is not None else (row["note_md"] or "")
+        matrix_config = parse_matrix_config(row["matrix_config_json"])
+        if payload.matrix_config is not None:
+            if payload.matrix_config.columns is not None:
+                matrix_config["columns"] = payload.matrix_config.columns
+            if payload.matrix_config.default_view is not None:
+                matrix_config["default_view"] = payload.matrix_config.default_view
+        matrix_config_json = json.dumps(matrix_config, ensure_ascii=False)
         conn.execute(
-            "UPDATE collections SET name = ?, parent_id = ?, sort_order = ?, color = ?, note_md = ? WHERE id = ?",
-            (name, parent_id, sort_order, color, note_md, collection_id),
+            "UPDATE collections SET name = ?, parent_id = ?, sort_order = ?, color = ?, note_md = ?, matrix_config_json = ? WHERE id = ?",
+            (name, parent_id, sort_order, color, note_md, matrix_config_json, collection_id),
         )
         return {
             "id": collection_id,
@@ -113,6 +123,7 @@ def update_collection(
             "color": color,
             "note_md": note_md,
             "has_note": bool(note_md.strip()),
+            "matrix_config": matrix_config,
             "created_at": row["created_at"],
         }
 

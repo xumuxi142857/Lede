@@ -52,5 +52,5 @@ export function useNoteDraft(
     };
   }, [key, ready, writer]);
 
-  return { ...snapshot, change: writer.change, retry: writer.retry, useSaved: writer.useSaved, flush: writer.flush };
+  return { ...snapshot, acceptRemote: writer.acceptRemote, change: writer.change, retry: writer.retry, useSaved: writer.useSaved, flush: writer.flush };
 }

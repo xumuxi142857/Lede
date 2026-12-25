@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import type { LangId, ModelStatus, ProviderPublic, PublicSettings, ThemeId } from '../../api/types';
+import { CloudSettings } from './CloudSettings';
+import { SyncSettings } from './SyncSettings';
 import { UpdateSettings } from '../updates/UpdateNotices';
 import { useI18n } from '../../i18n';
 import { prepareBackup } from '../../utils/prepareBackup';
@@ -25,6 +27,8 @@ interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   focusApiKey?: boolean;
+  focusSync?: boolean;
+  focusCloud?: boolean;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
   onRestored: () => void;
@@ -35,6 +39,8 @@ export function SettingsModal({
   open,
   onClose,
   focusApiKey = false,
+  focusSync = false,
+  focusCloud = false,
   theme,
   onThemeChange,
   onRestored,
@@ -51,6 +57,8 @@ export function SettingsModal({
   const [clearKey, setClearKey] = useState(false);
   const [model, setModel] = useState('');
   const [targetLang, setTargetLang] = useState('简体中文');
+  const [autoOnlineMeta, setAutoOnlineMeta] = useState(true);
+  const [autoLlmMeta, setAutoLlmMeta] = useState(false);
   const [customModelPath, setCustomModelPath] = useState('');
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   const [saving, setSaving] = useState(false);
@@ -90,6 +98,8 @@ export function SettingsModal({
         setSettings(s);
         setNextDataDir(s.pending_data_dir || s.data_dir);
         setTargetLang(s.llm.target_language);
+        setAutoOnlineMeta(s.metadata?.auto_online_metadata ?? true);
+        setAutoLlmMeta(s.metadata?.auto_llm_metadata ?? false);
         setCustomModelPath(s.parser.custom_model_path);
         setModelStatus(s.model_status);
         onModelStatusChange(s.model_status);
@@ -146,6 +156,8 @@ export function SettingsModal({
         custom_model_path: customModelPath,
         language: lang,
         theme,
+        auto_online_metadata: autoOnlineMeta,
+        auto_llm_metadata: autoLlmMeta,
       });
       setSettings(updated);
       const cur = updated.providers.find((p) => p.id === selectedPid);
@@ -346,6 +358,8 @@ export function SettingsModal({
           }
         }}
       >
+        {open && <CloudSettings initiallyOpen={focusCloud} />}
+        {open && <SyncSettings initiallyOpen={focusSync} />}
         {/* CC-Switch style LLM provider switcher */}
         <section className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -556,6 +570,67 @@ export function SettingsModal({
               </div>
             </div>
           )}
+        </section>
+
+        <hr className="border-[var(--border)]" />
+
+        {/* Default bibliographic metadata enrichment preferences */}
+        <section className="space-y-2.5">
+          <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--ink)]">
+            <Globe className="h-4 w-4 text-[var(--accent)]" />
+            <h3>{lang === 'zh' ? '导入题录默认偏好' : 'Default metadata lookup'}</h3>
+          </div>
+          <p className="text-[12.5px] leading-relaxed text-[var(--ink-muted)]">
+            {lang === 'zh'
+              ? '导入或拖入 PDF 时，Lede 会先离线读取第 1 页页眉、arXiv 水印与文件名线索；以下开关决定是否自动联网补全。'
+              : 'Lede always extracts page-1 headers, arXiv stamps, and filename cues locally. Choose which extra lookups run by default.'}
+          </p>
+          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-[12.5px] text-[var(--ink-secondary)]">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={autoOnlineMeta}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoOnlineMeta(next);
+                  void api.updateSettings({ auto_online_metadata: next }).then((u) => { setSettings(u); flashSaved(); }).catch(() => {});
+                }}
+                className="mt-0.5 accent-[var(--accent)]"
+              />
+              <span>
+                <strong className="font-medium text-[var(--ink)]">
+                  {lang === 'zh' ? '自动查免费学术库（推荐）' : 'Query free scholarly APIs (recommended)'}
+                </strong>
+                <span className="mt-0.5 block text-[11.5px] text-[var(--ink-muted)]">
+                  {lang === 'zh'
+                    ? '通过 arXiv、Crossref、OpenAlex 与 DBLP 补全正式会议/期刊出处、年份与作者，不消耗模型额度。'
+                    : 'Resolve formal venue, year, and full authors via arXiv, Crossref, OpenAlex, and DBLP at zero token cost.'}
+                </span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={autoLlmMeta}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoLlmMeta(next);
+                  void api.updateSettings({ auto_llm_metadata: next }).then((u) => { setSettings(u); flashSaved(); }).catch(() => {});
+                }}
+                className="mt-0.5 accent-[var(--accent)]"
+              />
+              <span>
+                <strong className="font-medium text-[var(--ink)]">
+                  {lang === 'zh' ? '默认同时用当前模型提取首页题录' : 'Also use active LLM for front-matter extraction'}
+                </strong>
+                <span className="mt-0.5 block text-[11.5px] text-[var(--ink-muted)]">
+                  {lang === 'zh'
+                    ? '按需开启：仅发送首页最多 2,600 字符辅助识别非标准格式论文。'
+                    : 'Optional: sends up to 2,600 opening characters to your active model for non-standard PDFs.'}
+                </span>
+              </span>
+            </label>
+          </div>
         </section>
 
         <hr className="border-[var(--border)]" />

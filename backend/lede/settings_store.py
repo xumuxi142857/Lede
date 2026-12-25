@@ -149,12 +149,18 @@ class PreferencesSettings(BaseModel):
     theme: ThemeId = "editorial"
 
 
+class MetadataSettings(BaseModel):
+    auto_online_metadata: bool = True
+    auto_llm_metadata: bool = False
+
+
 class AppSettings(BaseModel):
     active_provider: str = "deepseek"
     providers: dict[str, ProviderProfile] = Field(default_factory=dict)
     llm: LLMSettings = Field(default_factory=LLMSettings)
     parser: ParserSettings = Field(default_factory=ParserSettings)
     preferences: PreferencesSettings = Field(default_factory=PreferencesSettings)
+    metadata: MetadataSettings = Field(default_factory=MetadataSettings)
 
 
 def mask_secret(value: str) -> str:
@@ -302,6 +308,7 @@ class SettingsStore:
             },
             "parser": s.parser.model_dump(),
             "preferences": s.preferences.model_dump(),
+            "metadata": s.metadata.model_dump(),
         }
 
     def update_from_payload(
@@ -318,6 +325,8 @@ class SettingsStore:
         panel_confidence: float | None = None,
         language: Literal["zh", "en"] | None = None,
         theme: ThemeId | None = None,
+        auto_online_metadata: bool | None = None,
+        auto_llm_metadata: bool | None = None,
     ) -> AppSettings:
         current = self.load()
         if active_provider is not None and active_provider in PRESET_BY_ID:
@@ -361,4 +370,8 @@ class SettingsStore:
             current.preferences.language = language
         if theme is not None:
             current.preferences.theme = theme
+        if auto_online_metadata is not None:
+            current.metadata.auto_online_metadata = bool(auto_online_metadata)
+        if auto_llm_metadata is not None:
+            current.metadata.auto_llm_metadata = bool(auto_llm_metadata)
         return self.save(current)

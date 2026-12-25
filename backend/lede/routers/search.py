@@ -4,6 +4,7 @@ import re
 
 from fastapi import APIRouter, Depends, Query
 
+from ..db import parse_paper_card
 from ..state import AppServices, get_services
 from .papers import _serialize_paper_row
 
@@ -125,6 +126,7 @@ def search_papers(
                    OR p.venue LIKE ? COLLATE NOCASE
                    OR p.venue_short LIKE ? COLLATE NOCASE
                    OR p.one_liner LIKE ? COLLATE NOCASE
+                   OR p.card_json LIKE ? COLLATE NOCASE
                    OR p.note_md LIKE ? COLLATE NOCASE
                    OR p.body_text LIKE ? COLLATE NOCASE
                    OR p.id IN (
@@ -134,7 +136,7 @@ def search_papers(
                 ORDER BY p.updated_at DESC
                 LIMIT 50
                 """,
-                [like] * 9,
+                [like] * 10,
             ).fetchall()
             for r in rows:
                 if r["id"] in seen:
@@ -142,8 +144,15 @@ def search_papers(
                 seen.add(r["id"])
                 snippet = ""
                 match_field = "title"
-                for field, col in (("one_liner", "one_liner"), ("note", "note_md"), ("body", "body_text")):
-                    sn = _extract_plain_snippet(r[col] or "", term)
+                card = parse_paper_card(r["card_json"])
+                card_text = " · ".join(card[k] for k in ("problem", "method", "benchmarks", "findings", "limitations") if card[k])
+                for field, raw_text in (
+                    ("one_liner", r["one_liner"] or ""),
+                    ("one_liner", card_text),
+                    ("note", r["note_md"] or ""),
+                    ("body", r["body_text"] or ""),
+                ):
+                    sn = _extract_plain_snippet(raw_text, term)
                     if sn:
                         snippet = sn
                         match_field = field

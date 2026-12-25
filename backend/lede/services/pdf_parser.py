@@ -853,6 +853,50 @@ def merge_split_paragraphs(blocks: list[dict]) -> list[dict]:
     return merged
 
 
+def _slice_page1_raw(raw_text: str) -> str:
+    cleaned = (raw_text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if len(cleaned) <= 2500:
+        return cleaned
+    head = cleaned[:1600].rstrip()
+    tail = cleaned[-900:].lstrip()
+    return f"{head}\n\n...\n\n{tail}"
+
+
+def extract_page1_raw_text(pdf_path: Path) -> tuple[str, dict[str, str]]:
+    """Fast read-only extraction of page 1 raw text (headers, footers, arXiv stamps) and PDF metadata."""
+    if not pdf_path.is_file():
+        return "", {}
+    doc = pdfium.PdfDocument(str(pdf_path))
+    try:
+        meta_raw: dict[str, str] = {}
+        try:
+            meta_raw = {k: (v or "").strip() for k, v in doc.get_metadata_dict().items()}
+        except Exception:
+            meta_raw = {}
+        pdf_metadata = {
+            "title": meta_raw.get("Title", ""),
+            "author": meta_raw.get("Author", ""),
+            "subject": meta_raw.get("Subject", ""),
+            "keywords": meta_raw.get("Keywords", ""),
+            "creator": meta_raw.get("Creator", ""),
+            "creation_date": meta_raw.get("CreationDate", ""),
+        }
+        raw_text = ""
+        if len(doc) > 0:
+            page = doc[0]
+            try:
+                tp = page.get_textpage()
+                try:
+                    raw_text = _slice_page1_raw(tp.get_text_range())
+                finally:
+                    tp.close()
+            finally:
+                page.close()
+        return raw_text, pdf_metadata
+    finally:
+        doc.close()
+
+
 def parse_pdf_document(
     *,
     paper_id: str,
@@ -879,10 +923,20 @@ def parse_pdf_document(
 
         page_count = len(doc)
         all_blocks: list[dict] = []
+        page1_raw_text = ""
 
         for page_idx in range(page_count):
             page = doc[page_idx]
             try:
+                if page_idx == 0:
+                    try:
+                        tp0 = page.get_textpage()
+                        try:
+                            page1_raw_text = _slice_page1_raw(tp0.get_text_range())
+                        finally:
+                            tp0.close()
+                    except Exception:
+                        page1_raw_text = ""
                 pw, ph = page.get_size()
                 detect_scale = max(0.5, INPUT_SIZE / max(1.0, max(pw, ph)))
                 detect_img = render_pil(page, detect_scale)
@@ -960,7 +1014,11 @@ def parse_pdf_document(
             "title": meta_raw.get("Title", ""),
             "author": meta_raw.get("Author", ""),
             "subject": meta_raw.get("Subject", ""),
+            "keywords": meta_raw.get("Keywords", ""),
+            "creator": meta_raw.get("Creator", ""),
+            "creation_date": meta_raw.get("CreationDate", ""),
         },
+        "page1_raw_text": page1_raw_text,
         "blocks": all_blocks,
         "toc": toc,
         "references": references,

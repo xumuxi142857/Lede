@@ -8,27 +8,36 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { Highlight, HighlightColor } from '../../api/types';
+import type { ActiveCardField, CardField, Highlight, HighlightColor, Paper, PaperCard } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { CARD_FIELD_META, CARD_FIELD_ORDER, cardFieldLabel } from '../knowledge/researchCardMeta';
 import { MarkStyles } from './MarkStyles';
 import { NoteEditor, type NoteQuickAction, type NoteTemplateItem } from '../notes/NoteEditor';
 import type { NoteDraftState } from '../notes/useNoteDraft';
+import { ResearchCardPanel } from './ResearchCardPanel';
+
+export type NotesSidebarTab = 'card' | 'note' | 'highlights';
 
 interface NotesSidebarProps {
   width: number;
   isWide?: boolean;
   onToggleWide?: () => void;
+  paper: Paper;
+  pageByBlock: Map<string, number>;
   draft: NoteDraftState;
   onExportMd: () => void;
   highlights: Highlight[];
   onJumpToBlock: (blockId: string) => void;
-  onUpdateHighlight: (id: string, body: Partial<Pick<Highlight, 'color' | 'style' | 'comment'>>) => Promise<boolean>;
+  onJumpToHighlight: (hl: Highlight) => void;
+  onSaveCard: (patch: { one_liner?: string; card?: Partial<PaperCard> }) => Promise<void>;
+  onSendCardToNote: () => void;
+  onUpdateHighlight: (id: string, body: Partial<Pick<Highlight, 'color' | 'style' | 'comment' | 'card_field'>>) => Promise<boolean>;
   onDeleteHighlight: (id: string) => Promise<void>;
   onQuoteToNote?: (hl: Highlight) => void;
   onImportAllHighlights?: () => void;
   onClose: () => void;
-  activeTab: 'note' | 'highlights';
-  onTabChange: (tab: 'note' | 'highlights') => void;
+  activeTab: NotesSidebarTab;
+  onTabChange: (tab: NotesSidebarTab) => void;
 }
 
 const SWATCH_BAR: Record<HighlightColor, string> = {
@@ -42,10 +51,15 @@ export function NotesSidebar({
   width,
   isWide = false,
   onToggleWide,
+  paper,
+  pageByBlock,
   draft,
   onExportMd,
   highlights,
   onJumpToBlock,
+  onJumpToHighlight,
+  onSaveCard,
+  onSendCardToNote,
   onUpdateHighlight,
   onDeleteHighlight,
   onQuoteToNote,
@@ -54,9 +68,15 @@ export function NotesSidebar({
   activeTab,
   onTabChange,
 }: NotesSidebarProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const zh = lang === 'zh';
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftComment, setDraftComment] = useState('');
+
+  const cardEvidenceCount = useMemo(
+    () => highlights.filter((h) => Boolean(h.card_field)).length,
+    [highlights],
+  );
 
   const templates = useMemo<NoteTemplateItem[]>(
     () => [
@@ -101,30 +121,37 @@ export function NotesSidebar({
   return (
     <aside style={{ width }} className="lede-reader-notes flex h-full shrink-0 flex-col bg-[var(--shell)]">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
-        <div className="inline-flex rounded-lg bg-[var(--surface-subtle)] p-0.5 text-[12px]">
-          <button
-            type="button"
-            onClick={() => onTabChange('note')}
-            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-              activeTab === 'note'
-                ? 'bg-[var(--elevated)] text-[var(--ink)] shadow-[var(--shadow-sm)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-            }`}
-          >
-            {t.reader.tabNote}
-          </button>
-          <button
-            type="button"
-            onClick={() => onTabChange('highlights')}
-            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-              activeTab === 'highlights'
-                ? 'bg-[var(--elevated)] text-[var(--ink)] shadow-[var(--shadow-sm)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-            }`}
-          >
-            {t.reader.tabHighlights}
-            {highlights.length > 0 ? ` (${highlights.length})` : ''}
-          </button>
+        <div
+          role="tablist"
+          aria-label={zh ? '精读侧栏视图' : 'Reading sidebar tabs'}
+          className="flex items-stretch gap-1 overflow-x-auto text-[12px]"
+        >
+          {(
+            [
+              ['card', zh ? '科研卡片' : 'Card', cardEvidenceCount > 0 ? cardEvidenceCount : 0],
+              ['note', t.reader.tabNote, 0],
+              ['highlights', t.reader.tabHighlights, highlights.length],
+            ] as const
+          ).map(([tabId, label, badge]) => {
+            const selected = activeTab === tabId;
+            return (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => onTabChange(tabId)}
+                className={`relative shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 transition-colors ${
+                  selected
+                    ? 'font-semibold text-[var(--ink)] after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-[var(--accent)] after:content-[""]'
+                    : 'text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {label}
+                {badge > 0 ? ` (${badge})` : ''}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-0.5">
@@ -150,7 +177,18 @@ export function NotesSidebar({
         </div>
       </div>
 
-      {activeTab === 'note' ? (
+      {activeTab === 'card' ? (
+        <ResearchCardPanel
+          paper={paper}
+          highlights={highlights}
+          pageByBlock={pageByBlock}
+          onSaveCard={onSaveCard}
+          onJumpToHighlight={onJumpToHighlight}
+          onUnassignEvidence={(id) => onUpdateHighlight(id, { card_field: '' })}
+          onSendToNote={onSendCardToNote}
+          onExportMd={onExportMd}
+        />
+      ) : activeTab === 'note' ? (
         <div className="flex min-h-0 flex-1 flex-col p-3">
           <NoteEditor
             draft={draft}
@@ -241,6 +279,24 @@ export function NotesSidebar({
                         {hl.comment}
                       </p>
                     )}
+                    <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                      <span className="text-[var(--ink-faint)]">{zh ? '归入卡片' : 'Card'}</span>
+                      <select
+                        aria-label={zh ? '归入科研卡片维度' : 'Assign highlight to card field'}
+                        value={hl.card_field || ''}
+                        onChange={(e) => {
+                          const next = e.target.value as CardField;
+                          const colorPatch = next ? { color: CARD_FIELD_META[next as ActiveCardField].defaultColor } : {};
+                          void onUpdateHighlight(hl.id, { card_field: next, ...colorPatch });
+                        }}
+                        className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[11px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+                      >
+                        <option value="">{zh ? '未归类' : 'Unfiled'}</option>
+                        {CARD_FIELD_ORDER.map((f) => (
+                          <option key={f} value={f}>{cardFieldLabel(f, lang)}</option>
+                        ))}
+                      </select>
+                    </div>
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-1 pt-1">
                       <MarkStyles value={hl.style} onSelect={style => onUpdateHighlight(hl.id, { style })} />
                       <div className="flex items-center gap-1.5">

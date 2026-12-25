@@ -23,13 +23,16 @@ import {
 } from 'lucide-react';
 import { ApiError, api } from '../api/client';
 import type {
+  ActiveCardField,
   BionicPrefs,
   BionicPreset,
+  CardField,
   Collection,
   Highlight,
   HighlightColor,
   Paper,
   PaperBlock,
+  PaperCard,
   PaperContent,
   PinnedTranslation,
   ReadingStatus,
@@ -55,7 +58,14 @@ import {
   type FindMatchSpan,
   type FootnoteInfo,
 } from '../components/reader/BionicText';
-import { NotesSidebar } from '../components/reader/NotesSidebar';
+import {
+  CARD_FIELD_META,
+  CARD_FIELD_ORDER,
+  cardFieldLabel,
+  cardToMarkdownOutline,
+  normalizeCard,
+} from '../components/knowledge/researchCardMeta';
+import { NotesSidebar, type NotesSidebarTab } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { PaperPreview } from '../components/reader/PaperPreview';
 import { ReadingAside, recallSentence } from '../components/reader/ReadingAside';
@@ -82,7 +92,7 @@ interface ReaderPageProps {
   isActive?: boolean;
   initialBlockId?: string | null;
   initialVocabId?: string;
-  initialPanel?: 'note' | 'highlights' | null;
+  initialPanel?: NotesSidebarTab | null;
   initialPdfOpen?: boolean;
   navSeq?: number;
   theme: ThemeId;
@@ -218,7 +228,7 @@ export function ReaderPage({
     const n = Number(localStorage.getItem('lede.notesW'));
     return n >= 280 && n <= 680 ? n : 360;
   });
-  const [notesTab, setNotesTab] = useState<'note' | 'highlights'>(() => initialPanel ?? 'note');
+  const [notesTab, setNotesTab] = useState<NotesSidebarTab>(() => initialPanel ?? 'card');
   const [focusMode, setFocusMode] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [lastPanel, setLastPanel] = useState<Panel | null>(null);
@@ -634,6 +644,22 @@ export function ReaderPage({
     void loadPaper();
     return () => { loadSeq.current++; };
   }, [loadPaper, dismissFloating]);
+
+  // Keep scroll position, selection and open tabs when another device edits this paper.
+  useEffect(() => {
+    let stopped = false;
+    const refresh = async () => {
+      const [updated, annotations] = await Promise.all([api.getPaper(paperId), api.getAnnotations(paperId)]);
+      if (stopped) return;
+      draft.acceptRemote(updated.note_md);
+      setPaper(updated);
+      setHighlights(annotations.highlights);
+      setVocab(annotations.vocab);
+    };
+    const apply = () => { void refresh().catch(() => {}); };
+    window.addEventListener('lede-sync-applied', apply);
+    return () => { stopped = true; window.removeEventListener('lede-sync-applied', apply); };
+  }, [paperId, draft.acceptRemote]);
 
   // A ready library row or a search result can target an existing PDF preview.
   // Only explicit navigation switches modes, not a background completion.
@@ -1248,7 +1274,7 @@ export function ReaderPage({
     });
   };
 
-  const updateMark = async (id: string, patch: Partial<Pick<Highlight, 'style' | 'color' | 'comment'>>) => {
+  const updateMark = async (id: string, patch: Partial<Pick<Highlight, 'style' | 'color' | 'comment' | 'card_field'>>) => {
     try {
       const updated = await api.updateHighlight(id, patch);
       setHighlights(prev => prev.map(h => h.id === id ? updated : h));
@@ -1260,7 +1286,11 @@ export function ReaderPage({
   };
 
   const handleQuickHighlight = async (
-    anchor: SelectionAnchor, color: HighlightColor, comment = '', style: Highlight['style'] = 'highlight',
+    anchor: SelectionAnchor,
+    color: HighlightColor,
+    comment = '',
+    style: Highlight['style'] = 'highlight',
+    cardField: CardField = '',
   ) => {
     const created = await api.createHighlight(paperId, {
       block_id: anchor.blockId,
@@ -1270,17 +1300,68 @@ export function ReaderPage({
       color,
       style,
       comment,
+      card_field: cardField,
     }).catch(err => { showToast(String(err)); return null; });
     if (!created) return;
     setHighlights((prev) => [...prev, created]);
     setSelAnchor(null);
     setCommentComposer(null);
     window.getSelection()?.removeAllRanges();
-    if (comment.trim()) {
+    if (cardField) {
+      const label = cardFieldLabel(cardField as ActiveCardField, lang);
+      showToast(lang === 'zh' ? `已归入科研卡片 · ${label}` : `Filed to Card · ${label}`);
+      if (notesOpen) setNotesTab('card');
+    } else if (comment.trim()) {
       changePanel('notes', true);
       setNotesTab('highlights');
     }
   };
+
+  const pageByBlock = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const blk of content?.blocks ?? []) map.set(blk.id, blk.page_idx);
+    return map;
+  }, [content]);
+
+  const handleSaveCard = useCallback(
+    async (patch: { one_liner?: string; card?: Partial<PaperCard> }) => {
+      const updated = await api.updatePaper(paperId, patch);
+      setPaper(updated);
+    },
+    [paperId],
+  );
+
+  const handleJumpToHighlight = useCallback(
+    (hl: Highlight) => {
+      if (layout.overlay) changePanel('notes', false);
+      jumpToBlock(hl.block_id);
+      window.setTimeout(() => {
+        const el = scrollRef.current?.querySelector<HTMLElement>(`[data-block-id="${hl.block_id}"]`);
+        const blk = content?.blocks.find((b) => b.id === hl.block_id);
+        if (el && blk && scrollRef.current) {
+          recallSentence(el, blk.text || blk.caption || '', hl.start_offset, scrollRef.current);
+        }
+      }, 60);
+    },
+    [layout.overlay, changePanel, jumpToBlock, content],
+  );
+
+  const handleSendCardToNote = useCallback(() => {
+    if (!paper) return;
+    const outline = cardToMarkdownOutline(
+      normalizeCard(paper.card),
+      paper.one_liner || '',
+      highlights,
+      pageByBlock,
+      lang,
+    );
+    if (!outline) return;
+    const nextNote = noteMd.trim() ? `${noteMd.trimEnd()}\n\n${outline}` : outline;
+    handleNoteChange(nextNote);
+    changePanel('notes', true, true);
+    setNotesTab('note');
+    showToast(lang === 'zh' ? '已将科研卡片汇总到笔记' : 'Research card copied to notes');
+  }, [paper, highlights, pageByBlock, lang, noteMd, handleNoteChange, changePanel]);
 
   const saveSelection = async (info: ClickedWordInfo, meaning = '') => {
     if (savingSelection) return;
@@ -2317,6 +2398,8 @@ export function ReaderPage({
                 setNotesWidth(next);
                 localStorage.setItem('lede.notesW', String(next));
               }}
+              paper={paper}
+              pageByBlock={pageByBlock}
               draft={draft}
               onExportMd={exportMarkdown}
               highlights={highlights}
@@ -2324,6 +2407,9 @@ export function ReaderPage({
                 if (layout.overlay) changePanel('notes', false);
                 jumpToBlock(bid);
               }}
+              onJumpToHighlight={handleJumpToHighlight}
+              onSaveCard={handleSaveCard}
+              onSendCardToNote={handleSendCardToNote}
               onUpdateHighlight={updateMark}
               onDeleteHighlight={async (id) => {
                 await api.deleteHighlight(id);
@@ -2566,6 +2652,42 @@ export function ReaderPage({
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
+                <div className="mt-1.5 flex items-center gap-1 border-t border-[var(--border)] px-1 pt-1.5 text-[11px]">
+                  <span className="shrink-0 text-[var(--ink-faint)]">{lang === 'zh' ? '卡片' : 'Card'}</span>
+                  {CARD_FIELD_ORDER.map((f) => {
+                    const active = currentHl.card_field === f;
+                    const spec = CARD_FIELD_META[f];
+                    return (
+                      <button
+                        key={f}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={async () => {
+                          const next: CardField = active ? '' : f;
+                          const ok = await updateMark(currentHl.id, {
+                            card_field: next,
+                            ...(next ? { color: spec.defaultColor } : {}),
+                          });
+                          if (ok && next) {
+                            showToast(
+                              lang === 'zh'
+                                ? `已归入科研卡片 · ${cardFieldLabel(f, lang)}`
+                                : `Filed to Card · ${cardFieldLabel(f, lang)}`,
+                            );
+                          }
+                        }}
+                        className={`rounded-full px-1.5 py-0.5 transition-colors ${
+                          active
+                            ? 'font-medium text-[var(--ink)] ring-1 ring-[var(--border-strong)]'
+                            : 'text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]'
+                        }`}
+                        style={active ? { backgroundColor: spec.tintVar } : undefined}
+                      >
+                        {cardFieldLabel(f, lang, true)}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -2576,21 +2698,21 @@ export function ReaderPage({
       {selAnchor && !commentComposer && (
         <div
           data-floating-overlay="true"
-          style={clampFloatingPosition(selAnchor.rect, 300, 92, true)}
-          className="fixed z-40 w-[300px] rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-2 py-1.5 shadow-[var(--shadow-popover)]"
+          style={clampFloatingPosition(selAnchor.rect, 356, 126, true)}
+          className="fixed z-40 w-[356px] rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-2.5 py-1.5 shadow-[var(--shadow-popover)]"
         >
           <div className="flex items-center justify-between text-xs text-[var(--ink-secondary)]">
-            <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-2 hover:bg-[var(--shell-hover)]"
+            <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 hover:bg-[var(--shell-hover)]"
               onClick={() => runSelectionTranslate(selAnchor.blockId, selAnchor.startOffset, selAnchor.endOffset,
                 selAnchor.quote, selAnchor.sentence, selAnchor.rect)}>
               <Languages size={15} />{t.reader.translate}
             </button>
             <button type="button" disabled={savingSelection}
               onClick={() => saveSelection({ ...selAnchor, word: selAnchor.quote })}
-              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-2 font-medium text-[var(--accent)] hover:bg-[var(--shell-hover)]">
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[var(--accent-soft)] px-2 py-1.5 font-medium text-[var(--accent)] hover:bg-[var(--shell-hover)]">
               <Bookmark size={15} />{/\s/.test(selAnchor.quote) ? t.vocab.saveExpression : t.vocab.saveWord}
             </button>
-            <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-2 hover:bg-[var(--shell-hover)]"
+            <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 hover:bg-[var(--shell-hover)]"
               onClick={() => {
                 setCommentComposer({ anchor: selAnchor, color: 'amber', style: 'highlight', text: '' });
                 setSelAnchor(null);
@@ -2607,6 +2729,28 @@ export function ReaderPage({
                   className="h-4 w-4 rounded-full transition-transform hover:scale-115"
                   style={{ backgroundColor: SWATCH_DOT[c] }} />
               ))}
+            </div>
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-1.5 border-t border-[var(--border)] px-0.5 pt-1.5 text-[11px]">
+            <span className="shrink-0 whitespace-nowrap font-medium text-[var(--ink-faint)]">
+              {lang === 'zh' ? '归入卡片' : 'To card'}
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              {CARD_FIELD_ORDER.map((field) => {
+                const spec = CARD_FIELD_META[field];
+                return (
+                  <button
+                    key={field}
+                    type="button"
+                    title={lang === 'zh' ? `高亮并归入「${spec.labelZh}」` : `Highlight & file to ${spec.labelEn}`}
+                    onClick={() => handleQuickHighlight(selAnchor, spec.defaultColor, '', 'highlight', field)}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] leading-tight text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: spec.barVar }} aria-hidden="true" />
+                    {cardFieldLabel(field, lang, true)}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -24,6 +24,14 @@ Lede 的目标是让英文读起来更顺，让你随手记下生词和表达，
 - **书库备份** 整库 ZIP 备份不含 `settings.json` 和模型，解压后大小上限 2 GiB。更大书库请完全退出应用后复制整个数据目录，并妥善保管其中的密钥。
 - **免配置试读** 空库打开示例论文，点击 `prosody` 等预置词即可查看语境释义。其他词句可在配置翻译服务后查询。
 
+## 云书库 / Cloud library
+
+0.10.0 起可在侧栏打开「云书库」，用同一个邮箱在自己的电脑上接着读。请先看[腾讯云 CloudBase 配置与双机验证](packaging/cloudbase/README.md)。初次启用会传输选中的 PDF、精读资料和阅读记录。未启用时照常在本机使用。已有 GitHub 同步的用户请先暂停自动同步，之前的仓库会保留。
+
+## 网页版预览 / Web preview
+
+新版可在浏览器内导入 PDF，用 PDF.js 提取文字并重排。支持原 PDF 对照、页码跳转、三档词首加粗、单词与表达收藏。提供单文件离线预览和带 CloudBase v3 登录的静态站点两种构建。详见[运行与部署](frontend/browser/README.md)。
+
 ## 快速启动 / Quick Start
 
 ### Windows 直接下载使用（推荐，免配环境）
@@ -74,6 +82,20 @@ docker compose up -d --build
 cd frontend
 npm.cmd run dev
 ```
+
+## 两台电脑共用阅读记录 / GitHub sync
+
+1. 在 [GitHub 新建仓库](https://github.com/new)，例如 Lede-Sync。选择 **Private**，开启 **Add README**。使用专门的个人仓库，保持私有，不要将它用作代码库或邀请其他人。
+2. 为每台电脑分别[创建细粒度 Token](https://github.com/settings/personal-access-tokens/new)。选择个人账户，设置有效期。在 **Only select repositories** 里只选刚建的仓库。进入 **Repository permissions**，把 **Contents** 设为 **Read and write**，保留自动添加的 Metadata 只读权限。参见 [GitHub 说明](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)。
+3. 两台电脑都用 0.9.0 或更新的桌面版。在两端分别导入同一份 PDF，文件名和目录可以不同。匹配依据是 PDF 的 SHA-256，重新导出的文件或不同论文版本可能无法匹配。示例论文不参与同步。首次使用建议先在设置中导出本地书库备份。
+4. 在第一台电脑打开 **设置 → GitHub 同步**，填写 用户名/Lede-Sync、设备名（例如「书房」）和该设备的 Token，勾选需要的内容，点 **连接并同步**。完成后在第二台重复这一步，使用同一仓库、不同设备名和独立的 Token。可先只选「生词与表达」进行测试。
+5. 在其中一台给生词添加笔记，点击 **立即同步**。另一台同步后可在生词本核对。书库左下角的云图标可以打开同步面板。自动同步在启动、联网、回到窗口和每隔 5 分钟尝试，编辑时会推迟。退出应用时尝试上传已保存的改动，合上电脑前可以手动同步确认。
+
+同步范围包括生词和表达（释义、原句、个人笔记、掌握程度）、高亮及批注、论文笔记、阅读位置、星级和阅读状态。PDF、解析全文、图片、专栏、固定翻译、模型、其他 API Key 和界面偏好不上传。仓库中的 JSON 含所选记录的明文和原句，未做端到端加密。请勿公开仓库。删除记录会同步，但不会擦除 Git 历史。取消勾选会暂停该类记录的收发，重新勾选后会合并两端的变更。
+
+不同电脑同时修改同一条笔记时，可对照两个版本选择保留哪份。未导入对应 PDF 或原句无法唯一定位时，记录会等待匹配。删除本地论文不会删除另一台电脑的论文。可在同步面板撤销最近一次接收的改动，本机保留最近五次接收前的记录。撤销后会关闭自动同步，下一次同步会分享撤销结果。整库恢复也会关闭自动同步。
+
+Token 仅写入系统凭据库（Windows 凭据管理器或 macOS 钥匙串）。断开连接会移除本机 Token 并保留双方数据。更换 Token 可断开后重新连接，旧 Token 还需在 [GitHub 设置](https://github.com/settings/personal-access-tokens) 中撤销。同步依赖 GitHub API 的可用性，网络中断时仍可使用本地书库。请保留独立的整库备份。
 
 ## 目录与数据安全 / Data & Privacy
 

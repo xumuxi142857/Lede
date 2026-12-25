@@ -3,6 +3,8 @@ import { CheckCircle2, X } from 'lucide-react';
 import { api } from './api/client';
 import type { LangId, ModelStatus, ThemeId } from './api/types';
 import { UpdateProvider } from './components/updates/UpdateNotices';
+import { paperReadyForCloud, refreshCloud, startCloud } from './api/cloud';
+import { refreshSync, startSync } from './api/sync';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { TabBar, type WorkspaceTab } from './components/ui/TabBar';
 import { usePaperTheme } from './components/ui/usePaperTheme';
@@ -38,7 +40,7 @@ function parseInitialLocation(): { tabs: WorkspaceTab[]; activeId: string } {
   if (m) {
     const paperId = decodeURIComponent(m[1]);
     const rawPanel = qs.get('panel');
-    const panel = rawPanel === 'note' || rawPanel === 'highlights' ? rawPanel : null;
+    const panel = rawPanel === 'card' || rawPanel === 'note' || rawPanel === 'highlights' ? rawPanel : null;
     const id = `paper:${paperId}`;
     return {
       tabs: [
@@ -81,6 +83,8 @@ export function App() {
     localStorage.getItem('lede.lang') === 'en' ? 'en' : 'zh',
   );
   const [theme, setThemeState] = usePaperTheme();
+  const [focusCloud, setFocusCloud] = useState(false);
+  const [focusSync, setFocusSync] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [focusApiKey, setFocusApiKey] = useState(false);
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
@@ -91,6 +95,24 @@ export function App() {
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [libraryGeneration, setLibraryGeneration] = useState(0);
   const [readyToast, setReadyToast] = useState<{ paperId: string; title: string } | null>(null);
+
+  useEffect(() => {
+    const stop = startSync();
+    const stopCloud = startCloud();
+    const openCloud = () => { setFocusApiKey(false); setFocusCloud(true); setSettingsOpen(true); };
+    window.addEventListener('lede-cloud-open', openCloud);
+    const refresh = () => setRefreshSignal(n => n + 1);
+    const open = () => { setFocusApiKey(false); setFocusSync(true); setSettingsOpen(true); };
+    window.addEventListener('lede-sync-applied', refresh);
+    window.addEventListener('lede-sync-open', open);
+    return () => {
+      stop();
+      stopCloud();
+      window.removeEventListener('lede-cloud-open', openCloud);
+      window.removeEventListener('lede-sync-applied', refresh);
+      window.removeEventListener('lede-sync-open', open);
+    };
+  }, []);
 
   // Conditionally load popover polyfill only on browsers lacking native Popover API.
   useEffect(() => {
@@ -381,6 +403,7 @@ export function App() {
               }}
               onPaperDeleted={handlePaperDeleted}
               onBackgroundPaperReady={(paperId, title) => {
+                paperReadyForCloud();
                 if (activeTabId !== 'home') {
                   setReadyToast({ paperId, title });
                 }
@@ -473,14 +496,20 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         onClose={() => {
+          setFocusCloud(false);
+          setFocusSync(false);
           setSettingsOpen(false);
           syncSettingsStatus();
         }}
+        focusCloud={focusCloud}
+        focusSync={focusSync}
         focusApiKey={focusApiKey}
         theme={theme}
         onThemeChange={setTheme}
         onModelStatusChange={setModelStatus}
         onRestored={() => {
+          void refreshSync().catch(() => {});
+          void refreshCloud().catch(() => {});
           setLibraryGeneration((n) => n + 1);
           setReadyToast(null);
           setTabs([]);

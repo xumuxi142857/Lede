@@ -27,6 +27,11 @@ def create_backup_zip(config: AppConfig, db: Database, dest_zip: Path) -> Path:
         dst_conn = sqlite3.connect(str(snapshot_db))
         try:
             src_conn.backup(dst_conn)
+            # Never transfer sync cursors or cached remote records to another device.
+            dst_conn.execute("DROP TABLE IF EXISTS github_sync")
+            dst_conn.execute("DROP TABLE IF EXISTS cloud_state")
+            dst_conn.commit()
+            dst_conn.execute("VACUUM")
         finally:
             dst_conn.close()
             src_conn.close()
@@ -118,6 +123,8 @@ def restore_backup_zip(config: AppConfig, db: Database, archive_path: Path) -> d
             raise ValueError("Backup has an incompatible database schema.") from exc
         with candidate.connect() as conn:
             # A backup is not permission to send the restored library to remote services.
+            conn.execute("DROP TABLE IF EXISTS github_sync")
+            conn.execute("DROP TABLE IF EXISTS cloud_state")
             conn.execute("UPDATE papers SET online_metadata=0, llm_metadata=0")
         (staging / "papers").mkdir(exist_ok=True)
         recover_interrupted_restore(config)

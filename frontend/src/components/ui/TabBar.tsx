@@ -9,7 +9,7 @@ export type WorkspaceTab =
       title: string;
       blockId: string | null;
       vocabId?: string;
-      panel: 'note' | 'highlights' | null;
+      panel: 'card' | 'note' | 'highlights' | null;
       openPdf: boolean;
       navSeq: number;
     }

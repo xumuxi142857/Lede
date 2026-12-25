@@ -76,6 +76,12 @@ export class NoteDraft {
     this.timer = setTimeout(() => void this.flush(), 500);
   };
 
+  acceptRemote = (value: string) => {
+    if (this.current.status !== 'saved' || this.pending || this.base === value) return;
+    this.base = value;
+    this.publish('saved', value);
+  };
+
   useSaved = () => {
     if (this.current.status === 'conflict' || this.current.status === 'recovered') {
       this.publish('saved', this.base);

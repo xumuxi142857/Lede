@@ -38,6 +38,25 @@ def export_paper_markdown(
     if paper.get("one_liner"):
         lines.extend(["## Takeaway", "", f"> {paper['one_liner'].strip()}", ""])
 
+    card_raw = paper.get("card_json")
+    if card_raw:
+        try:
+            card = json.loads(card_raw) if isinstance(card_raw, str) else card_raw
+        except Exception:
+            card = {}
+        if isinstance(card, dict):
+            card_labels = (
+                ("role", "Role"),
+                ("problem", "Research Problem"),
+                ("method", "Method"),
+                ("benchmarks", "Benchmarks & Datasets"),
+                ("findings", "Key Findings"),
+                ("limitations", "Limitations & Gaps"),
+            )
+            card_lines = [f"- **{label}**: {card[k].strip()}" for k, label in card_labels if isinstance(card.get(k), str) and card[k].strip()]
+            if card_lines:
+                lines.extend(["## Research Card", "", *card_lines, ""])
+
     if paper.get("note_md", "").strip():
         lines.extend(["## Notes", "", paper["note_md"].strip(), ""])
 
@@ -45,7 +64,12 @@ def export_paper_markdown(
         lines.extend(["## Highlights & Comments", ""])
         for hl in highlights:
             style = hl.get("style", "highlight")
-            label = hl["color"] if style == "highlight" else f"{hl['color']} · {style}"
+            parts = [hl["color"]]
+            if style != "highlight":
+                parts.append(style)
+            if hl.get("card_field"):
+                parts.append(f"card:{hl['card_field']}")
+            label = " · ".join(parts)
             lines.append(f"- **[{label}]** “{hl['quote'].strip()}”")
             if hl.get("comment", "").strip():
                 lines.append(f"  - Note: {hl['comment'].strip()}")

@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS papers (
     abstract TEXT NOT NULL DEFAULT '',
     meta_sources_json TEXT NOT NULL DEFAULT '{}',
     one_liner TEXT NOT NULL DEFAULT '',
+    card_json TEXT NOT NULL DEFAULT '{}',
     reading_status TEXT NOT NULL DEFAULT 'unread'
         CHECK (reading_status IN ('unread', 'reading', 'done')),
     starred INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1)),
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS collections (
     sort_order INTEGER NOT NULL DEFAULT 0,
     color TEXT NOT NULL DEFAULT '',
     note_md TEXT NOT NULL DEFAULT '',
+    matrix_config_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
 
@@ -87,6 +89,8 @@ CREATE TABLE IF NOT EXISTS highlights (
         CHECK (color IN ('amber', 'sage', 'slate', 'rose')),
     style TEXT NOT NULL DEFAULT 'highlight' CHECK (style IN ('highlight', 'underline', 'wavy')),
     comment TEXT NOT NULL DEFAULT '',
+    card_field TEXT NOT NULL DEFAULT ''
+        CHECK (card_field IN ('', 'problem', 'method', 'benchmarks', 'findings', 'limitations')),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -158,6 +162,55 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+EMPTY_CARD: dict[str, str] = {
+    "role": "",
+    "problem": "",
+    "method": "",
+    "benchmarks": "",
+    "findings": "",
+    "limitations": "",
+}
+_VALID_ROLES = {"", "motivation", "baseline", "method", "dataset", "survey", "related"}
+
+
+def parse_paper_card(raw: str | None) -> dict[str, str]:
+    card = dict(EMPTY_CARD)
+    if not raw:
+        return card
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return card
+    if not isinstance(data, dict):
+        return card
+    role = str(data.get("role") or "").strip()
+    card["role"] = role if role in _VALID_ROLES else ""
+    for key in ("problem", "method", "benchmarks", "findings", "limitations"):
+        val = data.get(key)
+        if isinstance(val, str):
+            card[key] = val.strip()[:2000]
+    return card
+
+
+def parse_matrix_config(raw: str | None) -> dict:
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: dict = {}
+    cols = data.get("columns")
+    if isinstance(cols, list) and all(isinstance(c, str) and c for c in cols):
+        out["columns"] = cols[:16]
+    view = data.get("default_view")
+    if view in ("list", "matrix"):
+        out["default_view"] = view
+    return out
+
+
 class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -196,10 +249,16 @@ class Database:
                 )
             if "note" not in vocab_fields:
                 conn.execute("ALTER TABLE vocab_entries ADD COLUMN note TEXT NOT NULL DEFAULT ''")
-            if "style" not in {r[1] for r in conn.execute("PRAGMA table_info(highlights)")}:
+            hl_fields = {r[1] for r in conn.execute("PRAGMA table_info(highlights)")}
+            if "style" not in hl_fields:
                 conn.execute(
                     "ALTER TABLE highlights ADD COLUMN style TEXT NOT NULL DEFAULT 'highlight' "
                     "CHECK (style IN ('highlight', 'underline', 'wavy'))"
+                )
+            if "card_field" not in hl_fields:
+                conn.execute(
+                    "ALTER TABLE highlights ADD COLUMN card_field TEXT NOT NULL DEFAULT '' "
+                    "CHECK (card_field IN ('', 'problem', 'method', 'benchmarks', 'findings', 'limitations'))"
                 )
             if "mastery" not in vocab_fields:
                 conn.execute(
@@ -227,6 +286,8 @@ class Database:
             if "last_read_at" not in paper_cols:
                 conn.execute("ALTER TABLE papers ADD COLUMN last_read_at TEXT NOT NULL DEFAULT ''")
                 conn.execute("UPDATE papers SET last_read_at=updated_at WHERE last_block_id <> '' OR scroll_ratio > 0")
+            if "card_json" not in paper_cols:
+                conn.execute("ALTER TABLE papers ADD COLUMN card_json TEXT NOT NULL DEFAULT '{}'")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_last_read ON papers(last_read_at DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_created ON papers(created_at DESC, id DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_parse ON papers(parse_status)")
@@ -237,9 +298,11 @@ class Database:
                 conn.execute("ALTER TABLE collections ADD COLUMN color TEXT NOT NULL DEFAULT ''")
             if "note_md" not in col_cols:
                 conn.execute("ALTER TABLE collections ADD COLUMN note_md TEXT NOT NULL DEFAULT ''")
+            if "matrix_config_json" not in col_cols:
+                conn.execute("ALTER TABLE collections ADD COLUMN matrix_config_json TEXT NOT NULL DEFAULT '{}'")
 
             conn.execute(
-                "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('version', '3')"
+                "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('version', '4')"
             )
 
     def recover_stranded_jobs(self) -> int:
@@ -262,7 +325,7 @@ def sync_paper_fts(conn: sqlite3.Connection, paper_id: str) -> None:
     conn.execute("DELETE FROM papers_fts WHERE paper_id = ?", (paper_id,))
     row = conn.execute(
         """
-        SELECT id, title, authors_json, venue, venue_short, one_liner, note_md, body_text
+        SELECT id, title, authors_json, venue, venue_short, one_liner, card_json, note_md, body_text
         FROM papers WHERE id = ?
         """,
         (paper_id,),
@@ -275,6 +338,9 @@ def sync_paper_fts(conn: sqlite3.Connection, paper_id: str) -> None:
     except Exception:
         authors_str = ""
     venue_str = f"{row['venue']} {row['venue_short']}".strip()
+    card = parse_paper_card(row["card_json"])
+    card_parts = [card[k] for k in ("problem", "method", "benchmarks", "findings", "limitations") if card[k]]
+    liner_and_card = "\n".join(p for p in [row["one_liner"] or "", *card_parts] if p)
     ann_rows = conn.execute(
         "SELECT quote, comment FROM highlights WHERE paper_id = ?", (paper_id,)
     ).fetchall()
@@ -292,7 +358,7 @@ def sync_paper_fts(conn: sqlite3.Connection, paper_id: str) -> None:
             row["title"] or "",
             authors_str,
             venue_str,
-            row["one_liner"] or "",
+            liner_and_card,
             row["note_md"] or "",
             annotations_text,
             row["body_text"] or "",

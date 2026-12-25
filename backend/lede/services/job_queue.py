@@ -250,7 +250,9 @@ class ParseJobQueue:
                 return False
             if not parsed.get("blocks"):
                 raise ValueError("No readable content was detected in this PDF.")
-            meta = await metadata_from_document(row, parsed, settings.llm, self.llm_client, parsing=True)
+            meta = await metadata_from_document(
+                row, parsed, settings.llm, self.llm_client, pdf_path=pdf_path, parsing=True
+            )
             return self._publish(paper_id, parsed, meta, staging)
 
     def _publish(self, paper_id: str, parsed: dict, meta: EnrichedMetadata, staging: Path) -> bool:
@@ -318,9 +320,11 @@ class ParseJobQueue:
                 meta = None
                 try:
                     path = self.config.paper_dir(paper_id) / "blocks.json"
+                    pdf_file = self.config.paper_dir(paper_id) / "source.pdf"
                     parsed = json.loads(path.read_text(encoding="utf-8"))
                     lookup = asyncio.create_task(metadata_from_document(
                         row, parsed, self.settings_store.load().llm, self.llm_client,
+                        pdf_path=pdf_file,
                         online_metadata=bool(row["online_metadata"]), llm_metadata=bool(row["llm_metadata"]),
                     ))
                     self._lookup = (paper_id, lookup)

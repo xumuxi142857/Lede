@@ -7,6 +7,7 @@ VENUE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"findings of .*empirical methods in natural language processing|\bfindings of emnlp\b", re.I), "EMNLP Findings"),
     (re.compile(r"findings of .*association for computational linguistics|\bfindings of acl\b", re.I), "ACL Findings"),
     (re.compile(r"findings of .*north american chapter|\bfindings of naacl\b", re.I), "NAACL Findings"),
+    (re.compile(r"findings of .*european chapter|\bfindings of eacl\b", re.I), "EACL Findings"),
     (re.compile(r"empirical methods in natural language processing|\bemnlp\b", re.I), "EMNLP"),
     (re.compile(r"north american chapter of the association for computational linguistics|\bnaacl\b", re.I), "NAACL"),
     (re.compile(r"european chapter of the association for computational linguistics|\beacl\b", re.I), "EACL"),
@@ -50,8 +51,25 @@ VENUE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bnature machine intelligence\b", re.I), "Nat. Mach. Intell."),
     (re.compile(r"^nature$", re.I), "Nature"),
     (re.compile(r"^science$", re.I), "Science"),
+    (re.compile(r"\baistats\b|artificial intelligence and statistics", re.I), "AISTATS"),
+    (re.compile(r"uncertainty in artificial intelligence|\buai\b", re.I), "UAI"),
+    (re.compile(r"web search and data mining|\bwsdm\b", re.I), "WSDM"),
+    (re.compile(r"information and knowledge management|\bcikm\b", re.I), "CIKM"),
+    (re.compile(r"conference on robot learning|\bcorl\b", re.I), "CoRL"),
+    (re.compile(r"international conference on robotics and automation|\bicra\b", re.I), "ICRA"),
     (re.compile(r"\barxiv\b|corr\b", re.I), "arXiv"),
 )
+
+
+def match_known_venue(text: str) -> str:
+    """Return canonical venue abbreviation if text explicitly matches a known venue pattern."""
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return ""
+    for pattern, short in VENUE_PATTERNS:
+        if pattern.search(cleaned):
+            return short
+    return ""
 
 
 def derive_venue_short(venue: str) -> str:

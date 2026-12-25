@@ -16,8 +16,14 @@ from fastapi.responses import FileResponse
 
 from .. import __version__
 from ..config import safe_resolve
-from ..db import delete_paper_fts, sync_paper_fts, utc_now
-from ..models import ArxivImportRequest, PaperUpdateRequest
+from ..db import delete_paper_fts, parse_paper_card, sync_paper_fts, utc_now
+from ..models import (
+    ArxivImportRequest,
+    BatchPapersUpdateRequest,
+    BatchRefreshMetadataRequest,
+    CARD_FIELDS,
+    PaperUpdateRequest,
+)
 from ..services.exporter import export_paper_markdown
 from ..services.metadata_enricher import metadata_from_document
 from ..services.sample_loader import load_sample_paper
@@ -88,9 +94,18 @@ def _extract_note_excerpt(note_md: str, limit: int = 96) -> str:
     return ""
 
 
-def _paper_relations(conn, ids: list[str]) -> dict[str, dict]:
-    """Read the four associations per page, including empty sets, without per-row queries."""
-    result = {pid: {"collections": [], "tags": [], "highlights": 0, "vocab": 0} for pid in ids}
+def _paper_relations(conn, ids: list[str], *, include_card_evidence: bool = False) -> dict[str, dict]:
+    """Read the associations per page, including empty sets, without per-row queries."""
+    result = {
+        pid: {
+            "collections": [],
+            "tags": [],
+            "highlights": 0,
+            "vocab": 0,
+            "card_evidence": {field: [] for field in CARD_FIELDS},
+        }
+        for pid in ids
+    }
     for i in range(0, len(ids), 400):
         batch = ids[i : i + 400]
         marks = ",".join("?" for _ in batch)
@@ -108,20 +123,41 @@ def _paper_relations(conn, ids: list[str]) -> dict[str, dict]:
                 f"SELECT paper_id, COUNT(*) FROM {table} WHERE paper_id IN ({marks}) GROUP BY paper_id", batch
             ):
                 result[pid][key] = count
+        if include_card_evidence:
+            for row in conn.execute(
+                f"SELECT id, paper_id, block_id, start_offset, end_offset, quote, color, style, comment, card_field, created_at "
+                f"FROM highlights WHERE paper_id IN ({marks}) AND card_field <> '' ORDER BY created_at ASC",
+                batch,
+            ):
+                field = row["card_field"]
+                if field in result[row["paper_id"]]["card_evidence"]:
+                    result[row["paper_id"]]["card_evidence"][field].append(dict(row))
     return result
 
 
-def _serialize_paper_row(conn, row, relations: dict | None = None, *, compact: bool = False) -> dict:
+def _serialize_paper_row(
+    conn,
+    row,
+    relations: dict | None = None,
+    *,
+    compact: bool = False,
+    include_card_evidence: bool = False,
+) -> dict:
     pid = row["id"]
-    rel = (relations if relations is not None else _paper_relations(conn, [pid]))[pid]
+    rel = (
+        relations
+        if relations is not None
+        else _paper_relations(conn, [pid], include_card_evidence=include_card_evidence)
+    )[pid]
     col_ids, tag_names = rel["collections"], rel["tags"]
     highlight_count, vocab_count = rel["highlights"], rel["vocab"]
     authors = json.loads(row["authors_json"] or "[]")
     meta_sources = json.loads(row["meta_sources_json"] or "{}")
+    card = parse_paper_card(row["card_json"] if "card_json" in row.keys() else "{}")
     note_md = row["note_md"] or ""
     has_note = bool(row["has_note"]) if compact else bool(note_md.strip())
     note_excerpt = _extract_note_excerpt(note_md) if has_note else ""
-    return {
+    payload = {
         "id": pid,
         "title": row["title"],
         "authors": authors,
@@ -138,6 +174,7 @@ def _serialize_paper_row(conn, row, relations: dict | None = None, *, compact: b
         "abstract": row["abstract"],
         "meta_sources": meta_sources,
         "one_liner": row["one_liner"],
+        "card": card,
         "reading_status": row["reading_status"],
         "starred": bool(row["starred"]),
         "star_level": row["star_level"],
@@ -161,6 +198,9 @@ def _serialize_paper_row(conn, row, relations: dict | None = None, *, compact: b
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+    if include_card_evidence:
+        payload["card_evidence"] = rel["card_evidence"]
+    return payload
 
 
 def _set_paper_collections(conn, paper_id: str, collection_ids: list[str]) -> None:
@@ -202,7 +242,7 @@ def _content_disposition(filename: str, fallback: str) -> str:
 
 def _register_import(
     services: AppServices, *, paper_id: str, filename: str, digest: str, collection_id: str | None,
-    force: bool, online_metadata: bool, llm_metadata: bool, arxiv_id: str = "",
+    force: bool, online_metadata: bool, llm_metadata: bool, arxiv_id: str = "", seed_meta: dict | None = None,
 ) -> tuple[dict, bool]:
     """Commit one file independently so other batch entries can succeed."""
     with services.db.connect() as conn:
@@ -215,18 +255,53 @@ def _register_import(
                     "reason": "sha256" if existing["pdf_sha256"] == digest else "arxiv",
                     "existing_paper": _serialize_paper_row(conn, existing),
                 }, False
-        title = f"arXiv:{arxiv_id}" if arxiv_id else (Path(filename).stem.replace("_", " ").strip() or "Untitled Paper")
+        seed = seed_meta if isinstance(seed_meta, dict) else {}
+        sources: dict[str, str] = {}
+        seed_title = " ".join(str(seed.get("title") or "").split())
+        title = seed_title or (f"arXiv:{arxiv_id}" if arxiv_id else (Path(filename).stem.replace("_", " ").strip() or "Untitled Paper"))
+        if seed_title:
+            sources["title"] = "zotero"
+        seed_authors = [" ".join(str(a).split()) for a in (seed.get("authors") or []) if str(a).strip()]
+        if seed_authors:
+            sources["authors"] = "zotero"
+        seed_venue = " ".join(str(seed.get("venue") or "").split())
+        seed_venue_short = derive_venue_short(seed_venue) if seed_venue else ""
+        if seed_venue:
+            sources["venue"] = "zotero"
+        seed_year = seed.get("year") if isinstance(seed.get("year"), int) and 1800 <= seed.get("year") <= 2100 else None
+        if seed_year is not None:
+            sources["year"] = "zotero"
+        seed_doi = str(seed.get("doi") or "").strip()
+        if seed_doi:
+            sources["doi"] = "zotero"
+        eff_arxiv = arxiv_id or str(seed.get("arxiv_id") or "").strip()
+        if not arxiv_id and eff_arxiv:
+            sources["arxiv_id"] = "zotero"
+        seed_abstract = str(seed.get("abstract") or "").strip()
+        if seed_abstract:
+            sources["abstract"] = "zotero"
         now = utc_now()
         conn.execute(
             """
             INSERT INTO papers(
-                id, title, arxiv_id, pdf_filename, pdf_sha256, created_at, updated_at, online_metadata, llm_metadata
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                id, title, authors_json, first_author, second_author, venue, venue_short, year, doi, arxiv_id,
+                abstract, meta_sources_json, pdf_filename, pdf_sha256, created_at, updated_at, online_metadata, llm_metadata
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (paper_id, title, arxiv_id, filename, digest, now, now, online_metadata, llm_metadata),
+            (
+                paper_id, title, json.dumps(seed_authors, ensure_ascii=False),
+                seed_authors[0] if len(seed_authors) >= 1 else "",
+                seed_authors[1] if len(seed_authors) >= 2 else "",
+                seed_venue, seed_venue_short, seed_year, seed_doi, eff_arxiv,
+                seed_abstract, json.dumps(sources, ensure_ascii=False),
+                filename, digest, now, now, online_metadata, llm_metadata,
+            ),
         )
         if collection_id:
             _set_paper_collections(conn, paper_id, [collection_id])
+        seed_tags = [str(t).strip() for t in (seed.get("tags") or []) if str(t).strip()]
+        if seed_tags:
+            _set_paper_tags(conn, paper_id, seed_tags)
         sync_paper_fts(conn, paper_id)
         row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
         return _serialize_paper_row(conn, row), True
@@ -256,11 +331,20 @@ async def upload_pdfs(
     force: bool = Form(default=False),
     online_metadata: bool = Form(default=False),
     llm_metadata: bool = Form(default=False),
+    zotero_meta: str | None = Form(default=None),
     services: AppServices = Depends(get_services),
 ) -> dict:
     created_items: list[dict] = []
     duplicates: list[dict] = []
     errors: list[dict] = []
+    zotero_list: list[dict | None] = []
+    if zotero_meta:
+        try:
+            parsed_z = json.loads(zotero_meta)
+            if isinstance(parsed_z, list):
+                zotero_list = [item if isinstance(item, dict) else None for item in parsed_z]
+        except Exception:
+            zotero_list = []
 
     for index, upload in enumerate(files):
         orig_name = Path(upload.filename or "untitled.pdf").name
@@ -276,9 +360,11 @@ async def upload_pdfs(
             digest = await run_in_threadpool(
                 _copy_upload, upload, paper_dir / "source.pdf", services.config.max_upload_bytes
             )
+            seed_meta = zotero_list[index] if index < len(zotero_list) else None
             item, created = await run_in_threadpool(
                 _register_import, services, paper_id=paper_id, filename=orig_name, digest=digest,
-                collection_id=collection_id, force=force, online_metadata=online_metadata, llm_metadata=llm_metadata,
+                collection_id=collection_id, force=force, online_metadata=online_metadata,
+                llm_metadata=llm_metadata, seed_meta=seed_meta,
             )
             if created:
                 created_items.append(item)
@@ -391,6 +477,187 @@ def api_load_sample(services: AppServices = Depends(get_services)) -> dict:
     with services.db.connect() as conn:
         row = conn.execute("SELECT * FROM papers WHERE id = ?", (res["id"],)).fetchone()
         return {"paper": _serialize_paper_row(conn, row), "created": res["created"]}
+
+
+def _bibtex_key(row, used: set[str]) -> str:
+    author = (row["first_author"] or "").strip()
+    surname = re.sub(r"[^a-zA-Z0-9]+", "", author.split()[-1] if author else "paper").lower() or "paper"
+    year = str(row["year"]) if row["year"] else "nd"
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", row["title"] or "") if w.lower() not in {"a", "an", "the", "of", "in", "on", "for", "to", "with"}]
+    slug = (words[0].lower() if words else "work")[:18]
+    base = f"{surname}{year}{slug}"
+    key = base
+    suffix = 2
+    while key in used:
+        key = f"{base}{suffix}"
+        suffix += 1
+    used.add(key)
+    return key
+
+
+def _format_bibtex_entry(row, key: str) -> str:
+    authors = json.loads(row["authors_json"] or "[]")
+    venue = (row["venue"] or row["venue_short"] or "").strip()
+    is_arxiv = bool(row["arxiv_id"]) and (not venue or "arxiv" in venue.lower() or venue.lower() == "corr")
+    is_journal = any(k in venue.lower() for k in ("journal", "transactions", "nature", "science", "review", "letters", "fusion", "computing", "systems", "recognition"))
+    entry_type = "misc" if is_arxiv else ("article" if is_journal else ("inproceedings" if venue else "misc"))
+    fields = [f"  title = {{{row['title']}}}"]
+    if authors:
+        fields.append(f"  author = {{{' and '.join(authors)}}}")
+    if row["year"]:
+        fields.append(f"  year = {{{row['year']}}}")
+    if venue and not is_arxiv:
+        field_name = "journal" if entry_type == "article" else "booktitle"
+        fields.append(f"  {field_name} = {{{venue}}}")
+    if row["doi"]:
+        fields.append(f"  doi = {{{row['doi']}}}")
+    if row["arxiv_id"]:
+        fields.append(f"  eprint = {{{row['arxiv_id']}}}")
+        fields.append("  archivePrefix = {arXiv}")
+    return f"@{entry_type}{{{key},\n" + ",\n".join(fields) + "\n}"
+
+
+@router.post("/batch-refresh-metadata")
+async def batch_refresh_metadata(
+    payload: BatchRefreshMetadataRequest,
+    services: AppServices = Depends(get_services),
+) -> dict:
+    with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if payload.missing_only:
+            rows = conn.execute(
+                "SELECT id FROM papers WHERE parse_status = 'ready' AND is_sample = 0 "
+                "AND (venue_short = '' OR year IS NULL OR first_author = '') ORDER BY created_at DESC LIMIT 200"
+            ).fetchall()
+            target_ids = [r["id"] for r in rows]
+        else:
+            unique_ids = list(dict.fromkeys(payload.paper_ids))
+            if not unique_ids:
+                return {"queued": 0, "paper_ids": []}
+            marks = ",".join("?" for _ in unique_ids)
+            rows = conn.execute(
+                f"SELECT id FROM papers WHERE id IN ({marks}) AND parse_status = 'ready' AND is_sample = 0",
+                unique_ids,
+            ).fetchall()
+            target_ids = [r["id"] for r in rows]
+
+        if not target_ids:
+            return {"queued": 0, "paper_ids": []}
+
+        if payload.online_metadata or payload.llm_metadata:
+            now = utc_now()
+            marks = ",".join("?" for _ in target_ids)
+            conn.execute(
+                f"UPDATE papers SET online_metadata = ?, llm_metadata = ?, updated_at = ? WHERE id IN ({marks})",
+                [int(payload.online_metadata), int(payload.llm_metadata), now, *target_ids],
+            )
+    if payload.online_metadata or payload.llm_metadata:
+        for pid in target_ids:
+            services.job_queue.enqueue(pid, metadata_only=True)
+        return {"queued": len(target_ids), "paper_ids": target_ids}
+
+    # Offline-only batch refresh: run directly over page-1 raw text & filenames.
+    llm_cfg = services.settings_store.load().llm
+    refreshed = 0
+    for pid in target_ids:
+        with services.db.connect() as conn:
+            row = conn.execute("SELECT * FROM papers WHERE id = ?", (pid,)).fetchone()
+        if row is None:
+            continue
+        pdir = services.config.paper_dir(pid)
+        blocks_file = pdir / "blocks.json"
+        parsed = json.loads(blocks_file.read_text(encoding="utf-8")) if blocks_file.is_file() else {}
+        meta = await metadata_from_document(
+            row, parsed, llm_cfg, services.llm_client, pdf_path=pdir / "source.pdf",
+            online_metadata=False, llm_metadata=False,
+        )
+        with services.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute("SELECT * FROM papers WHERE id = ?", (pid,)).fetchone()
+            if current is not None:
+                meta.save(conn, current)
+                sync_paper_fts(conn, pid)
+                refreshed += 1
+    return {"queued": 0, "refreshed": refreshed, "paper_ids": target_ids}
+
+
+@router.post("/batch-update")
+def batch_update_papers(
+    payload: BatchPapersUpdateRequest,
+    services: AppServices = Depends(get_services),
+) -> dict:
+    unique_ids = list(dict.fromkeys(payload.paper_ids))
+    now = utc_now()
+    updated_count = 0
+    with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        valid_col = None
+        if payload.add_collection_id:
+            if conn.execute("SELECT 1 FROM collections WHERE id = ?", (payload.add_collection_id,)).fetchone():
+                valid_col = payload.add_collection_id
+        for pid in unique_ids:
+            row = conn.execute("SELECT * FROM papers WHERE id = ?", (pid,)).fetchone()
+            if row is None:
+                continue
+            updated_count += 1
+            fts_dirty = False
+            if payload.reading_status is not None:
+                conn.execute(
+                    "UPDATE papers SET reading_status = ?, updated_at = ? WHERE id = ?",
+                    (payload.reading_status, now, pid),
+                )
+            if payload.role is not None:
+                card = parse_paper_card(row["card_json"])
+                card["role"] = payload.role
+                conn.execute(
+                    "UPDATE papers SET card_json = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(card, ensure_ascii=False), now, pid),
+                )
+                fts_dirty = True
+            if valid_col:
+                conn.execute(
+                    "INSERT OR IGNORE INTO paper_collections(paper_id, collection_id) VALUES (?, ?)",
+                    (pid, valid_col),
+                )
+            if payload.remove_collection_id:
+                conn.execute(
+                    "DELETE FROM paper_collections WHERE paper_id = ? AND collection_id = ?",
+                    (pid, payload.remove_collection_id),
+                )
+            if payload.add_tags:
+                existing_tags = [
+                    r["name"]
+                    for r in conn.execute(
+                        "SELECT t.name FROM paper_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.paper_id = ?",
+                        (pid,),
+                    ).fetchall()
+                ]
+                merged = list(dict.fromkeys([*existing_tags, *payload.add_tags]))
+                _set_paper_tags(conn, pid, merged)
+            if fts_dirty:
+                sync_paper_fts(conn, pid)
+    return {"ok": True, "updated": updated_count}
+
+
+@router.post("/export-bibtex")
+def export_bibtex(
+    payload: dict,
+    services: AppServices = Depends(get_services),
+) -> dict:
+    paper_ids = payload.get("paper_ids")
+    if not isinstance(paper_ids, list) or not paper_ids:
+        raise HTTPException(status_code=400, detail="paper_ids is required.")
+    clean_ids = [str(pid) for pid in dict.fromkeys(paper_ids)][:200]
+    marks = ",".join("?" for _ in clean_ids)
+    with services.db.connect() as conn:
+        rows = conn.execute(
+            f"SELECT id, title, authors_json, first_author, venue, venue_short, year, doi, arxiv_id "
+            f"FROM papers WHERE id IN ({marks}) ORDER BY COALESCE(year, 9999) DESC, title COLLATE NOCASE ASC",
+            clean_ids,
+        ).fetchall()
+    used_keys: set[str] = set()
+    entries = [_format_bibtex_entry(r, _bibtex_key(r, used_keys)) for r in rows]
+    return {"bibtex": "\n\n".join(entries) + ("\n" if entries else ""), "count": len(entries)}
 
 
 @router.get("/{paper_id}")
@@ -535,6 +802,13 @@ def update_paper(
         if payload.one_liner is not None:
             updates["one_liner"] = payload.one_liner.strip()
             fts_dirty = True
+        if payload.card is not None:
+            card = parse_paper_card(row["card_json"])
+            patch_data = payload.card.model_dump(exclude_none=True)
+            for k, v in patch_data.items():
+                card[k] = v.strip() if isinstance(v, str) else v
+            updates["card_json"] = json.dumps(card, ensure_ascii=False)
+            fts_dirty = True
         if payload.star_level is not None or payload.starred is not None:
             # A legacy boolean patch must not demote an already rated paper.
             level = payload.star_level
@@ -628,9 +902,11 @@ async def refresh_metadata(
         if row is None:
             raise HTTPException(status_code=404, detail="Paper not found.")
     blocks_file = services.config.paper_dir(paper_id) / "blocks.json"
+    pdf_file = services.config.paper_dir(paper_id) / "source.pdf"
     parsed = json.loads(blocks_file.read_text(encoding="utf-8")) if blocks_file.is_file() else {}
     meta = await metadata_from_document(
         row, parsed, services.settings_store.load().llm, services.llm_client,
+        pdf_path=pdf_file,
         online_metadata=online_metadata, llm_metadata=llm_metadata,
     )
     async with services.job_queue.pause_lock():

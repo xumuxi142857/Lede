@@ -28,6 +28,9 @@ datas = [
 ]
 for model_file in onnx_files:
     datas.append((str(model_file), "models"))
+cloud_cfg = repo_root / "lede-cloud.json"
+if cloud_cfg.is_file():
+    datas.append((str(cloud_cfg), "."))
 
 binaries = []
 hiddenimports = [
@@ -55,6 +58,12 @@ hiddenimports = [
     "multipart",
     "python_multipart",
     "sqlite3",
+    "keyring",
+    "keyring.backends",
+    "keyring.backends.Windows",
+    "win32ctypes",
+    "win32ctypes.pywin32",
+    "win32ctypes.pywin32.win32cred",
 ]
 
 for pkg in ("pypdfium2", "pypdfium2_raw", "onnxruntime", "webview", "clr_loader", "pythonnet"):

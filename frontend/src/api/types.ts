@@ -4,6 +4,30 @@ export type StarLevel = 0 | 1 | 2 | 3;
 export type ReadingStatus = 'unread' | 'reading' | 'done';
 export type HighlightStyle = 'highlight' | 'underline' | 'wavy';
 export type HighlightColor = 'amber' | 'sage' | 'slate' | 'rose';
+export type CardField = '' | 'problem' | 'method' | 'benchmarks' | 'findings' | 'limitations';
+export type ActiveCardField = Exclude<CardField, ''>;
+export type PaperRole = '' | 'motivation' | 'baseline' | 'method' | 'dataset' | 'survey' | 'related';
+
+export interface PaperCard {
+  role: PaperRole;
+  problem: string;
+  method: string;
+  benchmarks: string;
+  findings: string;
+  limitations: string;
+}
+
+export interface CollectionMatrixConfig {
+  columns?: string[];
+  default_view?: 'list' | 'matrix';
+}
+
+export interface LibraryFacets {
+  venues: string[];
+  years: number[];
+  roles: PaperRole[];
+  missing_metadata: number;
+}
 export type CollectionColor = '' | 'sage' | 'amber' | 'slate' | 'rose' | 'violet' | 'teal';
 export type BionicPreset = 'off' | 'light' | 'medium' | 'heavy';
 export type ReadingFontId =
@@ -56,6 +80,8 @@ export interface Paper {
   abstract: string;
   meta_sources: Record<string, string>;
   one_liner: string;
+  card?: PaperCard;
+  card_evidence?: Record<ActiveCardField, Highlight[]>;
   reading_status: ReadingStatus;
   starred: boolean;
   star_level: StarLevel;
@@ -127,6 +153,7 @@ export interface Collection {
   color?: CollectionColor;
   note_md?: string;
   has_note?: boolean;
+  matrix_config?: CollectionMatrixConfig;
   direct_count: number;
   paper_count: number;
   created_at: string;
@@ -187,6 +214,7 @@ export interface Highlight {
   color: HighlightColor;
   style: HighlightStyle;
   comment: string;
+  card_field?: CardField;
   created_at: string;
   updated_at: string;
 }
@@ -303,6 +331,10 @@ export interface PublicSettings {
   preferences: {
     language: LangId;
     theme: ThemeId;
+  };
+  metadata?: {
+    auto_online_metadata: boolean;
+    auto_llm_metadata: boolean;
   };
   app_version?: string;
   data_dir: string;

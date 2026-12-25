@@ -17,6 +17,8 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
+import { CloudBadge } from '../modals/CloudSettings';
+import { SyncBadge } from '../modals/SyncSettings';
 import { ReaderUpdateBadge } from '../updates/UpdateNotices';
 import { PaperTones } from '../ui/PaperTones';
 import { api } from '../../api/client';
@@ -529,6 +531,7 @@ export function LibrarySidebar({
       {/* Bottom utilities */}
       <div className="space-y-0.5 border-t border-[var(--border)] p-2.5">
         <ReaderUpdateBadge library />
+        <CloudBadge />
         {navItem(false, <BookMarked className="h-4 w-4" />, t.nav.vocabulary, vocabCount, onOpenVocab)}
         {onUiZoomChange && (
           <div
@@ -575,6 +578,7 @@ export function LibrarySidebar({
             <Settings className="h-4 w-4 text-[var(--ink-muted)]" />
             <span>{t.nav.settings}</span>
           </button>
+          <SyncBadge />
           <PaperTones theme={theme} onChange={onThemeChange} compact />
         </div>
       </div>

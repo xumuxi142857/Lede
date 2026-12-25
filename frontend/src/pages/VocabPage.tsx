@@ -49,6 +49,11 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const reload = () => setRefresh(n => n + 1);
+    window.addEventListener('lede-sync-applied', reload);
+    return () => window.removeEventListener('lede-sync-applied', reload);
+  }, []);
 
   useEffect(() => {
     setPaperId(initialPaperId ?? '');

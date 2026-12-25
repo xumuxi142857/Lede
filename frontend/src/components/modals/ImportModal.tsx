@@ -4,7 +4,7 @@ import { api } from '../../api/client';
 import type { Collection, ModelStatus } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { splitUpload, type DroppedBatch, type RetryDuplicate } from '../library/libraryState';
-import { LOCAL_ONLY, MetadataChoices } from '../library/MetadataChoices';
+import { DEFAULT_METADATA_OPTIONS, MetadataChoices } from '../library/MetadataChoices';
 import { ModalDialog } from '../ui/ModalDialog';
 import { ZoteroPicker } from './ZoteroPicker';
 
@@ -73,12 +73,23 @@ export function ImportModal({
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState(initial?.messages ?? []);
   const [accepted, setAccepted] = useState(initial?.accepted ?? 0);
-  const [options, setOptions] = useState(LOCAL_ONLY);
+  const [options, setOptions] = useState(DEFAULT_METADATA_OPTIONS);
+  const [defaultOptions, setDefaultOptions] = useState(DEFAULT_METADATA_OPTIONS);
+  const zoteroMetaMap = useRef(new WeakMap<File, Record<string, unknown>>());
   const [duplicates, setDuplicates] = useState<RetryDuplicate[]>(initial?.duplicates ?? []);
   const report = useRef<HTMLDivElement>(null);
   const visible = useRef(true);
   useEffect(() => {
     visible.current = true;
+    api.getSettings().then((s) => {
+      if (!visible.current || !s.metadata) return;
+      const next = {
+        online_metadata: s.metadata.auto_online_metadata,
+        llm_metadata: s.metadata.auto_llm_metadata,
+      };
+      setDefaultOptions(next);
+      setOptions(next);
+    }).catch(() => {});
     return () => { visible.current = false; };
   }, []);
   useEffect(() => {
@@ -117,7 +128,8 @@ export function ImportModal({
       let newDuplicates: RetryDuplicate[];
       let messages: string[];
       if (mode === 'pdf') {
-        const result = await api.uploadPdfs(files, collectionId || null, false, options);
+        const carried = files.map((f) => zoteroMetaMap.current.get(f) ?? null);
+        const result = await api.uploadPdfs(files, collectionId || null, false, options, carried);
         const batch = splitUpload(files, result, zh);
         accept(batch.accepted);
         messages = batch.messages;
@@ -137,7 +149,7 @@ export function ImportModal({
     } catch (err) {
       setErrors([err instanceof Error ? err.message : String(err)]);
     } finally {
-      setOptions(LOCAL_ONLY);
+      setOptions(defaultOptions);
       setBusy(false);
     }
   };
@@ -166,7 +178,7 @@ export function ImportModal({
     } catch (err) {
       setErrors((prev) => [...prev, dup.filename + ' · ' + String(err)]);
     } finally {
-      setOptions(LOCAL_ONLY);
+      setOptions(defaultOptions);
       setBusy(false);
     }
   };
@@ -202,7 +214,7 @@ export function ImportModal({
           {(['pdf', 'arxiv'] as const).map((source) => (
             <button key={source} type="button"
               aria-pressed={mode === source}
-              onClick={() => { setMode(source); setOptions(LOCAL_ONLY); }}
+              onClick={() => { setMode(source); setOptions(defaultOptions); }}
               className={'flex-1 rounded-md py-1.5 text-[13px] font-medium ' + (mode === source
                 ? 'bg-[var(--elevated)] text-[var(--accent)] shadow-[var(--shadow-sm)]'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)]')}>
@@ -247,7 +259,10 @@ export function ImportModal({
                 ))}
               </ul>
             )}
-            <ZoteroPicker onPick={(file) => setFiles((existing) => [...existing, file])} />
+            <ZoteroPicker onPick={(file, meta) => {
+              if (meta) zoteroMetaMap.current.set(file, meta);
+              setFiles((existing) => [...existing, file]);
+            }} />
           </>
         ) : (
           <label className="block text-[12px] text-[var(--ink-secondary)]">
@@ -301,7 +316,18 @@ export function ImportModal({
             {collectionError && <p role="alert" className="text-[var(--danger)]">{collectionError}</p>}
           </form>
         )}
-        <MetadataChoices options={options} onChange={setOptions} disabled={busy} />
+        <MetadataChoices
+          options={options}
+          onChange={setOptions}
+          disabled={busy}
+          onSaveAsDefault={(next) => {
+            setDefaultOptions(next);
+            void api.updateSettings({
+              auto_online_metadata: next.online_metadata,
+              auto_llm_metadata: next.llm_metadata,
+            }).catch(() => {});
+          }}
+        />
 
         {modelStatus && modelStatus.state !== 'ready' && (
           <div className="flex items-start gap-2 rounded-lg bg-[var(--surface-subtle)] p-3 text-[12px] text-[var(--ink-muted)]">

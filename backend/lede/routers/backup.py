@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from ..services.backup import create_backup_zip, restore_backup_zip
@@ -46,6 +46,7 @@ async def export_backup(
 
 @router.post("/restore")
 async def restore_backup(
+    request: Request,
     file: UploadFile = File(...),
     services: AppServices = Depends(get_services),
 ) -> dict:
@@ -60,6 +61,9 @@ async def restore_backup(
                 out.write(chunk)
         await file.close()
         async with services.job_queue.pause_lock():
+            sync = request.app.state.github_sync
+            if sync.config:
+                sync.save({**sync.config, "auto": False})
             result = await asyncio.to_thread(restore_backup_zip, services.config, services.db, tmp_upload)
             services.db.recover_stranded_jobs()
             services.job_queue.resume_pending()

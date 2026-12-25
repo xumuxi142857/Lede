@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, RotateCw, Trash2, X } from 'lucide-react';
 import { api } from '../../api/client';
-import type { Collection, Paper, ReadingStatus } from '../../api/types';
+import type { Collection, Paper, PaperRole, ReadingStatus } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { LOCAL_ONLY, MetadataChoices } from './MetadataChoices';
+import { DEFAULT_METADATA_OPTIONS, MetadataChoices } from './MetadataChoices';
+import { PAPER_ROLE_META, PAPER_ROLE_ORDER, normalizeCard, paperRoleLabel } from '../knowledge/researchCardMeta';
 
 interface PaperMetaDrawerProps {
   paper: Paper | null;
@@ -29,6 +30,7 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
   const [doi, setDoi] = useState(initial.doi);
   const [arxivId, setArxivId] = useState(initial.arxiv_id);
   const [oneLiner, setOneLiner] = useState(initial.one_liner);
+  const [role, setRole] = useState<PaperRole>(() => normalizeCard(initial.card).role);
   const [status, setStatus] = useState<ReadingStatus>(initial.reading_status);
   const [selectedCols, setSelectedCols] = useState<string[]>(initial.collection_ids);
   const [tagsText, setTagsText] = useState(initial.tags.join(', '));
@@ -37,7 +39,7 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
   const [savedNotice, setSavedNotice] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
-  const [options, setOptions] = useState(LOCAL_ONLY);
+  const [options, setOptions] = useState(DEFAULT_METADATA_OPTIONS);
   const [error, setError] = useState('');
 
   const hydrate = (p: Paper) => {
@@ -50,6 +52,7 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
     setDoi(p.doi);
     setArxivId(p.arxiv_id);
     setOneLiner(p.one_liner);
+    setRole(normalizeCard(p.card).role);
     setStatus(p.reading_status);
     setSelectedCols(p.collection_ids);
     setTagsText(p.tags.join(', '));
@@ -59,6 +62,7 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
   const hasChanges = title !== paper.title || authorsText !== paper.authors.join('\n') ||
     venue !== paper.venue || venueShort !== paper.venue_short || year !== String(paper.year ?? '') ||
     doi !== paper.doi || arxivId !== paper.arxiv_id || oneLiner !== paper.one_liner ||
+    role !== normalizeCard(paper.card).role ||
     status !== paper.reading_status || selectedCols !== paper.collection_ids ||
     tagsText !== paper.tags.join(', ') || abstract !== paper.abstract;
 
@@ -98,6 +102,7 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
       if (doi !== paper.doi) body.doi = doi;
       if (arxivId !== paper.arxiv_id) body.arxiv_id = arxivId;
       if (oneLiner !== paper.one_liner) body.one_liner = oneLiner;
+      if (role !== normalizeCard(paper.card).role) body.card = { role };
       if (status !== paper.reading_status) body.reading_status = status;
       if (selectedCols !== paper.collection_ids) body.collection_ids = selectedCols;
       if (tagsText !== paper.tags.join(', ')) body.tags = tags;
@@ -119,7 +124,6 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
   };
 
   const handleRefresh = async () => {
-    if (!options.online_metadata && !options.llm_metadata) return;
     setRefreshing(true);
     setError('');
     try {
@@ -131,7 +135,6 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
       setError(String(err));
     } finally {
       setRefreshing(false);
-      setOptions(LOCAL_ONLY);
     }
   };
 
@@ -176,7 +179,6 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
               disabled={refreshing || saving || paper.parse_status !== 'ready'}
               aria-expanded={showOptions}
               onClick={() => {
-                setOptions(LOCAL_ONLY);
                 setShowOptions(!showOptions);
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] disabled:opacity-50"
@@ -204,10 +206,10 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
             <button
               type="button"
               onClick={handleRefresh}
-              disabled={refreshing || hasChanges || (!options.online_metadata && !options.llm_metadata)}
+              disabled={refreshing || hasChanges}
               className="rounded-lg bg-[var(--accent)] px-3 py-1 text-[12px] text-[var(--accent-contrast)] disabled:opacity-45"
             >
-              {refreshing ? t.meta.refreshing : (zh ? '确认补全' : 'Fetch metadata')}
+              {refreshing ? t.meta.refreshing : (!options.online_metadata && !options.llm_metadata ? (zh ? '仅本地重提题录' : 'Re-extract locally') : (zh ? '确认补全' : 'Fetch metadata'))}
             </button>
           </div>
         )}
@@ -286,6 +288,34 @@ function MetadataForm({ initial, collections, onClose, onUpdated, onDeleted }: P
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px]"
               />
             </label>
+          </div>
+
+          <div>
+            <span className="mb-1.5 block text-[12px] font-medium text-[var(--ink-muted)]">
+              {zh ? '课题角色' : 'Research role'}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {PAPER_ROLE_ORDER.map((r) => {
+                const spec = PAPER_ROLE_META[r];
+                const active = role === r;
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setRole(active ? '' : r)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors ${
+                      active
+                        ? 'font-medium text-[var(--ink)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]'
+                    }`}
+                    style={active ? { backgroundColor: spec.bgVar, borderColor: spec.borderVar } : undefined}
+                  >
+                    {paperRoleLabel(r, lang)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div>

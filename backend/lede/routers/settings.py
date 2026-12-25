@@ -54,6 +54,8 @@ def update_settings(
         panel_confidence=payload.panel_confidence,
         language=payload.language,
         theme=payload.theme,
+        auto_online_metadata=payload.auto_online_metadata,
+        auto_llm_metadata=payload.auto_llm_metadata,
     )
     public = services.settings_store.to_public_dict(updated)
     return _enrich_settings_response(services, public)

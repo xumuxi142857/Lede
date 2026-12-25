@@ -833,6 +833,17 @@ def _run_smoke_test(
         assert health and health.get("ok") is True, f"Unexpected health response: {health}"
         settings_res = _http_get_json(f"{url}/api/settings", timeout=3.0)
         assert settings_res and settings_res.get("app_version"), "Missing app_version in settings"
+        if os.environ.get("LEDE_SMOKE_VAULT") == "1":
+            from uuid import uuid4
+            from lede.services.github_store import credentials
+
+            device, value = uuid4().hex, uuid4().hex
+            try:
+                credentials(device, "save", value)
+                assert credentials(device, "read") == value, "Credential store round trip failed"
+            finally:
+                credentials(device, "delete")
+            assert not credentials(device, "read"), "Credential cleanup failed"
         model_status = _http_get_json(f"{url}/api/model/status", timeout=5.0)
         assert model_status, "Missing model status response"
         if not allow_missing_model and model_status.get("state") != "ready":

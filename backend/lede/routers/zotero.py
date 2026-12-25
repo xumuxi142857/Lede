@@ -51,11 +51,59 @@ async def _list(endpoint: str, **params: str) -> list[dict]:
     ]
 
 
+def _extract_zotero_meta(d: dict) -> dict:
+    authors: list[str] = []
+    for creator in d.get("creators") or []:
+        if not isinstance(creator, dict):
+            continue
+        if creator.get("creatorType") not in (None, "", "author"):
+            continue
+        first = str(creator.get("firstName") or "").strip()
+        last = str(creator.get("lastName") or "").strip()
+        full = f"{first} {last}".strip() or str(creator.get("name") or "").strip()
+        if full:
+            authors.append(full)
+    venue = str(
+        d.get("proceedingsTitle")
+        or d.get("conferenceName")
+        or d.get("publicationTitle")
+        or d.get("bookTitle")
+        or ""
+    ).strip()
+    date_raw = str(d.get("date") or "")
+    m_year = re.search(r"\b(19\d{2}|20\d{2})\b", date_raw)
+    year = int(m_year.group(1)) if m_year else None
+    doi = str(d.get("DOI") or "").strip()
+    extra = str(d.get("extra") or "")
+    m_ax = re.search(r"arXiv:\s*(\d{4}\.\d{4,5}(?:v\d+)?)", extra, re.IGNORECASE)
+    arxiv_id = m_ax.group(1) if m_ax else ""
+    tags = [
+        str(t.get("tag") or "").strip()
+        for t in (d.get("tags") or [])
+        if isinstance(t, dict) and str(t.get("tag") or "").strip()
+    ]
+    return {
+        "title": str(d.get("title") or "").strip(),
+        "authors": authors,
+        "venue": venue,
+        "year": year,
+        "doi": doi,
+        "arxiv_id": arxiv_id,
+        "abstract": str(d.get("abstractNote") or "").strip(),
+        "tags": tags[:20],
+    }
+
+
 @router.get("/papers")
 async def search(q: str = Query(default="", max_length=160)) -> dict:
     values = await _list("top", q=q.strip(), limit="20", sort="dateModified", direction="desc")
     return {"items": [
-        {"key": d["key"], "title": d["title"], "attachment": d.get("itemType") == "attachment"}
+        {
+            "key": d["key"],
+            "title": d["title"],
+            "attachment": d.get("itemType") == "attachment",
+            "meta": _extract_zotero_meta(d) if d.get("itemType") != "attachment" else None,
+        }
         for d in values if d.get("title") and d.get("itemType") != "note"
         and (d.get("itemType") != "attachment" or d.get("contentType") == "application/pdf")
     ]}

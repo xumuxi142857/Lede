@@ -4,14 +4,18 @@ import {
   BookOpen,
   BookText,
   ChevronRight,
+  Copy,
   FileText,
   FolderMinus,
   HelpCircle,
+  LayoutList,
   Loader2,
   Plus,
+  RefreshCw,
   RotateCw,
   Search,
   SlidersHorizontal,
+  Table2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,8 +24,11 @@ import type {
   Collection,
   ParseJob,
   LibraryCounts,
+  LibraryFacets,
   ModelStatus,
   Paper,
+  PaperCard,
+  PaperRole,
   ReadingStatus,
   SearchHit,
   StarLevel,
@@ -30,11 +37,20 @@ import type {
 } from '../api/types';
 import { LibraryUpdateBanner } from '../components/updates/UpdateNotices';
 import { CollectionNoteCard } from '../components/library/CollectionNoteCard';
+import { ComparisonMatrix } from '../components/library/ComparisonMatrix';
+import { InlinePaperTags } from '../components/library/InlinePaperTags';
 import { collectionColorHex } from '../components/library/collectionColors';
 import { LibrarySidebar, type LibraryFilter } from '../components/library/LibrarySidebar';
 import { PaperStars, StarFilter } from '../components/library/PaperStars';
 import { PaperResources } from '../components/library/PaperResources';
 import { PaperMetaDrawer } from '../components/library/PaperMetaDrawer';
+import {
+  DEFAULT_MATRIX_COLUMNS,
+  sanitizeMatrixColumns,
+  type MatrixColumnId,
+} from '../components/knowledge/matrixExport';
+import { PAPER_ROLE_META, PAPER_ROLE_ORDER, paperRoleLabel } from '../components/knowledge/researchCardMeta';
+import { DEFAULT_METADATA_OPTIONS } from '../components/library/MetadataChoices';
 import { ImportModal } from '../components/modals/ImportModal';
 import { flushNoteDrafts } from '../components/notes/useNoteDraft';
 import { flushReadingPositions } from '../components/reader/readingPosition';
@@ -47,7 +63,7 @@ import '../styles/paperResources.css';
 
 export interface OpenPaperOptions {
   vocabId?: string;
-  panel?: 'note' | 'highlights';
+  panel?: 'card' | 'note' | 'highlights';
   openPdf?: boolean;
   blockId?: string | null;
   title?: string;
@@ -121,6 +137,24 @@ export function LibraryPage({
   const [filter, setFilter] = useState<LibraryFilter>({ kind: 'all' });
   const [statusOverlay, setStatusOverlay] = useState<StatusOverlay>('all');
   const [starLevel, setStarLevel] = useState<StarLevel>(0);
+  const [venueFilter, setVenueFilter] = useState<string>('');
+  const [yearFilter, setYearFilter] = useState<number | null>(null);
+  const [roleFilter, setRoleFilter] = useState<PaperRole>('');
+  const [facets, setFacets] = useState<LibraryFacets>({ venues: [], years: [], roles: [], missing_metadata: 0 });
+  const [metadataDefaults, setMetadataDefaults] = useState(DEFAULT_METADATA_OPTIONS);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'matrix'>(() =>
+    localStorage.getItem('lede.libViewMode') === 'matrix' ? 'matrix' : 'list',
+  );
+  const [globalMatrixCols, setGlobalMatrixCols] = useState<MatrixColumnId[]>(() => {
+    try {
+      const raw = localStorage.getItem('lede.matrixCols');
+      return raw ? sanitizeMatrixColumns(JSON.parse(raw)) : [...DEFAULT_MATRIX_COLUMNS];
+    } catch {
+      return [...DEFAULT_MATRIX_COLUMNS];
+    }
+  });
   const showStarFilter = filter.kind === 'starred' || statusOverlay === 'starred';
   const [sort, setSort] = useState('created_desc');
   const [papers, setPapers] = useState<Paper[]>([]);
@@ -265,6 +299,10 @@ export function LibraryPage({
       status: effectiveStatus,
       starred: showStarFilter || undefined,
       star_level: showStarFilter ? starLevel : undefined,
+      venue_short: venueFilter || null,
+      year: yearFilter,
+      role: roleFilter || null,
+      include_card_evidence: viewMode === 'matrix',
       sort,
     };
     try {
@@ -274,6 +312,7 @@ export function LibraryPage({
       setTotal(result.total);
       setLastRead(result.continue_reading);
       setCounts(result.counts);
+      if (result.facets) setFacets(result.facets);
       if (pageIndex > 0 && pageIndex * PAGE_SIZE >= result.total) {
         setPageIndex(Math.max(0, Math.ceil(result.total / PAGE_SIZE) - 1));
         return;
@@ -294,7 +333,7 @@ export function LibraryPage({
     } finally {
       if (request === pageRequest.current) setLoading(false);
     }
-  }, [filter, statusOverlay, showStarFilter, starLevel, sort, pageIndex]);
+  }, [filter, statusOverlay, showStarFilter, starLevel, venueFilter, yearFilter, roleFilter, viewMode, sort, pageIndex]);
   const currentPageLoader = useRef(loadPage);
   currentPageLoader.current = loadPage;
 
@@ -322,11 +361,20 @@ export function LibraryPage({
 
   useEffect(() => {
     loadSidebar().catch(() => {});
+    api.getSettings().then((s) => {
+      if (s.metadata) {
+        setMetadataDefaults({
+          online_metadata: s.metadata.auto_online_metadata,
+          llm_metadata: s.metadata.auto_llm_metadata,
+        });
+      }
+    }).catch(() => {});
   }, [loadSidebar, refreshSignal]);
 
   useEffect(() => {
     resultsRef.current?.scrollTo({ top: 0 });
-  }, [filter, sort, statusOverlay, starLevel, pageIndex, query]);
+    setSelectedIds(new Set());
+  }, [filter, sort, statusOverlay, starLevel, venueFilter, yearFilter, roleFilter, pageIndex, query, viewMode]);
 
   // One small status request at a time. Re-fetch only the current page at job boundaries.
   useEffect(() => {
@@ -389,10 +437,75 @@ export function LibraryPage({
     [collections, filter],
   );
 
-  // Close topic note panel when leaving collections or switching to a collection with no note.
+  // Close topic note panel when leaving collections and sync collection's default matrix view.
   useEffect(() => {
-    if (!activeCollection) setNoteCardOpen(false);
-  }, [activeCollection]);
+    if (!activeCollection) {
+      setNoteCardOpen(false);
+    } else if (activeCollection.matrix_config?.default_view) {
+      setViewMode(activeCollection.matrix_config.default_view);
+    }
+  }, [activeCollection?.id]);
+
+  const activeMatrixColumns = useMemo<MatrixColumnId[]>(() => {
+    if (activeCollection?.matrix_config?.columns?.length) {
+      return sanitizeMatrixColumns(activeCollection.matrix_config.columns);
+    }
+    return globalMatrixCols;
+  }, [activeCollection, globalMatrixCols]);
+
+  const handleChangeViewMode = (next: 'list' | 'matrix') => {
+    setViewMode(next);
+    localStorage.setItem('lede.libViewMode', next);
+    if (activeCollection) {
+      const colId = activeCollection.id;
+      const nextCfg = { ...(activeCollection.matrix_config ?? {}), default_view: next };
+      setCollections((prev) => prev.map((c) => (c.id === colId ? { ...c, matrix_config: nextCfg } : c)));
+      void api.updateCollection(colId, { matrix_config: nextCfg }).catch(() => {});
+    }
+  };
+
+  const handleMatrixColumnsChange = (cols: MatrixColumnId[]) => {
+    if (activeCollection) {
+      const colId = activeCollection.id;
+      const nextCfg = { ...(activeCollection.matrix_config ?? {}), columns: cols };
+      setCollections((prev) => prev.map((c) => (c.id === colId ? { ...c, matrix_config: nextCfg } : c)));
+      void api.updateCollection(colId, { matrix_config: nextCfg }).catch(() => {});
+    } else {
+      setGlobalMatrixCols(cols);
+      localStorage.setItem('lede.matrixCols', JSON.stringify(cols));
+    }
+  };
+
+  const handleSaveMatrixCell = async (
+    paperId: string,
+    patch: { one_liner?: string; reading_status?: ReadingStatus; card?: Partial<PaperCard>; tags?: string[] },
+  ) => {
+    const updated = await api.updatePaper(paperId, patch);
+    setPapers((prev) =>
+      prev.map((p) => (p.id === paperId ? { ...updated, card_evidence: p.card_evidence } : p)),
+    );
+    setSearchHits((prev) =>
+      prev?.map((hit) =>
+        hit.paper.id === paperId
+          ? { ...hit, paper: { ...updated, card_evidence: hit.paper.card_evidence } }
+          : hit,
+      ) ?? null,
+    );
+    if (patch.tags !== undefined) {
+      loadSidebar().catch(() => {});
+    }
+  };
+
+  const allTagNames = useMemo(() => tags.map((tg) => tg.name), [tags]);
+
+  const handleWriteMatrixToCollectionNote = async (markdown: string) => {
+    if (!activeCollection) return;
+    const existing = (activeCollection.note_md ?? '').trim();
+    const nextNote = existing ? `${existing}\n\n${markdown.trim()}` : markdown.trim();
+    await handleSaveCollectionNote(activeCollection.id, nextNote);
+    setNoteCardOpen(true);
+    showToast(zh ? '已将对比矩阵写入专栏笔记' : 'Matrix appended to collection note');
+  };
 
   const collectionBreadcrumbs = useMemo(() => {
     if (!activeCollection) return [];
@@ -460,8 +573,7 @@ export function LibraryPage({
   const uploadDroppedFiles = async (files: File[], collectionId: string | null) => {
     setWindowDrag(false);
     try {
-      // Drag-and-drop is always local. Network enrichment requires the explicit import controls.
-      const result = await api.uploadPdfs(files, collectionId);
+      const result = await api.uploadPdfs(files, collectionId, false, metadataDefaults);
       if (result.items.length) handleImported(result.items.length);
       if (result.duplicates.length || result.errors.length) {
         setDroppedBatch({ files, collectionId, result });
@@ -471,6 +583,83 @@ export function LibraryPage({
       showToast(String(err));
       setDroppedBatch({ files, collectionId });
       setImportOpen(true);
+    }
+  };
+
+  const toggleSelectPaper = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    const ids = displayRows.map((h) => h.paper.id);
+    if (ids.length > 0 && ids.every((id) => selectedIds.has(id))) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(ids));
+    }
+  };
+
+  const handleBatchRefreshMissing = async (ids?: string[]) => {
+    if (batchBusy) return;
+    setBatchBusy(true);
+    try {
+      const res = await api.batchRefreshMetadata(
+        ids && ids.length > 0
+          ? { paper_ids: ids, online_metadata: metadataDefaults.online_metadata, llm_metadata: metadataDefaults.llm_metadata }
+          : { missing_only: true, online_metadata: metadataDefaults.online_metadata, llm_metadata: metadataDefaults.llm_metadata },
+      );
+      const n = res.queued || res.paper_ids.length;
+      showToast(
+        n > 0
+          ? (zh ? `已开始补全 ${n} 篇论文题录` : `Refreshing metadata for ${n} papers`)
+          : (zh ? '没有需要补全题录的论文' : 'No papers need metadata refresh'),
+      );
+      if (ids?.length) setSelectedIds(new Set());
+      await loadPage();
+    } catch (err) {
+      showToast(String(err));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchApply = async (patch: {
+    reading_status?: ReadingStatus;
+    role?: PaperRole;
+    add_collection_id?: string;
+  }) => {
+    const ids = Array.from(selectedIds);
+    if (!ids.length || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      const res = await api.batchUpdatePapers({ paper_ids: ids, ...patch });
+      showToast(zh ? `已更新 ${res.updated} 篇论文` : `Updated ${res.updated} papers`);
+      setSelectedIds(new Set());
+      await loadAll();
+    } catch (err) {
+      showToast(String(err));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchCopyBibtex = async () => {
+    const ids = Array.from(selectedIds);
+    if (!ids.length || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      const res = await api.exportBibtex(ids);
+      await navigator.clipboard.writeText(res.bibtex);
+      showToast(zh ? `已复制 ${res.count} 条 BibTeX 引用` : `Copied ${res.count} BibTeX entries`);
+    } catch (err) {
+      showToast(String(err));
+    } finally {
+      setBatchBusy(false);
     }
   };
 
@@ -757,6 +946,40 @@ export function LibraryPage({
                     )}
                   </button>
                 )}
+                {counts.total > 0 && !query.trim() && (
+                  <div
+                    role="group"
+                    aria-label={zh ? '书库视图' : 'Library view'}
+                    className="ml-1 inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-[12px]"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === 'list'}
+                      onClick={() => handleChangeViewMode('list')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+                        viewMode === 'list'
+                          ? 'bg-[var(--elevated)] font-medium text-[var(--ink)] shadow-[var(--shadow-sm)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <LayoutList className="h-3.5 w-3.5" />
+                      {zh ? '列表' : 'List'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === 'matrix'}
+                      onClick={() => handleChangeViewMode('matrix')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+                        viewMode === 'matrix'
+                          ? 'bg-[var(--elevated)] font-medium text-[var(--ink)] shadow-[var(--shadow-sm)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <Table2 className="h-3.5 w-3.5" />
+                      {zh ? '对比矩阵' : 'Matrix'}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -862,6 +1085,92 @@ export function LibraryPage({
                 setPageIndex(0);
                 setStarLevel(level);
               }} />}
+
+              {(facets.venues.length > 0 || facets.years.length > 0 || counts.total > 0) && (
+                <span className="mx-0.5 h-4 w-px bg-[var(--border)]" aria-hidden="true" />
+              )}
+
+              {facets.venues.length > 0 && (
+                <select
+                  aria-label={zh ? '按出处筛选' : 'Filter by venue'}
+                  value={venueFilter}
+                  onChange={(e) => { setPageIndex(0); setVenueFilter(e.target.value); }}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors focus:border-[var(--accent)] focus:outline-none ${
+                    venueFilter
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <option value="">{zh ? '全部出处' : 'All venues'}</option>
+                  {facets.venues.map((v) => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
+              )}
+
+              {facets.years.length > 0 && (
+                <select
+                  aria-label={zh ? '按年份筛选' : 'Filter by year'}
+                  value={yearFilter ?? ''}
+                  onChange={(e) => { setPageIndex(0); setYearFilter(e.target.value ? Number(e.target.value) : null); }}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11.5px] tabular-nums transition-colors focus:border-[var(--accent)] focus:outline-none ${
+                    yearFilter
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <option value="">{zh ? '全部年份' : 'All years'}</option>
+                  {facets.years.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              )}
+
+              <select
+                aria-label={zh ? '按课题角色筛选' : 'Filter by role'}
+                value={roleFilter}
+                onChange={(e) => { setPageIndex(0); setRoleFilter(e.target.value as PaperRole); }}
+                className={`rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors focus:border-[var(--accent)] focus:outline-none ${
+                  roleFilter
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <option value="">{zh ? '全部角色' : 'All roles'}</option>
+                {PAPER_ROLE_ORDER.map((r) => (
+                  <option key={r} value={r}>{paperRoleLabel(r, lang)}</option>
+                ))}
+              </select>
+
+              {(venueFilter || yearFilter || roleFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageIndex(0);
+                    setVenueFilter('');
+                    setYearFilter(null);
+                    setRoleFilter('');
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11.5px] text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+                >
+                  <X className="h-3 w-3" />
+                  {zh ? '重置' : 'Reset'}
+                </button>
+              )}
+
+              {facets.missing_metadata > 0 && (
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => void handleBatchRefreshMissing()}
+                  title={zh ? '自动从首页页眉、文件名及免费学术库补全缺少出处/年份/作者的论文' : 'Auto-fill missing venue, year, and authors'}
+                  className="ml-auto inline-flex items-center gap-1 rounded-full border border-[var(--accent-ring)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--shell-hover)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${batchBusy ? 'animate-spin' : ''}`} />
+                  {zh ? `补全缺失题录 (${facets.missing_metadata})` : `Fill missing metadata (${facets.missing_metadata})`}
+                </button>
+              )}
+
               <button
                 type="button"
                 className="library-tip-toggle"
@@ -991,6 +1300,9 @@ export function LibraryPage({
                   setStatusOverlay('all');
                   setPageIndex(0);
                   setStarLevel(0);
+                  setVenueFilter('');
+                  setYearFilter(null);
+                  setRoleFilter('');
                   setFilter({ kind: 'all' });
                 }}
                 className="mt-3 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
@@ -998,17 +1310,38 @@ export function LibraryPage({
                 {t.library.clearFilter}
               </button>
             </div>
+          ) : viewMode === 'matrix' && !query.trim() ? (
+            <ComparisonMatrix
+              papers={papers}
+              allTags={allTagNames}
+              scopeTitle={headingLabel()}
+              columns={activeMatrixColumns}
+              onColumnsChange={handleMatrixColumnsChange}
+              onOpenPaper={onOpenPaper}
+              onSaveCell={handleSaveMatrixCell}
+              onWriteToCollectionNote={activeCollection ? handleWriteMatrixToCollectionNote : undefined}
+            />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] border-collapse text-left">
+              <table className="w-full min-w-[820px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-[var(--border)] text-[11.5px] font-medium tracking-[0.04em] whitespace-nowrap uppercase text-[var(--ink-faint)]">
+                    <th className="w-7 py-2.5 pr-1">
+                      <input
+                        type="checkbox"
+                        aria-label={zh ? '全选本页论文' : 'Select all visible papers'}
+                        checked={displayRows.length > 0 && displayRows.every((h) => selectedIds.has(h.paper.id))}
+                        onChange={toggleSelectAllVisible}
+                        className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
+                      />
+                    </th>
                     <th className="w-25 py-2.5 pr-1" aria-label={t.nav.starred} />
                     <th className="py-2.5 pr-5">{t.library.colTitle}</th>
                     <th className="w-32 py-2.5 pr-3">{t.library.colFirstAuthor}</th>
                     <th className="w-24 py-2.5 pr-3">{t.library.colVenue}</th>
                     <th className="w-14 py-2.5 pr-3">{t.library.colYear}</th>
                     <th className="w-22 py-2.5 pr-2">{t.library.colStatus}</th>
+                    <th className="w-44 py-2.5 pr-2">{zh ? '标签' : 'Tags'}</th>
                     <th className={filter.kind === 'collection' ? 'w-22' : 'w-15'} />
                   </tr>
                 </thead>
@@ -1041,6 +1374,19 @@ export function LibraryPage({
                             paper.parse_error_code !== 'PDF_MISSING' ? 'cursor-pointer hover:bg-[var(--surface-subtle)]' : 'opacity-90'
                           } ${isExpanded ? 'bg-[var(--surface-subtle)]/40' : ''}`}
                         >
+                          <td className="py-3.5 pr-1 align-top" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`${zh ? '选择' : 'Select'} ${paper.title}`}
+                              checked={selectedIds.has(paper.id)}
+                              onChange={() => toggleSelectPaper(paper.id)}
+                              className={`mt-1 h-3.5 w-3.5 rounded accent-[var(--accent)] transition-opacity ${
+                                selectedIds.size > 0 || selectedIds.has(paper.id)
+                                  ? 'opacity-100'
+                                  : 'opacity-25 group-hover:opacity-100 focus:opacity-100'
+                              }`}
+                            />
+                          </td>
                           <td className="py-3.5 pr-1 align-top">
                             <div className="mt-0.5 flex items-center gap-0.5">
                               <button
@@ -1072,6 +1418,17 @@ export function LibraryPage({
                               >
                                 {paper.title}
                               </button>
+                              {paper.card?.role && PAPER_ROLE_META[paper.card.role] && (
+                                <span
+                                  className="mt-0.5 shrink-0 rounded-full border px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-[var(--ink)]"
+                                  style={{
+                                    backgroundColor: PAPER_ROLE_META[paper.card.role].bgVar,
+                                    borderColor: PAPER_ROLE_META[paper.card.role].borderVar,
+                                  }}
+                                >
+                                  {paperRoleLabel(paper.card.role, lang)}
+                                </span>
+                              )}
                               {paper.arxiv_id && /v\d+$/i.test(paper.arxiv_id) && (
                                 <span className="shrink-0 text-[11px] text-[var(--ink-muted)]" title={'arXiv ' + paper.arxiv_id}>
                                   {paper.arxiv_id.match(/v\d+$/i)?.[0]}
@@ -1090,11 +1447,6 @@ export function LibraryPage({
                               </p>
                             )}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
-                              {paper.tags.map((tg) => (
-                                <span key={tg} className="rounded bg-[var(--shell)] px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)]">
-                                  #{tg}
-                                </span>
-                              ))}
                               {!isExpanded && resources}
                             </div>
                             {parseBadge(paper)}
@@ -1128,6 +1480,19 @@ export function LibraryPage({
                             >
                               {statusPill(paper.reading_status)}
                             </button>
+                          </td>
+                          <td className="py-3.5 pr-2 align-top">
+                            <InlinePaperTags
+                              paperTitle={paper.title}
+                              tags={paper.tags}
+                              allTags={allTagNames}
+                              onSaveTags={(nextTags) => handleSaveMatrixCell(paper.id, { tags: nextTags })}
+                              onSelectTag={(tg) => {
+                                setQuery('');
+                                setPageIndex(0);
+                                setFilter({ kind: 'tag', name: tg });
+                              }}
+                            />
                           </td>
                           <td className="py-3.5 align-top text-right">
                             <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
@@ -1171,8 +1536,8 @@ export function LibraryPage({
                         </tr>
                         {isExpanded && (
                           <tr className="border-t-0 bg-[var(--surface-subtle)]/40">
-                            <td />
-                            <td colSpan={6} className="pt-2 pr-4 pb-3">{resources}</td>
+                            <td colSpan={2} />
+                            <td colSpan={7} className="pt-2 pr-4 pb-3">{resources}</td>
                           </tr>
                         )}
                       </Fragment>
@@ -1205,6 +1570,94 @@ export function LibraryPage({
         {windowDrag && (
           <div className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] backdrop-blur-xs">
             <p className="text-[16px] font-medium text-[var(--accent)]">{t.importModal.dropTitle}</p>
+          </div>
+        )}
+
+        {selectedIds.size > 0 && (
+          <div
+            role="region"
+            aria-label={zh ? '批量操作工具栏' : 'Batch actions'}
+            className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--elevated)]/96 px-3.5 py-2 text-[12px] shadow-[var(--shadow-dialog)] backdrop-blur-sm"
+          >
+            <span className="font-medium tabular-nums text-[var(--ink)]">
+              {zh ? `已选 ${selectedIds.size} 篇` : `${selectedIds.size} selected`}
+            </span>
+            <span className="h-4 w-px bg-[var(--border)]" />
+            <button
+              type="button"
+              disabled={batchBusy}
+              onClick={() => void handleBatchRefreshMissing(Array.from(selectedIds))}
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 font-medium text-[var(--accent)] hover:bg-[var(--shell-hover)] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${batchBusy ? 'animate-spin' : ''}`} />
+              {zh ? '补全题录' : 'Refresh meta'}
+            </button>
+            {collections.length > 0 && (
+              <select
+                aria-label={zh ? '批量加入专栏' : 'Add to collection'}
+                defaultValue=""
+                disabled={batchBusy}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  e.target.value = '';
+                  if (val) void handleBatchApply({ add_collection_id: val });
+                }}
+                className="min-w-[112px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[12px] text-[var(--ink-secondary)]"
+              >
+                <option value="">{zh ? '加入专栏…' : 'Add to collection…'}</option>
+                {collections.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            )}
+            <select
+              aria-label={zh ? '批量设置阅读状态' : 'Set reading status'}
+              defaultValue=""
+              disabled={batchBusy}
+              onChange={(e) => {
+                const val = e.target.value as ReadingStatus | '';
+                e.target.value = '';
+                if (val) void handleBatchApply({ reading_status: val });
+              }}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[12px] text-[var(--ink-secondary)]"
+            >
+              <option value="">{zh ? '改状态…' : 'Status…'}</option>
+              <option value="unread">{t.library.statusUnread}</option>
+              <option value="reading">{t.library.statusReading}</option>
+              <option value="done">{t.library.statusDone}</option>
+            </select>
+            <select
+              aria-label={zh ? '批量设置课题角色' : 'Set research role'}
+              defaultValue=""
+              disabled={batchBusy}
+              onChange={(e) => {
+                const val = e.target.value as PaperRole;
+                e.target.value = '';
+                if (val) void handleBatchApply({ role: val });
+              }}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[12px] text-[var(--ink-secondary)]"
+            >
+              <option value="">{zh ? '设角色…' : 'Role…'}</option>
+              {PAPER_ROLE_ORDER.map((r) => (
+                <option key={r} value={r}>{paperRoleLabel(r, lang)}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={batchBusy}
+              onClick={() => void handleBatchCopyBibtex()}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] disabled:opacity-50"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              BibTeX
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="rounded-lg px-2 py-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+            >
+              {zh ? '取消' : 'Clear'}
+            </button>
           </div>
         )}
 

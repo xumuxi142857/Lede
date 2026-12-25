@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
 
-type Entry = { key: string; title: string; attachment?: boolean };
+type Entry = { key: string; title: string; attachment?: boolean; meta?: Record<string, unknown> | null };
 
-export function ZoteroPicker({ onPick }: { onPick: (file: File) => void }) {
+export function ZoteroPicker({ onPick }: { onPick: (file: File, meta?: Record<string, unknown> | null) => void }) {
   const zh = useI18n().lang === 'zh';
   const [query, setQuery] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [parent, setParent] = useState('');
+  const [parentMeta, setParentMeta] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -30,14 +31,17 @@ export function ZoteroPicker({ onPick }: { onPick: (file: File) => void }) {
       if (action === 'pick') {
         const title = (parent || entry!.title).replace(/[\\/:*?"<>|]/g, '-').replace(/\.pdf$/i, '').slice(0, 120);
         const blob = await res.blob();
-        onPick(new File([blob], (title || entry!.key) + '.pdf', { type: 'application/pdf' }));
+        const carriedMeta = parentMeta ?? entry?.meta ?? null;
+        onPick(new File([blob], (title || entry!.key) + '.pdf', { type: 'application/pdf' }), carriedMeta);
         setEntries([]);
         setParent('');
+        setParentMeta(null);
         return;
       }
       const { items }: { items: Entry[] } = await res.json();
       setEntries(items);
       setParent(action === 'list' ? entry!.title : '');
+      setParentMeta(action === 'list' ? (entry?.meta ?? null) : null);
       if (!items.length) setError(zh ? '未找到匹配的条目或 PDF 附件。' : 'No matching items or PDF attachments.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Zotero unavailable');

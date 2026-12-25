@@ -14,8 +14,10 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import FRONTEND_DIST_DIR, AppConfig, load_config, safe_resolve
 from .db import Database
-from .routers import annotations, backup, collections, library, model, papers, search, settings, translate, vocab, zotero
+from .routers import annotations, backup, collections, library, model, papers, search, settings, sync, translate, vocab, zotero
 from .services.backup import recover_interrupted_restore
+from .services.cloud_sync import CloudSync
+from .services.github_sync import GitHubSync
 from .services.job_queue import ParseJobQueue
 from .services.layout_detector import LayoutDetector
 from .services.llm_client import LLMClient
@@ -131,9 +133,13 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
             yield
         finally:
             await job_queue.stop()
+            await asyncio.to_thread(_app.state.github_sync.on_exit)
+            _app.state.cloud_sync.close()
 
     app = FastAPI(title="Lede", version=__version__, lifespan=lifespan)
     app.state.services = services
+    app.state.github_sync = GitHubSync(cfg, db)
+    app.state.cloud_sync = CloudSync(cfg, db)
     app.add_middleware(LibrarySnapshotGate)
 
     # Strict loopback CORS for Vite local development server only.
@@ -165,6 +171,8 @@ def create_app(config: AppConfig | None = None, frontend_dist: Path = FRONTEND_D
         settings.router,
         model.router,
         backup.router,
+        sync.router,
+        sync.cloud_router,
     ):
         app.include_router(r, prefix="/api")
 
