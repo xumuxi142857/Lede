@@ -74,6 +74,11 @@
   color: var(--ink-secondary);
   text-overflow: ellipsis;
 }
+.vocab-filters select {
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 38px;
+}
 .vocab-search { color: var(--ink-muted); }
 .vocab-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .vocab-search input { min-width: 0; flex: 1; outline: none; color: var(--ink); }
@@ -236,6 +241,14 @@
 .vocab .vocab-levels { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px; }
 .vocab .vocab-levels button { font-size: 12px; min-height: 30px; padding: 4px 12px; border: 1px solid var(--border); }
 .vocab .vocab-levels button[aria-pressed=true] { border-color: var(--accent-ring); }
+.vocab .vocab-level-key {
+  font: 10px var(--font-mono);
+  opacity: 0.55;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  line-height: 1.3;
+}
 .vocab-variants { font: 12px var(--font-ui); color: var(--accent); }
 .vocab-alternate { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
 .vocab-alternate button:first-child { flex: 1; min-width: 0; padding: 12px 6px; display: grid; text-align: start; justify-content: start; }

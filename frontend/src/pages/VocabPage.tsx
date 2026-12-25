@@ -173,6 +173,14 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
         if (!event.repeat) setRevealed(id => id === current.id ? '' : current.id);
         return;
       }
+      if (current && el.tagName !== 'INPUT' && (event.key === '1' || event.key === '2' || event.key === '3')) {
+        const nextLevel = levels[Number(event.key) - 1];
+        if (nextLevel) {
+          event.preventDefault();
+          void setMastery(nextLevel);
+        }
+        return;
+      }
       const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
       if (direction && entries[index + direction]) {
         event.preventDefault();
@@ -328,8 +336,9 @@ export function VocabPage({ initialPaperId = null, initialVocabId, navSeq, backT
                 </div>
 
                 <div className="vocab-levels" role="group" aria-label={v.mastery}>
-                  {levels.map(key => <button key={key} disabled={saving} aria-pressed={current.mastery === key}
-                    onClick={() => void setMastery(key)}>{v[key]}</button>)}
+                  {levels.map((key, idx) => <button key={key} disabled={saving} aria-pressed={current.mastery === key}
+                    title={`${v[key]} (${idx + 1})`}
+                    onClick={() => void setMastery(key)}>{v[key]}<kbd className="vocab-level-key">{idx + 1}</kbd></button>)}
                 </div>
                 {showMeaning && <VocabNote entry={current} onSaved={(id, note) => {
                   setEntries(prev => prev.map(e => e.id === id ? { ...e, note } : e));

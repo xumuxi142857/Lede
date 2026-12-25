@@ -22,7 +22,7 @@ export const zh = {
     settings: '设置',
   },
   library: {
-    searchPlaceholder: '搜索论文、笔记、高亮或批注…',
+    searchPlaceholder: '搜索论文、笔记或批注…',
     importPdf: '导入论文',
     sortNewest: '最近添加',
     sortUpdated: '最近更新',

@@ -893,9 +893,9 @@ export function LibraryPage({
       />
 
       {/* Primary gallery surface */}
-      <main className="relative flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
-        <header className="border-b border-[var(--border)] bg-[var(--surface)]/95 px-7 py-3.5 backdrop-blur-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <main className="lede-library-main relative flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
+        <header className="border-b border-[var(--border)] bg-[var(--surface)]/95 px-6 py-3 backdrop-blur-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0">
               {collectionBreadcrumbs.length > 1 && !query.trim() && (
                 <div className="mb-1 flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--ink-faint)]">
@@ -983,8 +983,8 @@ export function LibraryPage({
               </div>
             </div>
 
-            <div className="flex max-w-full flex-wrap items-center gap-2.5">
-              <div className="relative min-w-40 flex-1 sm:w-72 sm:flex-auto" hidden={!counts.total && !query}>
+            <div className="flex max-w-full flex-wrap items-center gap-2">
+              <div className="relative min-w-36 flex-1 sm:w-60 sm:flex-auto" hidden={!counts.total && !query}>
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-faint)]" />
                 <input
                   type="search"
@@ -1170,60 +1170,67 @@ export function LibraryPage({
                   {zh ? `补全缺失题录 (${facets.missing_metadata})` : `Fill missing metadata (${facets.missing_metadata})`}
                 </button>
               )}
-
-              <button
-                type="button"
-                className="library-tip-toggle"
-                aria-expanded={libGuideOpen}
-                aria-controls="library-tip"
-                onClick={() => setLibGuideOpen(!libGuideOpen)}
-              >
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                {libGuideOpen ? t.library.guideDismiss : t.library.guideTitle}
-              </button>
             </div>
           )}
-          {counts.total > 0 && !query.trim() && (
-            <div id="library-tip" className="library-tip" hidden={!libGuideOpen}>
+          {counts.total > 0 && !query.trim() && libGuideOpen && (
+            <div id="library-tip" className="library-tip">
               <p>{libraryTip}</p>
-              {showLlmGuide && (
-                <div className="inline-flex items-center gap-1">
+              <div className="inline-flex items-center gap-2">
+                {showLlmGuide && (
                   <button type="button" className="library-tip-link" onClick={() => onOpenSettings(true)}>
                     {t.library.llmGuideBtn}
                   </button>
-                  {onDismissLlmGuide && (
-                    <button
-                      type="button"
-                      onClick={onDismissLlmGuide}
-                      aria-label={t.library.dismissLlm}
-                      title={t.library.dismissLlm}
-                      className="rounded-md p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              )}
+                )}
+                {showLlmGuide && onDismissLlmGuide && (
+                  <button
+                    type="button"
+                    onClick={onDismissLlmGuide}
+                    aria-label={t.library.dismissLlm}
+                    title={t.library.dismissLlm}
+                    className="rounded-md p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLibGuideOpen(false)}
+                  aria-label={t.library.guideDismiss}
+                  title={t.library.guideDismiss}
+                  className="rounded-md p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
         </header>
         <LibraryUpdateBanner />
 
-        <div ref={resultsRef} className="lede-scroll flex-1 overflow-y-auto px-7 py-5">
+        <div ref={resultsRef} className="lede-scroll flex-1 overflow-y-auto px-6 py-4">
           {lastRead && filter.kind === 'all' && statusOverlay === 'all' && !query.trim() && !pageIndex && (
             <button type="button"
               onClick={() => onOpenPaper(lastRead.id, { title: lastRead.title })}
-              className="library-resume mb-4 flex w-full items-center gap-3 rounded-xl border border-[var(--border)] px-4 py-3 text-left">
-              <span className="library-bookmark" aria-hidden="true"><BookOpen size={17} /></span>
-              <span className="shrink-0 text-[12.5px] font-medium text-[var(--accent)]">{zh ? '继续阅读' : 'Continue reading'}</span>
+              className="library-resume relative mb-4 flex w-full items-center gap-3 overflow-hidden rounded-xl border border-[var(--border)] px-3.5 py-2.5 text-left">
+              <span className="library-bookmark" aria-hidden="true"><BookOpen size={15} /></span>
+              <span className="shrink-0 text-[12px] font-medium text-[var(--accent)]">{zh ? '继续阅读' : 'Continue'}</span>
               <span className="min-w-0 flex-1" style={{ fontFamily: 'var(--font-reading-serif)' }}>
-                <span className="block truncate text-[16px] font-medium">{lastRead.title}</span>
-                {lastRead.last_read_excerpt && <span className="mt-1 block truncate text-[14px] text-[var(--ink-muted)]">
+                <span className="block truncate text-[15px] font-medium text-[var(--ink)]">{lastRead.title}</span>
+                {lastRead.last_read_excerpt && <span className="mt-0.5 block truncate text-[12.5px] text-[var(--ink-muted)]" style={{ fontFamily: 'var(--font-ui)' }}>
                   {lastRead.last_read_excerpt}
                 </span>}
               </span>
-              <span className="text-[12px] tabular-nums text-[var(--ink-muted)]">{Math.round(lastRead.scroll_ratio * 100)}%</span>
+              <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--ink-muted)]">{Math.round(lastRead.scroll_ratio * 100)}%</span>
               <ChevronRight className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--border)]/45"
+              >
+                <span
+                  className="block h-full bg-[var(--accent)]/70"
+                  style={{ width: `${Math.max(2, Math.round(lastRead.scroll_ratio * 100))}%` }}
+                />
+              </span>
             </button>
           )}
           {activeCollection && noteCardOpen && !query.trim() && (
@@ -1323,7 +1330,7 @@ export function LibraryPage({
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] border-collapse text-left">
+              <table className="lede-library-table w-full border-collapse text-left">
                 <thead>
                   <tr className="border-b border-[var(--border)] text-[11.5px] font-medium tracking-[0.04em] whitespace-nowrap uppercase text-[var(--ink-faint)]">
                     <th className="w-7 py-2.5 pr-1">
@@ -1335,14 +1342,14 @@ export function LibraryPage({
                         className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
                       />
                     </th>
-                    <th className="w-25 py-2.5 pr-1" aria-label={t.nav.starred} />
-                    <th className="py-2.5 pr-5">{t.library.colTitle}</th>
-                    <th className="w-32 py-2.5 pr-3">{t.library.colFirstAuthor}</th>
-                    <th className="w-24 py-2.5 pr-3">{t.library.colVenue}</th>
-                    <th className="w-14 py-2.5 pr-3">{t.library.colYear}</th>
-                    <th className="w-22 py-2.5 pr-2">{t.library.colStatus}</th>
-                    <th className="w-44 py-2.5 pr-2">{zh ? '标签' : 'Tags'}</th>
-                    <th className={filter.kind === 'collection' ? 'w-22' : 'w-15'} />
+                    <th className="w-[88px] py-2.5 pr-1" aria-label={t.nav.starred} />
+                    <th className="min-w-[260px] py-2.5 pr-4">{t.library.colTitle}</th>
+                    <th className="lede-col-author w-28 py-2.5 pr-2.5">{t.library.colFirstAuthor}</th>
+                    <th className="w-20 py-2.5 pr-2.5">{t.library.colVenue}</th>
+                    <th className="w-13 py-2.5 pr-2.5">{t.library.colYear}</th>
+                    <th className="w-[74px] py-2.5 pr-2">{t.library.colStatus}</th>
+                    <th className="lede-col-tags w-36 py-2.5 pr-2">{zh ? '标签' : 'Tags'}</th>
+                    <th className={filter.kind === 'collection' ? 'w-20' : 'w-14'} />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -1374,7 +1381,7 @@ export function LibraryPage({
                             paper.parse_error_code !== 'PDF_MISSING' ? 'cursor-pointer hover:bg-[var(--surface-subtle)]' : 'opacity-90'
                           } ${isExpanded ? 'bg-[var(--surface-subtle)]/40' : ''}`}
                         >
-                          <td className="py-3.5 pr-1 align-top" onClick={(e) => e.stopPropagation()}>
+                          <td className="py-3 pr-1 align-top" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               aria-label={`${zh ? '选择' : 'Select'} ${paper.title}`}
@@ -1387,7 +1394,7 @@ export function LibraryPage({
                               }`}
                             />
                           </td>
-                          <td className="py-3.5 pr-1 align-top">
+                          <td className="py-3 pr-1 align-top">
                             <div className="mt-0.5 flex items-center gap-0.5">
                               <button
                                 type="button"
@@ -1409,18 +1416,18 @@ export function LibraryPage({
                               <PaperStars value={paper.star_level} onChange={level => setPaperStars(paper, level)} />
                             </div>
                           </td>
-                          <td className="py-3.5 pr-5 align-top">
-                            <div className="flex items-start gap-2">
+                          <td className="min-w-[260px] py-3 pr-4 align-top">
+                            <div className="leading-snug">
                               <button type="button"
                                 disabled={paper.parse_error_code === 'PDF_MISSING'}
-                                className="min-w-0 text-left text-[15px] leading-snug font-medium wrap-anywhere text-[var(--ink)] group-hover:text-[var(--accent)]"
+                                className="inline text-left text-[15px] leading-[1.42] font-medium break-words text-[var(--ink)] group-hover:text-[var(--accent)]"
                                 style={{ fontFamily: 'var(--font-reading-serif)' }}
                               >
                                 {paper.title}
                               </button>
                               {paper.card?.role && PAPER_ROLE_META[paper.card.role] && (
                                 <span
-                                  className="mt-0.5 shrink-0 rounded-full border px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-[var(--ink)]"
+                                  className="ml-1.5 inline-block align-middle rounded-full border px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-[var(--ink)]"
                                   style={{
                                     backgroundColor: PAPER_ROLE_META[paper.card.role].bgVar,
                                     borderColor: PAPER_ROLE_META[paper.card.role].borderVar,
@@ -1429,11 +1436,21 @@ export function LibraryPage({
                                   {paperRoleLabel(paper.card.role, lang)}
                                 </span>
                               )}
-                              {paper.arxiv_id && /v\d+$/i.test(paper.arxiv_id) && (
-                                <span className="shrink-0 text-[11px] text-[var(--ink-muted)]" title={'arXiv ' + paper.arxiv_id}>
-                                  {paper.arxiv_id.match(/v\d+$/i)?.[0]}
-                                </span>
-                              )}
+                            </div>
+                            {/* Compact inline author + tags fallback when container hides auxiliary columns */}
+                            <div className="lede-compact-meta mt-1 hidden flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--ink-muted)]">
+                              {paper.first_author && <span className="lede-compact-author hidden">{paper.first_author}</span>}
+                              <InlinePaperTags
+                                paperTitle={paper.title}
+                                tags={paper.tags}
+                                allTags={allTagNames}
+                                onSaveTags={(nextTags) => handleSaveMatrixCell(paper.id, { tags: nextTags })}
+                                onSelectTag={(tg) => {
+                                  setQuery('');
+                                  setPageIndex(0);
+                                  setFilter({ kind: 'tag', name: tg });
+                                }}
+                              />
                             </div>
                             {paper.one_liner && (
                               <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-[var(--ink-muted)]">
@@ -1451,25 +1468,33 @@ export function LibraryPage({
                             </div>
                             {parseBadge(paper)}
                           </td>
-                          <td className="py-3.5 pr-3 align-top text-[13px] text-[var(--ink-secondary)]">
-                            {paper.first_author || <span className="text-[var(--ink-faint)]">—</span>}
+                          <td className="lede-col-author py-3 pr-2.5 align-top text-[13px] text-[var(--ink-secondary)]">
+                            {paper.first_author ? (
+                              <span className="block max-w-[116px] truncate" title={paper.first_author}>
+                                {paper.first_author}
+                              </span>
+                            ) : (
+                              <span className="text-[var(--ink-faint)]">—</span>
+                            )}
                           </td>
-                          <td className="py-3.5 pr-3 align-top">
+                          <td className="py-3 pr-2.5 align-top whitespace-nowrap">
                             {paper.venue_short ? (
                               <span
-                                title={paper.venue}
-                                className="inline-block max-w-[112px] truncate rounded-md border border-[var(--border)] bg-[var(--elevated)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ink-secondary)]"
+                                title={paper.arxiv_id ? `${paper.venue || paper.venue_short} · arXiv:${paper.arxiv_id}` : paper.venue}
+                                className="inline-block max-w-[92px] truncate rounded-md border border-[var(--border)] bg-[var(--elevated)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ink-secondary)]"
                               >
-                                {paper.venue_short}
+                                {paper.venue_short === 'arXiv' && paper.arxiv_id && /v\d+$/i.test(paper.arxiv_id)
+                                  ? `arXiv ${paper.arxiv_id.match(/v\d+$/i)?.[0]}`
+                                  : paper.venue_short}
                               </span>
                             ) : (
                               <span className="text-[13px] text-[var(--ink-faint)]">—</span>
                             )}
                           </td>
-                          <td className="py-3.5 pr-3 align-top text-[13px] tabular-nums text-[var(--ink-muted)]">
+                          <td className="py-3 pr-2.5 align-top whitespace-nowrap text-[13px] tabular-nums text-[var(--ink-muted)]">
                             {paper.year ?? '—'}
                           </td>
-                          <td className="py-3.5 pr-2 align-top">
+                          <td className="py-3 pr-2 align-top whitespace-nowrap">
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1481,7 +1506,7 @@ export function LibraryPage({
                               {statusPill(paper.reading_status)}
                             </button>
                           </td>
-                          <td className="py-3.5 pr-2 align-top">
+                          <td className="lede-col-tags py-3 pr-2 align-top">
                             <InlinePaperTags
                               paperTitle={paper.title}
                               tags={paper.tags}
@@ -1494,7 +1519,7 @@ export function LibraryPage({
                               }}
                             />
                           </td>
-                          <td className="py-3.5 align-top text-right">
+                          <td className="py-3 align-top text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                               <button
                                 type="button"

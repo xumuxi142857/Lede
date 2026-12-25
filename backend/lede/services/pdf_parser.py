@@ -48,11 +48,16 @@ LIGATURE_MAP = str.maketrans(
 # Strictly unambiguous compound stems that should keep a hyphen across line wraps.
 # Never include bare syllables like "in", "re", "de", "co", "pre", "un", "ex", "sub", "uni".
 KEEP_HYPHEN_PREFIXES: dict[str, frozenset[str]] = {
+    "agent": frozenset({"ic", "s"}),
     "audio": frozenset(),
+    "behavior": frozenset({"al", "ally", "ism", "ist", "s"}),
+    "behaviour": frozenset({"al", "ally", "ism", "ist", "s"}),
     "belief": frozenset({"s"}),
     "closed": frozenset(),
+    "context": frozenset({"s", "ual", "ualize", "ualized", "ualizing", "ually"}),
     "cross": frozenset({"ed", "es", "ing"}),
     "decision": frozenset({"al", "s"}),
+    "domain": frozenset({"s"}),
     "double": frozenset({"d", "s"}),
     "dual": frozenset({"ity", "ism", "ly", "s"}),
     "emotion": frozenset({"al", "ally", "less", "s"}),
@@ -65,13 +70,17 @@ KEEP_HYPHEN_PREFIXES: dict[str, frozenset[str]] = {
     "frame": frozenset({"d", "s", "work", "works"}),
     "full": frozenset({"er", "est", "ness", "y"}),
     "goal": frozenset({"s"}),
+    "graph": frozenset({"ic", "ical", "ically", "ics", "s"}),
     "half": frozenset(),
     "high": frozenset({"er", "est", "light", "lighted", "lighting", "lights", "ly", "ness"}),
     "higher": frozenset(),
     "human": frozenset({"ism", "ist", "istic", "ities", "ity", "ize", "ly", "s"}),
+    "input": frozenset({"s", "ting"}),
+    "instruction": frozenset({"al", "s"}),
     "joint": frozenset({"ly", "s"}),
     "knowledge": frozenset({"able"}),
     "large": frozenset({"ly", "ness", "r", "st"}),
+    "layer": frozenset({"ed", "ing", "s"}),
     "left": frozenset(),
     "long": frozenset({"er", "est", "ing", "itude", "itudinal"}),
     "low": frozenset({"er", "ered", "ering", "ers", "est", "ly"}),
@@ -79,46 +88,74 @@ KEEP_HYPHEN_PREFIXES: dict[str, frozenset[str]] = {
     "mental": frozenset({"ity", "ly"}),
     "meta": frozenset({"bol", "bolic", "bolism", "data", "l", "llic", "phor", "phorical", "physical", "stasis"}),
     "modality": frozenset(),
+    "model": frozenset({"ed", "ing", "led", "ling", "s"}),
     "multi": frozenset({"ple", "ples", "pli", "plication", "plicative", "plicity", "plied", "plier", "plies", "ply", "plying", "tude"}),
     "multiple": frozenset({"s"}),
     "non": frozenset({"ce", "e", "entity", "pareil", "sense"}),
     "one": frozenset({"ness", "s"}),
     "open": frozenset({"ed", "er", "ing", "ings", "ly", "ness", "s"}),
+    "output": frozenset({"s", "ting"}),
     "perspective": frozenset({"s"}),
     "post": frozenset({"age", "al", "ed", "er", "erior", "eriors", "erity", "ing", "pone", "poned", "s", "ulate", "ulated", "ulates", "ure"}),
+    "prompt": frozenset({"ed", "er", "ing", "ly", "ness", "s"}),
     "pseudo": frozenset(),
     "quasi": frozenset(),
     "real": frozenset({"ism", "ist", "istic", "istically", "ities", "ity", "izable", "ization", "ize", "ized", "izes", "izing", "ly", "m", "ms"}),
+    "relation": frozenset({"al", "ally", "s", "ship", "ships"}),
     "right": frozenset({"ful", "ly", "s"}),
     "rubric": frozenset({"s"}),
+    "rule": frozenset({"d", "r", "rs", "s"}),
     "second": frozenset({"ary", "arily", "ly", "s"}),
     "self": frozenset({"ish", "less", "lessness"}),
+    "sequence": frozenset({"d", "r", "s"}),
     "short": frozenset({"age", "ages", "coming", "comings", "cut", "cuts", "en", "ened", "ening", "er", "est", "ly", "ness"}),
     "single": frozenset({"d", "s", "ton", "tons"}),
     "small": frozenset({"er", "est", "ness"}),
     "socio": frozenset({"logical", "logy"}),
+    "span": frozenset({"ned", "ning", "s"}),
     "state": frozenset({"d", "less", "ly", "ment", "ments", "s"}),
     "step": frozenset({"ped", "ping", "s", "wise"}),
+    "system": frozenset({"atic", "atically", "ic", "s"}),
+    "target": frozenset({"ed", "ing", "s"}),
     "task": frozenset({"ed", "ing", "s"}),
     "text": frozenset({"book", "books", "ile", "iles", "s", "ual", "ually", "ure", "ures"}),
     "third": frozenset({"ly", "s"}),
     "three": frozenset({"fold"}),
     "time": frozenset({"d", "less", "line", "lines", "ly", "r", "s", "stamp", "stamps"}),
     "token": frozenset({"ization", "ize", "ized", "izer", "izers", "s"}),
+    "trigger": frozenset({"ed", "ing", "s"}),
     "two": frozenset({"fold"}),
     "video": frozenset({"s"}),
     "vision": frozenset({"ary", "s"}),
     "visual": frozenset({"ization", "izations", "ize", "ized", "izes", "izing", "ly"}),
     "well": frozenset({"being", "ness", "s"}),
     "word": frozenset({"ed", "ing", "ings", "less", "s"}),
+    "world": frozenset({"ly", "s", "wide"}),
     "zero": frozenset({"ed", "es", "ing", "s"}),
 }
 
 CTRL_STRIP_RE = re.compile(r"[\x00\x01\x03-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
+BULLET_CHARS = frozenset("•●▪◦‣❖➢▸▹")
+BULLET_LINE_RE = re.compile(r"^([•●▪◦‣❖➢▸▹])\s*(.+)$", re.DOTALL)
+SUBCAPTION_RE = re.compile(r"^(?:\([a-z0-9]{1,3}\)|[a-z]\))(?:\s+\S|$)", re.IGNORECASE)
+MAIN_CAPTION_RE = re.compile(r"^(?:fig(?:ure)?|tab(?:le)?|alg(?:orithm)?)\.?\s*(?:\d+|[IVXLCDM]+)\b", re.IGNORECASE)
+MAIN_FIG_CAPTION_RE = re.compile(r"^(?:fig(?:ure)?)\.?\s*(?:\d+|[IVXLCDM]+)\b", re.IGNORECASE)
+TOC_HEADING_RE = re.compile(r"^(?:table\s+of\s+)?contents\s*$", re.IGNORECASE)
+TOC_DOT_LINE_RE = re.compile(r"^(.*?)\s*(?:\.\s*){3,}\s*(\d{1,4})\s*$")
+TOC_LABEL_RE = re.compile(
+    r"^((?:[IVXLCDM]+(?:-[A-Z]\d*)?)|(?:[A-Z](?:\.\d+)+)|(?:\d+(?:\.\d+)*\.?))\s+(.+)$"
+)
+PAGE1_AFFIL_FOOTNOTE_RE = re.compile(
+    r"\b(?:is|are)\s+with\s+(?:the\s+)?(?:Department|School|College|University|Institute|Faculty|Lab|Laboratory|National|Center|Centre|Academy)\b"
+    r"|\bCorresponding\s+author\b|\bManuscript\s+received\b|\bWork\s+done\s+(?:during|while)\b|\bEqual\s+contribution\b",
+    re.IGNORECASE,
+)
+
 MAX_CROP_SIDE = 2800
 CROP_RENDER_SCALE = 2.5
 CROP_PADDING_PX = 4
+PDF_PAGEOBJ_PATH = 2
 PDF_PAGEOBJ_IMAGE = 3
 
 
@@ -261,11 +298,31 @@ def _raised_marker(line: list[TextSpan], index: int) -> str | None:
     return None
 
 
-def compose_region_text(spans: list[TextSpan], *, raised_offsets: list[int] | None = None) -> str:
+def _group_spans_into_lines(spans: list[TextSpan]) -> tuple[list[list[TextSpan]], TextSpan | None]:
+    """Group spans into visual horizontal lines, separating an initial drop-cap if present."""
     if not spans:
-        return ""
-    # Group spans into horizontal visual lines by vertical center tolerance.
-    sorted_spans = sorted(spans, key=lambda s: ((s.box.y1 + s.box.y2) * 0.5, s.box.x1))
+        return [], None
+
+    drop_cap: TextSpan | None = None
+    working = list(spans)
+    if len(working) >= 4:
+        heights = sorted(s.box.height for s in working if s.box.height > 0)
+        median_h = heights[len(heights) // 2] if heights else 0.01
+        min_x = min(s.box.x1 for s in working)
+        min_y = min(s.box.y1 for s in working)
+        for idx, sp in enumerate(working):
+            if (
+                not sp.is_inline_img
+                and len(sp.text) == 1
+                and sp.text.isupper()
+                and sp.box.height >= max(0.016, median_h * 1.65)
+                and sp.box.x1 <= min_x + median_h * 1.5
+                and sp.box.y1 <= min_y + median_h * 0.65
+            ):
+                drop_cap = working.pop(idx)
+                break
+
+    sorted_spans = sorted(working, key=lambda s: ((s.box.y1 + s.box.y2) * 0.5, s.box.x1))
     lines: list[list[TextSpan]] = []
     for sp in sorted_spans:
         cy = (sp.box.y1 + sp.box.y2) * 0.5
@@ -286,43 +343,94 @@ def compose_region_text(spans: list[TextSpan], *, raised_offsets: list[int] | No
             lines.append([sp])
 
     lines.sort(key=lambda ln: min(x.box.y1 for x in ln))
-    rendered_lines: list[str] = []
-    raised: list[str] = []
     for ln in lines:
         ln.sort(key=lambda x: x.box.x1)
-        avg_h = max(0.008, sum(x.box.height for x in ln) / len(ln))
-        buf = ""
-        prev_box: NormBox | None = None
-        for index, sp in enumerate(ln):
-            if raised_offsets is not None and sp.text[:1].isdigit():
-                if pattern := _raised_marker(ln, index):
-                    raised.append(pattern)
-            if not sp.text:
-                continue
-            if not buf or prev_box is None:
-                buf = sp.text
+    return lines, drop_cap
+
+
+def _render_visual_line(
+    ln: list[TextSpan],
+    *,
+    drop_cap: TextSpan | None = None,
+    collect_raised: list[str] | None = None,
+) -> str:
+    avg_h = max(0.008, sum(x.box.height for x in ln) / len(ln))
+    buf = ""
+    prev_box: NormBox | None = None
+    prev_is_img = False
+    for index, sp in enumerate(ln):
+        if collect_raised is not None and sp.text[:1].isdigit():
+            if pattern := _raised_marker(ln, index):
+                collect_raised.append(pattern)
+        if not sp.text:
+            continue
+        if not buf or prev_box is None:
+            buf = sp.text
+        else:
+            gap = sp.box.x1 - prev_box.x2
+            ref_h = max(avg_h, prev_box.height, sp.box.height)
+            # Standalone soft-hyphen sentinel right after a line-end stem never takes a leading space.
+            is_trailing_hyphen = sp.text == SOFT_HYPHEN_MARK and gap < ref_h * 0.45
+            # LaTeX \textsc{} small-caps switches (e.g. "P" + "ICTURE") have tighter height and kerning gap.
+            is_small_caps_join = (
+                bool(re.search(r"(?:^|[^A-Za-z])[A-Z]$", buf))
+                and sp.text[0].isupper()
+                and sp.box.height < prev_box.height * 0.94
+                and gap < ref_h * 0.36
+            )
+            # Keep crisp breathing space between inline formula crops and adjacent words.
+            needs_inline_img_space = (
+                (sp.is_inline_img and buf[-1].isalnum())
+                or (prev_is_img and sp.text[0].isalnum())
+            ) and gap > -ref_h * 0.08
+            if (
+                not needs_inline_img_space
+                and (buf.endswith(SOFT_HYPHEN_MARK) or is_trailing_hyphen or is_small_caps_join or gap < ref_h * 0.25)
+            ):
+                buf += sp.text
             else:
-                gap = sp.box.x1 - prev_box.x2
-                ref_h = max(avg_h, prev_box.height, sp.box.height)
-                # Standalone soft-hyphen sentinel right after a line-end stem never takes a leading space.
-                is_trailing_hyphen = sp.text == SOFT_HYPHEN_MARK and gap < ref_h * 0.45
-                # LaTeX \textsc{} small-caps switches (e.g. "P" + "ICTURE") have tighter height and kerning gap.
-                is_small_caps_join = (
-                    bool(re.search(r"(?:^|[^A-Za-z])[A-Z]$", buf))
-                    and sp.text[0].isupper()
-                    and sp.box.height < prev_box.height * 0.94
-                    and gap < ref_h * 0.36
-                )
-                if buf.endswith(SOFT_HYPHEN_MARK) or is_trailing_hyphen or is_small_caps_join or gap < ref_h * 0.25:
-                    buf += sp.text
-                else:
-                    buf += " " + sp.text
-            prev_box = sp.box
-        rendered_lines.append(buf)
+                buf += " " + sp.text
+        prev_box = sp.box
+        prev_is_img = sp.is_inline_img
+
+    if drop_cap is not None and buf:
+        first_sp = ln[0]
+        gap = first_sp.box.x1 - drop_cap.box.x2
+        m_first = re.match(r"^([A-Za-z]+)(.*)$", buf, re.DOTALL)
+        if m_first:
+            head, tail = m_first.group(1), m_first.group(2)
+            # Standalone single-letter drop-cap word ("A comprehensive...", "I have...") keeps a space.
+            if drop_cap.text in ("A", "I") and head[0].islower() and gap >= avg_h * 0.45 and len(head) >= 3:
+                buf = f"{drop_cap.text} {buf}"
+            elif len(head) >= 2 and head[0].isupper() and head[1].islower():
+                # IEEE \IEEEPARstart{E}{Vent} -> "Event"
+                buf = f"{drop_cap.text}{head[0].lower()}{head[1:]}{tail}"
+            elif len(head) >= 2 and head.isupper() and first_sp.box.height < avg_h * 0.96:
+                # LaTeX small-caps drop-cap remainder (e.g. "E" + "VENT") -> "Event"
+                buf = f"{drop_cap.text}{head.lower()}{tail}"
+            else:
+                buf = f"{drop_cap.text}{buf}"
+        else:
+            buf = f"{drop_cap.text}{buf}"
+    return buf
+
+
+def compose_region_text(spans: list[TextSpan], *, raised_offsets: list[int] | None = None) -> str:
+    if not spans:
+        return ""
+    lines, drop_cap = _group_spans_into_lines(spans)
+    if not lines:
+        return drop_cap.text if drop_cap else ""
+    rendered_lines: list[str] = []
+    raised: list[str] | None = [] if raised_offsets is not None else None
+    for idx, ln in enumerate(lines):
+        rendered_lines.append(
+            _render_visual_line(ln, drop_cap=drop_cap if idx == 0 else None, collect_raised=raised)
+        )
     text = join_lines_with_dehyphenation(rendered_lines)
     # Locate the marker after whitespace normalization and dehyphenation.
     # Ambiguous matches are safer left alone. JS offsets count UTF-16 units.
-    if raised_offsets is not None:
+    if raised_offsets is not None and raised:
         for pattern in raised:
             matches = list(re.finditer(pattern, text))
             if len(matches) == 1:
@@ -338,7 +446,137 @@ def infer_heading_level(text: str, label: str) -> int:
     if m:
         depth = m.group(1).count(".") + 1
         return max(1, min(3, depth))
+    # IEEE Roman-numeral top-level sections ("I. INTRODUCTION", "II. TASKS & TAXONOMY")
+    if re.match(r"^(?:X{0,2}(?:IX|IV|V?I{1,3}))\.?\s+\S", stripped):
+        return 1
+    # IEEE lettered subsections ("A. Text-based EE", "B. Multimodal EE")
+    if re.match(r"^[A-Z]\.\s+\S", stripped):
+        return 2
     return 1
+
+
+def _extract_spans_from_chars(textpage, page_w: float, page_h: float) -> list[TextSpan]:
+    import pypdfium2.raw as pdfium_c
+
+    n_chars = textpage.count_chars()
+    if n_chars <= 0:
+        return []
+
+    spans: list[TextSpan] = []
+    cur_chars: list[str] = []
+    cur_x1 = cur_y1 = 1.0
+    cur_x2 = cur_y2 = 0.0
+    prev_box: NormBox | None = None
+
+    def _flush() -> None:
+        nonlocal cur_chars, cur_x1, cur_y1, cur_x2, cur_y2, prev_box
+        if cur_chars and cur_x2 > cur_x1 and cur_y2 > cur_y1:
+            txt = "".join(cur_chars).strip()
+            if txt:
+                spans.append(TextSpan(text=txt, box=NormBox(cur_x1, cur_y1, cur_x2, cur_y2)))
+        cur_chars = []
+        cur_x1 = cur_y1 = 1.0
+        cur_x2 = cur_y2 = 0.0
+        prev_box = None
+
+    ci = 0
+    while ci < n_chars:
+        char_idx = ci
+        code = int(pdfium_c.FPDFText_GetUnicode(textpage.raw, ci))
+        ci += 1
+        if code <= 0:
+            continue
+        if 0xD800 <= code <= 0xDBFF and ci < n_chars:
+            low = int(pdfium_c.FPDFText_GetUnicode(textpage.raw, ci))
+            if 0xDC00 <= low <= 0xDFFF:
+                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                ci += 1
+        ch = chr(code).translate(LIGATURE_MAP)
+        ch = CTRL_STRIP_RE.sub("", ch)
+        if not ch:
+            continue
+        if ch.isspace():
+            _flush()
+            continue
+
+        left, bottom, right, top = textpage.get_charbox(char_idx)
+        nx1 = max(0.0, min(1.0, left / page_w))
+        nx2 = max(0.0, min(1.0, right / page_w))
+        ny1 = max(0.0, min(1.0, 1.0 - top / page_h))
+        ny2 = max(0.0, min(1.0, 1.0 - bottom / page_h))
+        box = NormBox(nx1, ny1, nx2, ny2)
+
+        if ch == SOFT_HYPHEN_MARK:
+            if cur_chars:
+                cur_chars.append(ch)
+                if box.width > 0:
+                    cur_x2 = max(cur_x2, box.x2)
+            elif box.width > 0 and box.height > 0:
+                spans.append(TextSpan(text=ch, box=box))
+            continue
+
+        if box.width <= 0 or box.height <= 0:
+            continue
+
+        if prev_box is not None:
+            run_h = max(cur_y2 - cur_y1, prev_box.height, box.height, 0.006)
+            gap = box.x1 - prev_box.x2
+            backtrack = box.x1 < prev_box.x1 - run_h * 0.25
+            prev_cy = (prev_box.y1 + prev_box.y2) * 0.5
+            cy = (box.y1 + box.y2) * 0.5
+            vert_disjoint = box.y1 > cur_y2 - run_h * 0.12 or box.y2 < cur_y1 + run_h * 0.12
+            # Split raised superscripts (e.g. footnote digits, affiliation markers, math exponents)
+            # and lowered subscripts (e.g. V_i, F_1) without breaking normal ascenders/descenders or hyphens.
+            is_raised = (
+                (ch.isdigit() or ch in "†‡*−+")
+                and (cur_y2 - box.y2) > run_h * 0.30
+                and box.height < run_h * 0.88
+            )
+            is_lowered = (
+                (ch.isalnum() or ch in "−+")
+                and box.y1 >= cur_y1 + run_h * 0.45
+                and box.y2 > cur_y2 + run_h * 0.08
+                and box.height < run_h * 0.85
+            )
+            # Also flush after a superscript/subscript run returns to normal baseline height.
+            prev_was_script = (
+                len(cur_chars) <= 4
+                and (cur_y2 - cur_y1) < box.height * 0.82
+                and abs(cy - ((cur_y1 + cur_y2) * 0.5)) > box.height * 0.24
+            )
+            drop_cap_split = (
+                len(cur_chars) == 1
+                and cur_chars[0].isupper()
+                and prev_box.height > box.height * 1.60
+            )
+            bullet_split = (len(cur_chars) == 1 and cur_chars[0] in BULLET_CHARS) or (ch in BULLET_CHARS)
+            # PDFium already emits explicit space chars between words; only force-split an unspaced
+            # character run on genuine column/tab jumps (> 0.65 * run_h) so narrow glyphs ("118",
+            # "2.1.1") and monospace emails ("research@deepseek.com") never shatter.
+            if (
+                gap > run_h * 0.65
+                or backtrack
+                or vert_disjoint
+                or is_raised
+                or is_lowered
+                or prev_was_script
+                or drop_cap_split
+                or bullet_split
+            ):
+                _flush()
+
+        if not cur_chars:
+            cur_x1, cur_y1, cur_x2, cur_y2 = box.x1, box.y1, box.x2, box.y2
+        else:
+            cur_x1 = min(cur_x1, box.x1)
+            cur_y1 = min(cur_y1, box.y1)
+            cur_x2 = max(cur_x2, box.x2)
+            cur_y2 = max(cur_y2, box.y2)
+        cur_chars.append(ch)
+        prev_box = box
+
+    _flush()
+    return spans
 
 
 def extract_page_spans(page, page_w: float, page_h: float) -> list[TextSpan]:
@@ -347,6 +585,10 @@ def extract_page_spans(page, page_w: float, page_h: float) -> list[TextSpan]:
         return spans
     textpage = page.get_textpage()
     try:
+        try:
+            return _extract_spans_from_chars(textpage, page_w, page_h)
+        except Exception:
+            pass
         rect_count = textpage.count_rects()
         for idx in range(rect_count):
             left, bottom, right, top = textpage.get_rect(idx)
@@ -365,6 +607,78 @@ def extract_page_spans(page, page_w: float, page_h: float) -> list[TextSpan]:
     finally:
         textpage.close()
     return spans
+
+
+def extract_callout_boxes(page, page_w: float, page_h: float) -> list[NormBox]:
+    """Detect top-level framed/shaded vector boxes (e.g. tcolorbox takeaways) from PDF path objects."""
+    if page_w <= 0 or page_h <= 0:
+        return []
+    import ctypes
+    import pypdfium2.raw as pdfium_c
+
+    raw_boxes: list[NormBox] = []
+    try:
+        # max_depth=1 restricts strictly to page-level paths and avoids Form XObject local-coordinate paths
+        # inside embedded vector figures.
+        for obj in page.get_objects(filter=[PDF_PAGEOBJ_PATH], max_depth=1):
+            l, b, r, t = obj.get_bounds()
+            nx1 = l / page_w
+            nx2 = r / page_w
+            ny1 = 1.0 - t / page_h
+            ny2 = 1.0 - b / page_h
+            if nx1 < 0.01 or nx2 > 0.99 or ny1 < 0.01 or ny2 > 0.99:
+                continue
+            box = NormBox(nx1, ny1, nx2, ny2)
+            if not (0.24 <= box.width <= 0.96 and 0.04 <= box.height <= 0.65 and box.area <= 0.55):
+                continue
+            # Require visible non-white fill or visible stroke (skip clipping paths and white page backgrounds).
+            try:
+                fillmode = ctypes.c_int(0)
+                stroke = ctypes.c_int(0)
+                pdfium_c.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(fillmode), ctypes.byref(stroke))
+                visible = False
+                if stroke.value:
+                    sr, sg, sb, sa = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
+                    pdfium_c.FPDFPageObj_GetStrokeColor(obj.raw, ctypes.byref(sr), ctypes.byref(sg), ctypes.byref(sb), ctypes.byref(sa))
+                    if sa.value > 10 and not (sr.value >= 250 and sg.value >= 250 and sb.value >= 250):
+                        visible = True
+                if not visible and fillmode.value:
+                    fr, fg, fb, fa = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
+                    pdfium_c.FPDFPageObj_GetFillColor(obj.raw, ctypes.byref(fr), ctypes.byref(fg), ctypes.byref(fb), ctypes.byref(fa))
+                    if fa.value > 10 and not (fr.value >= 252 and fg.value >= 252 and fb.value >= 252):
+                        visible = True
+                if not visible:
+                    continue
+            except Exception:
+                pass
+            raw_boxes.append(box)
+    except Exception:
+        return []
+    if not raw_boxes:
+        return []
+
+    # Merge nested/shadowed rectangles belonging to the same callout card into one envelope.
+    merged: list[NormBox] = []
+    for box in sorted(raw_boxes, key=lambda b: b.area, reverse=True):
+        placed = False
+        for i, existing in enumerate(merged):
+            inter = box_intersection(box, existing)
+            if inter <= 0:
+                continue
+            min_area = min(box.area, existing.area)
+            union = box.area + existing.area - inter
+            if (min_area > 0 and inter / min_area >= 0.70) or (union > 0 and inter / union >= 0.45):
+                merged[i] = NormBox(
+                    min(existing.x1, box.x1),
+                    min(existing.y1, box.y1),
+                    max(existing.x2, box.x2),
+                    max(existing.y2, box.y2),
+                )
+                placed = True
+                break
+        if not placed:
+            merged.append(box)
+    return merged
 
 
 def estimate_image_coverage(page, page_w: float, page_h: float) -> float:
@@ -457,14 +771,395 @@ def merge_formula_numbers(regions: list[DetectedRegion]) -> list[DetectedRegion]
     return [r for idx, r in enumerate(updated) if idx not in consumed and r.label != "formula_number"]
 
 
+def _crop_has_ink(crop: Image.Image) -> bool:
+    if crop.width < 4 or crop.height < 4:
+        return False
+    hist = crop.convert("L").histogram()
+    total = crop.width * crop.height
+    dark = sum(hist[:235])
+    return dark >= max(6, int(total * 0.005))
+
+
+def _spans_bbox(spans: list[TextSpan], fallback: NormBox) -> NormBox:
+    if not spans:
+        return fallback
+    return NormBox(
+        min(s.box.x1 for s in spans),
+        min(s.box.y1 for s in spans),
+        max(s.box.x2 for s in spans),
+        max(s.box.y2 for s in spans),
+    )
+
+
+def _preview_region_text(box: NormBox, spans: list[TextSpan]) -> str:
+    inner = [
+        sp
+        for sp in spans
+        if sp.box.area > 0 and box_intersection(sp.box, box) / sp.box.area >= 0.40
+    ]
+    return compose_region_text(inner) if inner else ""
+
+
+def merge_multipanel_figures(
+    regions: list[DetectedRegion],
+    spans: list[TextSpan],
+) -> tuple[list[DetectedRegion], set[int]]:
+    """Merge multi-panel subfigures + sub-captions belonging to a shared Fig. N caption into one unified crop."""
+    # Pre-read text of figure_title regions so we can distinguish main captions ("Fig. 3...") from sub-captions ("(a)...").
+    ftitle_texts: dict[int, str] = {}
+    main_fig_caps: list[int] = []
+    sub_caps: set[int] = set()
+    for i, r in enumerate(regions):
+        if r.label != "figure_title":
+            continue
+        txt = _preview_region_text(r.box, spans)
+        ftitle_texts[i] = txt
+        if MAIN_FIG_CAPTION_RE.match(txt):
+            main_fig_caps.append(i)
+        elif SUBCAPTION_RE.match(txt) and not MAIN_CAPTION_RE.match(txt):
+            sub_caps.add(i)
+
+    if not main_fig_caps:
+        return list(regions), set()
+
+    prose_barrier_labels = {"text", "paragraph_title", "doc_title", "abstract", "content", "table"}
+    updated = list(regions)
+    consumed: set[int] = set()
+
+    # Process top-to-bottom so upper figures claim their panels before lower figures.
+    for cap_idx in sorted(main_fig_caps, key=lambda idx: regions[idx].box.y1):
+        if cap_idx in consumed:
+            continue
+        cb = regions[cap_idx].box
+
+        # Determine if this caption sits under a single-column figure (prose beside it) or a full-width figure band.
+        cand_panels = [
+            i
+            for i, r in enumerate(regions)
+            if i not in consumed
+            and r.label in ("image", "chart")
+            and r.box.y2 <= cb.y1 + 0.040
+            and cb.y1 - r.box.y2 <= 0.36
+        ]
+        if not cand_panels:
+            continue
+
+        # Check horizontal barriers: any prose or other main caption sitting vertically between a panel and cb.
+        def _is_embedded_in_figure(idx: int) -> bool:
+            ob = regions[idx].box
+            if ob.area <= 0:
+                return False
+            return any(
+                k != idx
+                and k not in consumed
+                and regions[k].label in ("image", "chart")
+                and regions[k].box.area > ob.area * 1.15
+                and box_intersection(ob, regions[k].box) / ob.area >= 0.60
+                for k in range(len(regions))
+            )
+
+        def _has_barrier_between(pbox: NormBox) -> bool:
+            # Find any prose/table/other-main-caption strictly between panel bottom and caption top on overlapping X.
+            for j, other in enumerate(regions):
+                if j == cap_idx or j in consumed:
+                    continue
+                is_barrier = other.label in prose_barrier_labels or (
+                    other.label == "figure_title" and j in main_fig_caps
+                )
+                if not is_barrier:
+                    continue
+                if other.label == "table" and _is_embedded_in_figure(j):
+                    continue
+                ob = other.box
+                if ob.y1 >= pbox.y2 - 0.008 and ob.y2 <= cb.y1 + 0.006:
+                    ov_x = max(0.0, min(pbox.x2, ob.x2) - max(pbox.x1, ob.x1))
+                    if ov_x > min(pbox.width, ob.width) * 0.25:
+                        return True
+            return False
+
+        valid_panels = [i for i in cand_panels if not _has_barrier_between(regions[i].box)]
+        if not valid_panels:
+            continue
+
+        # If another main figure caption sits in the same vertical band, keep only panels closest to this caption.
+        sibling_caps = [
+            j
+            for j in main_fig_caps
+            if j != cap_idx and abs(regions[j].box.y1 - cb.y1) <= 0.08
+        ]
+        if sibling_caps:
+            cb_cx = (cb.x1 + cb.x2) * 0.5
+            valid_panels = [
+                i
+                for i in valid_panels
+                if abs((regions[i].box.x1 + regions[i].box.x2) * 0.5 - cb_cx)
+                <= min(
+                    abs((regions[i].box.x1 + regions[i].box.x2) * 0.5 - (regions[sc].box.x1 + regions[sc].box.x2) * 0.5)
+                    for sc in sibling_caps
+                )
+            ]
+
+        # If prose sits beside the figure band in one half of the page, constrain panels to the caption's column.
+        band_y1 = min(regions[i].box.y1 for i in valid_panels)
+        band_y2 = cb.y1 - 0.005
+        has_left_prose = any(
+            r.label in prose_barrier_labels
+            and not (r.label == "table" and _is_embedded_in_figure(j))
+            and r.box.x2 <= 0.52
+            and r.box.y2 > band_y1 + 0.02
+            and r.box.y1 < band_y2 - 0.02
+            for j, r in enumerate(regions)
+            if j not in consumed
+        )
+        has_right_prose = any(
+            r.label in prose_barrier_labels
+            and not (r.label == "table" and _is_embedded_in_figure(j))
+            and r.box.x1 >= 0.48
+            and r.box.y2 > band_y1 + 0.02
+            and r.box.y1 < band_y2 - 0.02
+            for j, r in enumerate(regions)
+            if j not in consumed
+        )
+        if has_right_prose and cb.x2 <= 0.54:
+            valid_panels = [i for i in valid_panels if regions[i].box.x2 <= 0.54]
+        elif has_left_prose and cb.x1 >= 0.46:
+            valid_panels = [i for i in valid_panels if regions[i].box.x1 >= 0.46]
+
+        if not valid_panels:
+            continue
+
+        # Also collect sub-captions (e.g. "(a) ...", "(b) ...") sitting within or directly below these panels.
+        ux1 = min(regions[i].box.x1 for i in valid_panels)
+        uy1 = min(regions[i].box.y1 for i in valid_panels)
+        ux2 = max(regions[i].box.x2 for i in valid_panels)
+        uy2 = max(regions[i].box.y2 for i in valid_panels)
+        matched_subcaps: list[int] = []
+        for si in sub_caps:
+            if si in consumed:
+                continue
+            sb = regions[si].box
+            if sb.y1 >= uy1 - 0.01 and sb.y2 <= cb.y1 + 0.006 and sb.x2 >= ux1 - 0.04 and sb.x1 <= ux2 + 0.04:
+                matched_subcaps.append(si)
+
+        if len(valid_panels) >= 2 or (len(valid_panels) >= 1 and matched_subcaps):
+            all_boxes = [regions[i].box for i in valid_panels] + [regions[si].box for si in matched_subcaps]
+            merged_box = NormBox(
+                min(b.x1 for b in all_boxes),
+                min(b.y1 for b in all_boxes),
+                max(b.x2 for b in all_boxes),
+                min(cb.y1 - 0.001, max(b.y2 for b in all_boxes)),
+            )
+            if merged_box.y2 <= merged_box.y1:
+                merged_box = NormBox(
+                    min(b.x1 for b in all_boxes),
+                    min(b.y1 for b in all_boxes),
+                    max(b.x2 for b in all_boxes),
+                    max(b.y2 for b in all_boxes),
+                )
+            anchor = valid_panels[0]
+            anchor_reg = regions[anchor]
+            updated[anchor] = DetectedRegion(
+                label=anchor_reg.label,
+                confidence=max(regions[i].confidence for i in valid_panels),
+                order=min(regions[i].order for i in valid_panels),
+                box=merged_box,
+            )
+            for idx in valid_panels[1:]:
+                consumed.add(idx)
+            for si in matched_subcaps:
+                consumed.add(si)
+
+    return updated, consumed
+
+
+def _infer_toc_level(label: str, indent: float) -> int:
+    lbl = label.strip().rstrip(".")
+    if lbl:
+        if re.fullmatch(r"[IVXLCDM]+-[A-Z]\d+", lbl):
+            return 2
+        if re.fullmatch(r"[IVXLCDM]+-[A-Z]", lbl):
+            return 1
+        if re.fullmatch(r"[IVXLCDM]+", lbl):
+            return 0
+        if re.fullmatch(r"(?:\d+|[A-Z])(?:\.\d+)*", lbl):
+            return min(2, lbl.count("."))
+    if indent < 0.015:
+        return 0
+    if indent < 0.038:
+        return 1
+    return 2
+
+
+def parse_toc_entries(spans: list[TextSpan], reg_box: NormBox) -> list[dict]:
+    """Parse visual lines of an in-paper Table of Contents region into structured entries."""
+    lines, _ = _group_spans_into_lines(spans)
+    if not lines:
+        return []
+    min_x = min(ln[0].box.x1 for ln in lines)
+    raw_rows: list[dict] = []
+    for ln in lines:
+        line_x1 = ln[0].box.x1
+        indent = max(0.0, line_x1 - min_x)
+        page_str = ""
+        body_spans = ln
+        # Detect right-aligned page number even when no dot leaders are present (e.g. "1 Introduction    4").
+        if (
+            len(ln) >= 2
+            and re.fullmatch(r"\d{1,4}|[ivxlcdm]{1,6}", ln[-1].text.strip(), re.IGNORECASE)
+            and ln[-1].box.x1 >= reg_box.x1 + reg_box.width * 0.78
+            and (ln[-1].box.x1 - ln[-2].box.x2) > max(0.012, ln[-1].box.height * 1.1)
+        ):
+            page_str = ln[-1].text.strip()
+            body_spans = ln[:-1]
+
+        line_txt = normalize_typography_spaces(_render_visual_line(body_spans))
+        if not page_str:
+            m_dot = TOC_DOT_LINE_RE.match(line_txt)
+            if m_dot:
+                line_txt = m_dot.group(1).strip()
+                page_str = m_dot.group(2).strip()
+            else:
+                m_tail = re.match(r"^(.*?)\s+(\d{1,4})\s*$", line_txt)
+                if m_tail and len(m_tail.group(1).strip()) >= 2:
+                    line_txt = m_tail.group(1).strip()
+                    page_str = m_tail.group(2).strip()
+        # Strip trailing dot leaders (". . . ." or "....")
+        line_txt = re.sub(r"(?:\s*\.){2,}\s*$", "", line_txt).strip()
+        if not line_txt:
+            continue
+
+        label = ""
+        title = line_txt
+        m_lbl = TOC_LABEL_RE.match(line_txt)
+        if m_lbl:
+            label = m_lbl.group(1).strip()
+            title = m_lbl.group(2).strip()
+        raw_rows.append(
+            {
+                "label": label,
+                "title": title,
+                "page": page_str,
+                "indent": indent,
+                "level": _infer_toc_level(label, indent),
+            }
+        )
+
+    # Merge wrapped 2-line TOC titles cleanly.
+    entries: list[dict] = []
+    i = 0
+    while i < len(raw_rows):
+        row = raw_rows[i]
+        if (
+            not row["page"]
+            and i + 1 < len(raw_rows)
+            and raw_rows[i + 1]["page"]
+            and not raw_rows[i + 1]["label"]
+            and raw_rows[i + 1]["indent"] >= row["indent"] - 0.005
+        ):
+            nxt = raw_rows[i + 1]
+            entries.append(
+                {
+                    "label": row["label"],
+                    "title": normalize_typography_spaces(f"{row['title']} {nxt['title']}"),
+                    "page": nxt["page"],
+                    "level": row["level"],
+                }
+            )
+            i += 2
+            continue
+        if (
+            not row["page"]
+            and not row["label"]
+            and entries
+            and row["indent"] > 0.008
+        ):
+            entries[-1]["title"] = normalize_typography_spaces(f"{entries[-1]['title']} {row['title']}")
+            i += 1
+            continue
+        entries.append(
+            {
+                "label": row["label"],
+                "title": row["title"],
+                "page": row["page"],
+                "level": row["level"],
+            }
+        )
+        i += 1
+    return entries
+
+
+def _is_toc_like_spans(spans: list[TextSpan], reg_box: NormBox) -> bool:
+    lines, _ = _group_spans_into_lines(spans)
+    if len(lines) < 3:
+        return False
+    dot_or_page = 0
+    for ln in lines:
+        txt = _render_visual_line(ln)
+        if TOC_DOT_LINE_RE.match(txt):
+            dot_or_page += 1
+        elif (
+            len(ln) >= 2
+            and re.fullmatch(r"\d{1,4}", ln[-1].text.strip())
+            and ln[-1].box.x1 >= reg_box.x1 + reg_box.width * 0.80
+            and (ln[-1].box.x1 - ln[-2].box.x2) > max(0.02, ln[-1].box.height * 2.0)
+        ):
+            dot_or_page += 1
+    return dot_or_page >= max(3, int(len(lines) * 0.60))
+
+
+def _split_bullet_segments(spans: list[TextSpan]) -> list[tuple[str | None, list[TextSpan]]]:
+    """Split a text region's spans into (bullet_marker_or_None, spans) segments if visual lines start with bullets."""
+    lines, drop_cap = _group_spans_into_lines(spans)
+    if not lines:
+        return [(None, spans)]
+    bullet_line_indices = [
+        idx
+        for idx, ln in enumerate(lines)
+        if ln and (ln[0].text in BULLET_CHARS or bool(BULLET_LINE_RE.match(ln[0].text)))
+    ]
+    if not bullet_line_indices:
+        return [(None, spans)]
+
+    segments: list[tuple[str | None, list[TextSpan]]] = []
+    cur_marker: str | None = None
+    cur_spans: list[TextSpan] = [drop_cap] if drop_cap else []
+    for idx, ln in enumerate(lines):
+        first = ln[0]
+        marker: str | None = None
+        rest_ln = ln
+        if first.text in BULLET_CHARS:
+            marker = first.text
+            rest_ln = ln[1:]
+        else:
+            m = BULLET_LINE_RE.match(first.text)
+            if m:
+                marker = m.group(1)
+                remainder = m.group(2).strip()
+                rest_ln = ([TextSpan(remainder, first.box, first.is_inline_img)] if remainder else []) + ln[1:]
+
+        if marker is not None:
+            if cur_spans:
+                segments.append((cur_marker, cur_spans))
+            cur_marker = marker
+            cur_spans = list(rest_ln)
+        else:
+            cur_spans.extend(ln)
+
+    if cur_spans:
+        segments.append((cur_marker, cur_spans))
+    return segments
+
+
 def pair_captions(page_blocks: list[dict]) -> list[dict]:
-    """Match captions one-to-one, including tables with a caption between them."""
+    """Match captions one-to-one, prioritizing numbered main captions over sub-captions."""
     candidates: dict[int, list[tuple[float, int]]] = {}
     for i, blk in enumerate(page_blocks):
         if blk["_label"] != "figure_title" or not blk.get("text"):
             continue
         cb = blk["_box"]
-        label = re.match(r"^(tab(?:le)?|fig(?:ure)?|algorithm)\.?\s*\d", blk["text"], re.I)
+        txt = blk["text"].strip()
+        label = re.match(r"^(tab(?:le)?|fig(?:ure)?|alg(?:orithm)?)\.?\s*(?:\d+|[IVXLCDM]+)\b", txt, re.I)
+        is_subcap = bool(SUBCAPTION_RE.match(txt)) and not label
         choices = []
         for j, candidate in enumerate(page_blocks):
             kind = candidate.get("asset_label")
@@ -484,14 +1179,22 @@ def pair_captions(page_blocks: list[dict]) -> list[dict]:
                 expected = {"tab": ("table",), "fig": ("image", "chart"), "alg": ("algorithm",)}
                 if kind not in expected[label[1][:3].lower()]:
                     dist += 0.08
+            elif is_subcap:
+                dist += 0.20
             choices.append((dist, j))
         if choices:
             candidates[i] = sorted(choices)
 
-    # Resolve the least ambiguous pairs first. A caption directly below a table
-    # must not displace another caption whose only possible match is that table.
+    # Resolve real numbered captions before sub-captions, and least ambiguous pairs first.
     assigned: dict[int, int] = {}
-    for i in sorted(candidates, key=lambda k: (len(candidates[k]), candidates[k][0][0])):
+    for i in sorted(
+        candidates,
+        key=lambda k: (
+            1 if (SUBCAPTION_RE.match(page_blocks[k]["text"].strip()) and not MAIN_CAPTION_RE.match(page_blocks[k]["text"].strip())) else 0,
+            len(candidates[k]),
+            candidates[k][0][0],
+        ),
+    ):
         for _, j in candidates[i]:
             if j not in assigned:
                 assigned[j] = i
@@ -603,6 +1306,7 @@ def build_page_blocks(
     high_img: Image.Image | None,
     assets_dir: Path,
     version_assets: bool = False,
+    callout_boxes: list[NormBox] | None = None,
 ) -> list[dict]:
     def save_crop(crop: Image.Image, stem: str) -> str:
         # Different crops must never reuse a URL served with immutable caching.
@@ -614,14 +1318,16 @@ def build_page_blocks(
         return name
 
     merged_regions = merge_formula_numbers(regions)
+    merged_regions, multipanel_consumed = merge_multipanel_figures(merged_regions, spans)
 
     # Identify bibliography containers wrapping individual reference_content rows.
     outer_ref_indices: set[int] = set()
     for i, r in enumerate(merged_regions):
-        if r.label != "reference":
+        if i in multipanel_consumed or r.label != "reference":
             continue
         has_inner = any(
             j != i
+            and j not in multipanel_consumed
             and other.label == "reference_content"
             and other.box.area > 0
             and box_intersection(r.box, other.box) / other.box.area > 0.5
@@ -630,16 +1336,36 @@ def build_page_blocks(
         if has_inner:
             outer_ref_indices.add(i)
 
-    # Suppress child detections (e.g. table-cell inline_formula / display_formula / stray text)
-    # that are already visually captured inside a larger table, figure, chart, or algorithm crop.
+    # Suppress nested duplicates and child detections captured inside larger assets or containers.
     container_asset_labels = {"table", "image", "chart", "algorithm"}
     protected_from_absorb = {"figure_title", "doc_title", "paragraph_title"}
-    absorbed_indices: set[int] = set()
+    absorbed_indices: set[int] = set(multipanel_consumed)
+
     for i, r in enumerate(merged_regions):
-        if r.box.area <= 0 or r.label in protected_from_absorb:
+        if i in absorbed_indices or r.box.area <= 0:
             continue
         for j, parent in enumerate(merged_regions):
-            if j == i or parent.box.area <= 0:
+            if j == i or j in absorbed_indices or parent.box.area <= 0:
+                continue
+            ov_ratio = box_intersection(r.box, parent.box) / r.box.area
+            # 1. Nested duplicate figure_title (e.g. "TABLE V" inside "TABLE V CATEGORIZATION OF TOOLS").
+            if r.label == "figure_title" and parent.label == "figure_title" and parent.box.area > r.box.area * 1.15:
+                if ov_ratio >= 0.65:
+                    absorbed_indices.add(i)
+                    break
+            # 2. Inner "Abstract" paragraph_title embedded inside an IEEE-style abstract box.
+            if r.label == "paragraph_title" and parent.label == "abstract" and parent.box.area > r.box.area * 2.0:
+                if ov_ratio >= 0.70:
+                    absorbed_indices.add(i)
+                    break
+            # 3. Non-main figure_title strictly inside an image/chart crop (e.g. diagram labels or sub-captions).
+            if r.label == "figure_title" and parent.label in ("image", "chart") and parent.box.area > r.box.area * 2.0:
+                if ov_ratio >= 0.45:
+                    ftxt = _preview_region_text(r.box, spans)
+                    if not MAIN_CAPTION_RE.match(ftxt) and (ov_ratio >= 0.65 or SUBCAPTION_RE.match(ftxt)):
+                        absorbed_indices.add(i)
+                        break
+            if r.label in protected_from_absorb:
                 continue
             is_asset_parent = parent.label in container_asset_labels and parent.box.area > r.box.area * 1.15
             is_formula_parent = (
@@ -649,9 +1375,54 @@ def build_page_blocks(
             )
             if not (is_asset_parent or is_formula_parent):
                 continue
-            if box_intersection(r.box, parent.box) / r.box.area >= 0.50:
+            if ov_ratio >= 0.50:
                 absorbed_indices.add(i)
                 break
+
+    # Validate vector callout boxes (framed/shaded takeaway boxes) and recover any missed header bars inside them.
+    valid_callouts: list[NormBox] = []
+    if callout_boxes:
+        blocking_labels = {"table", "image", "chart", "algorithm", "display_formula", "abstract", "content"}
+        for cb in callout_boxes:
+            if cb.area <= 0:
+                continue
+            blocked = any(
+                ri not in absorbed_indices
+                and r.label in blocking_labels
+                and box_intersection(cb, r.box) / cb.area >= 0.25
+                for ri, r in enumerate(merged_regions)
+            )
+            if blocked:
+                continue
+            inner_spans = [
+                sp for sp in spans if sp.box.area > 0 and box_intersection(sp.box, cb) / sp.box.area >= 0.50
+            ]
+            if len(inner_spans) < 4:
+                continue
+            total_chars = sum(len(sp.text) for sp in inner_spans)
+            if total_chars < 40:
+                continue
+            valid_callouts.append(cb)
+            # Recover unclaimed header text at the top of a callout card (e.g. white text on a colored header bar).
+            unclaimed_top: list[TextSpan] = []
+            for sp in inner_spans:
+                if sp.box.y1 > cb.y1 + min(0.055, cb.height * 0.40):
+                    continue
+                covered = any(
+                    ri not in absorbed_indices
+                    and ri not in outer_ref_indices
+                    and r.label not in BLOCK_ASSET_LABELS
+                    and box_intersection(sp.box, r.box) / sp.box.area >= 0.25
+                    for ri, r in enumerate(merged_regions)
+                )
+                if not covered:
+                    unclaimed_top.append(sp)
+            if unclaimed_top:
+                hdr_box = _spans_bbox(unclaimed_top, cb)
+                if hdr_box.height <= 0.045:
+                    merged_regions.append(
+                        DetectedRegion(label="paragraph_title", confidence=0.80, order=0.0, box=hdr_box)
+                    )
 
     # Nest inline_formula detections inside parent textual regions (including captions and headings).
     text_like_labels = {
@@ -720,6 +1491,29 @@ def build_page_blocks(
     for ii, parent_idx in inline_parent.items():
         grp = inline_spans[ii]
         ireg = merged_regions[ii]
+        if not grp:
+            # Guard against false-positive inline_formula boxes sitting inside an already-captured clean text span.
+            already_covered = any(
+                box_intersection(ireg.box, sp.box) / ireg.box.area >= 0.45
+                for sp in region_spans[parent_idx]
+                if not sp.is_inline_img and ireg.box.area > 0
+            )
+            if already_covered or high_img is None:
+                continue
+            cropped = crop_region(high_img, ireg.box, pad=2)
+            if not _crop_has_ink(cropped):
+                continue
+            inline_counter += 1
+            fname = save_crop(cropped, f"p{page_idx + 1}-if{inline_counter}")
+            region_spans[parent_idx].append(
+                TextSpan(
+                    text=f"[[INLINE_IMG:{fname}|{cropped.width}|{cropped.height}]]",
+                    box=ireg.box,
+                    is_inline_img=True,
+                )
+            )
+            continue
+
         if needs_inline_image(grp) and high_img is not None:
             inline_counter += 1
             cropped = crop_region(high_img, ireg.box, pad=2)
@@ -740,6 +1534,17 @@ def build_page_blocks(
         if i not in outer_ref_indices and i not in inline_parent and i not in absorbed_indices
     ]
     ordered_indices = order_page_blocks(active_indices, lambda idx: merged_regions[idx].box)
+
+    def _callout_index_for(box: NormBox) -> int | None:
+        if not valid_callouts or box.area <= 0:
+            return None
+        cx = (box.x1 + box.x2) * 0.5
+        cy = (box.y1 + box.y2) * 0.5
+        for c_idx, cb in enumerate(valid_callouts):
+            if cb.x1 <= cx <= cb.x2 and cb.y1 <= cy <= cb.y2:
+                if box_intersection(box, cb) / box.area >= 0.55:
+                    return c_idx
+        return None
 
     blocks: list[dict] = []
     block_seq = 0
@@ -774,8 +1579,70 @@ def build_page_blocks(
             )
             continue
 
-        raised_offsets: list[int] = []
-        text = compose_region_text(region_spans[ri], raised_offsets=raised_offsets)
+        r_spans = region_spans[ri]
+        if not r_spans:
+            continue
+
+        # 1. Structured in-paper Table of Contents ("content" label or dot-leader TOC lines).
+        if label == "content" or (label == "text" and _is_toc_like_spans(r_spans, reg.box)):
+            toc_entries = parse_toc_entries(r_spans, reg.box)
+            if len(toc_entries) >= 2:
+                block_seq += 1
+                block_id = f"p{page_idx + 1}-b{block_seq}"
+                plain_toc = "\n".join(
+                    " ".join(part for part in (e["label"], e["title"], e["page"]) if part)
+                    for e in toc_entries
+                )
+                blocks.append(
+                    {
+                        "id": block_id,
+                        "type": "toc",
+                        "text": plain_toc,
+                        "toc_title": "",
+                        "toc_entries": toc_entries,
+                        "page_idx": page_idx,
+                        "bbox": reg.box.to_1000(),
+                        "section": "body",
+                        "_label": label,
+                        "_box": reg.box,
+                    }
+                )
+                continue
+
+        # 2. Bulleted list regions (split multi-bullet regions cleanly into individual list_item blocks).
+        if label == "text":
+            bullet_segments = _split_bullet_segments(r_spans)
+            if any(marker is not None for marker, _ in bullet_segments):
+                for marker, seg_spans in bullet_segments:
+                    raised_offsets: list[int] = []
+                    seg_text = compose_region_text(seg_spans, raised_offsets=raised_offsets)
+                    seg_box = _spans_bbox(seg_spans, reg.box)
+                    if not seg_text or is_page_decoration(label, seg_text, seg_box):
+                        continue
+                    block_seq += 1
+                    block_id = f"p{page_idx + 1}-b{block_seq}"
+                    entry: dict = {
+                        "id": block_id,
+                        "type": "list_item" if marker is not None else "paragraph",
+                        "text": seg_text,
+                        "page_idx": page_idx,
+                        "bbox": seg_box.to_1000(),
+                        "section": "body",
+                        "_label": label,
+                        "_box": seg_box,
+                    }
+                    if marker is not None:
+                        entry["list_marker"] = marker
+                    if raised_offsets:
+                        entry["raised_offsets"] = raised_offsets
+                    c_idx = _callout_index_for(seg_box)
+                    if c_idx is not None:
+                        entry["callout_group"] = f"p{page_idx + 1}-c{c_idx + 1}"
+                    blocks.append(entry)
+                continue
+
+        raised_offsets = []
+        text = compose_region_text(r_spans, raised_offsets=raised_offsets)
         if not text or is_page_decoration(label, text, reg.box):
             continue
 
@@ -796,6 +1663,9 @@ def build_page_blocks(
         elif label in ("footnote", "vision_footnote"):
             btype = "footnote"
             level = None
+        elif page_idx == 0 and label == "text" and reg.box.y1 >= 0.76 and PAGE1_AFFIL_FOOTNOTE_RE.search(text):
+            btype = "footnote"
+            level = None
         else:
             btype = "paragraph"
             level = None
@@ -814,13 +1684,100 @@ def build_page_blocks(
             entry["level"] = level
         if raised_offsets:
             entry["raised_offsets"] = raised_offsets
+        c_idx = _callout_index_for(reg.box)
+        if c_idx is not None and btype in ("heading", "paragraph", "list_item"):
+            entry["callout_group"] = f"p{page_idx + 1}-c{c_idx + 1}"
         blocks.append(entry)
+
+    # Drop trivial lone-heading false callouts and mark the opening title inside real callout cards
+    # so it renders as a card header and does not pollute the paper's main section outline.
+    callout_counts: dict[str, list[dict]] = {}
+    for blk in blocks:
+        cg = blk.get("callout_group")
+        if cg:
+            callout_counts.setdefault(cg, []).append(blk)
+    for cg, members in callout_counts.items():
+        if len(members) == 1 and (members[0]["type"] == "heading" or len(members[0].get("text", "")) < 60):
+            members[0].pop("callout_group", None)
+            continue
+        first = members[0]
+        if first["type"] == "heading" or (
+            len(members) >= 2 and first["type"] == "paragraph" and len(first.get("text", "")) <= 120
+        ):
+            first["callout_role"] = "title"
 
     paired = pair_captions(blocks)
     for b in paired:
         b.pop("_label", None)
         b.pop("_box", None)
     return paired
+
+
+def consolidate_toc_blocks(blocks: list[dict]) -> list[dict]:
+    """Fold standalone CONTENTS headings into toc blocks and merge multi-column/multi-page TOC halves."""
+    out: list[dict] = []
+    deferred_footnotes: list[dict] = []
+
+    def _flush_footnotes() -> None:
+        if deferred_footnotes:
+            out.extend(deferred_footnotes)
+            deferred_footnotes.clear()
+
+    i = 0
+    while i < len(blocks):
+        blk = blocks[i]
+        # Fold a "CONTENTS" / "Contents" heading immediately preceding a toc block into toc_title.
+        if (
+            blk["type"] == "heading"
+            and TOC_HEADING_RE.match(blk.get("text", "").strip())
+            and i + 1 < len(blocks)
+            and blocks[i + 1]["type"] == "toc"
+        ):
+            nxt = dict(blocks[i + 1])
+            nxt["toc_title"] = blk["text"].strip()
+            blk = nxt
+            i += 2
+        else:
+            i += 1
+
+        if blk["type"] == "toc":
+            if out and out[-1]["type"] == "toc" and blk["page_idx"] <= out[-1]["page_idx"] + 1:
+                prev = out[-1]
+                prev_entries = list(prev.get("toc_entries") or [])
+                new_entries = list(blk.get("toc_entries") or [])
+                prev["toc_entries"] = prev_entries + new_entries
+                prev["text"] = "\n".join(x for x in (prev.get("text", ""), blk.get("text", "")) if x)
+                if not prev.get("toc_title") and blk.get("toc_title"):
+                    prev["toc_title"] = blk["toc_title"]
+                # Expand bbox horizontally when merging two columns on the same page.
+                if blk["page_idx"] == prev["page_idx"]:
+                    pb, nb = prev["bbox"], blk["bbox"]
+                    prev["bbox"] = [min(pb[0], nb[0]), min(pb[1], nb[1]), max(pb[2], nb[2]), max(pb[3], nb[3])]
+            else:
+                _flush_footnotes()
+                out.append(blk)
+            continue
+
+        # On Page 1, an IEEE bottom-left affiliation footnote can sit between left-col TOC and right-col TOC.
+        # Defer it until right after the unified TOC card finishes so the TOC never splits in half.
+        if (
+            blk["type"] == "footnote"
+            and blk["page_idx"] == 0
+            and out
+            and out[-1]["type"] == "toc"
+            and out[-1]["page_idx"] == 0
+            and i < len(blocks)
+            and blocks[i]["type"] == "toc"
+            and blocks[i]["page_idx"] == 0
+        ):
+            deferred_footnotes.append(blk)
+            continue
+
+        _flush_footnotes()
+        out.append(blk)
+
+    _flush_footnotes()
+    return out
 
 
 def merge_split_paragraphs(blocks: list[dict]) -> list[dict]:
@@ -833,6 +1790,7 @@ def merge_split_paragraphs(blocks: list[dict]) -> list[dict]:
             and blk["type"] == "paragraph"
             and merged[-1].get("section") == "body"
             and blk.get("section") == "body"
+            and merged[-1].get("callout_group") == blk.get("callout_group")
         ):
             prev = merged[-1]
             ptxt = prev.get("text", "").rstrip()
@@ -942,6 +1900,7 @@ def parse_pdf_document(
                 detect_img = render_pil(page, detect_scale)
                 regions = detector.detect(detect_img, model_path, panel_confidence=panel_confidence)
                 spans = extract_page_spans(page, pw, ph)
+                callout_boxes = extract_callout_boxes(page, pw, ph)
 
                 needs_crop = any(
                     r.label in BLOCK_ASSET_LABELS or r.label == "inline_formula" for r in regions
@@ -960,6 +1919,7 @@ def parse_pdf_document(
                     high_img=high_img,
                     assets_dir=assets_dir,
                     version_assets=True,
+                    callout_boxes=callout_boxes,
                 )
                 all_blocks.extend(page_blocks)
             finally:
@@ -974,6 +1934,7 @@ def parse_pdf_document(
 
     all_blocks = merge_split_paragraphs(all_blocks)
     rejoin_known_upper_wraps(all_blocks)
+    all_blocks = consolidate_toc_blocks(all_blocks)
     references = index_references(all_blocks)
     toc = [
         {
@@ -983,7 +1944,7 @@ def parse_pdf_document(
             "page_idx": b["page_idx"],
         }
         for b in all_blocks
-        if b["type"] == "heading"
+        if b["type"] == "heading" and b.get("callout_role") != "title"
     ]
 
     front_chunks: list[str] = []

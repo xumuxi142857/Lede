@@ -79,8 +79,16 @@ function CopyBlock({block, preset,images,select}: {block: PaperBlock; preset:Bio
   if (block.type === 'asset') return <figure><ImagePart blob={images?.[String(block.asset_url).split('/').at(-1)!]} alt="图表，请对照原 PDF"/>
     {block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
   if (block.type === 'heading' || block.type === 'title') return <h2>{text}</h2>;
+  if (block.type === 'toc' && block.toc_entries?.length) {
+    return <nav aria-label={block.toc_title || 'Contents'}><ul>{block.toc_entries.map((entry, idx) =>
+      <li key={idx} style={{ paddingLeft: `${(entry.level ?? 0) * 14}px` }}>
+        {entry.label ? `${entry.label} ` : ''}{entry.title}{entry.page ? ` · p.${entry.page}` : ''}
+      </li>)}</ul></nav>;
+  }
   let offset = 0;
-  return <p onClick={pick} id={block.id}>{text.split(/(\[\[INLINE_IMG:[^\]]+\]\])/g).map((part,i) => {
+  return <p onClick={pick} id={block.id} style={block.type === 'list_item' ? { paddingLeft: '1.1em', textIndent: '-0.8em' } : undefined}>
+    {block.type === 'list_item' ? `${block.list_marker || '•'} ` : ''}
+    {text.split(/(\[\[INLINE_IMG:[^\]]+\]\])/g).map((part,i) => {
     const start = offset;
     offset += part.length;
     if (i % 2) return <ImagePart key={start} blob={images?.[part.slice(13,-2).split('|')[0]]} alt="公式"/>;

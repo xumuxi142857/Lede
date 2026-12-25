@@ -37,8 +37,9 @@ export function ReadingFonts({ prefs, onChange }: ReadingFontsProps) {
       <div className="lede-font-grid" role="group" aria-label={t.reader.font}>
         {READING_FONT_PRESETS.map(fp => (
           <button key={fp.id} type="button" aria-pressed={active.id === fp.id} title={zh ? fp.subZh : fp.subEn}
-            style={{ fontFamily: fp.cssVar }} onClick={() => select(fp.id)}>
-            {fp.name}
+            onClick={() => select(fp.id)}>
+            <span className="lede-font-name" style={{ fontFamily: fp.cssVar }}>{fp.name}</span>
+            <span className="lede-font-sub">{zh ? fp.subZh : fp.subEn}</span>
           </button>
         ))}
       </div>

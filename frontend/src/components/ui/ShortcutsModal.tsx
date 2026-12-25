@@ -37,8 +37,10 @@ export function ShortcutsModal({
   ];
 
   const windowGroup: Array<[string[], string]> = [
+    [['T'], lang === 'zh' ? '显示或隐藏目录' : 'Toggle table of contents'],
     [['P'], t.reader.scPdf],
     [['N'], t.reader.scNotes],
+    [['C'], lang === 'zh' ? '打开科研卡片' : 'Open research card'],
     [['F'], t.reader.scFocus],
     [['Ctrl', 'W'], t.reader.scCloseTab],
     [['Ctrl', 'Tab'], t.reader.scSwitchTab],

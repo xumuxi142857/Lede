@@ -327,24 +327,14 @@ export function SettingsModal({
         <p role="status">{lang === 'zh' ? '正在验证并恢复备份，请稍候…' : 'Validating and restoring your backup…'}</p>
       ) : (
         <div className="flex w-full items-center justify-between">
-          <span className="text-[12.5px] font-medium text-[var(--accent)]">{savedNotice}</span>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
-            >
-              {t.settings.close}
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSave}
-              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]"
-            >
-              {t.settings.save}
-            </button>
-          </div>
+          <span className="text-[12.5px] font-medium text-[var(--accent)]" aria-live="polite">{savedNotice}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-1.5 text-[13px] font-medium text-[var(--ink)] hover:bg-[var(--shell-hover)]"
+          >
+            {lang === 'zh' ? '完成' : 'Done'}
+          </button>
         </div>
       )}
     >
@@ -680,14 +670,26 @@ export function SettingsModal({
               <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
               {t.settings.customModelPath}
             </summary>
-            <input
-              type="text"
-              value={customModelPath}
-              onChange={(e) => setCustomModelPath(e.target.value)}
-              placeholder={modelStatus?.path ?? ''}
-              className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px]"
-              style={{ fontFamily: 'var(--font-mono)' }}
-            />
+            <div className="mt-2 flex items-center gap-2">
+              <input
+                type="text"
+                value={customModelPath}
+                onChange={(e) => setCustomModelPath(e.target.value)}
+                onBlur={() => {
+                  if (settings && customModelPath !== settings.parser.custom_model_path) {
+                    void api.updateSettings({ custom_model_path: customModelPath }).then((u) => {
+                      setSettings(u);
+                      setModelStatus(u.model_status);
+                      onModelStatusChange(u.model_status);
+                      flashSaved();
+                    }).catch(() => {});
+                  }
+                }}
+                placeholder={modelStatus?.path ?? ''}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px]"
+                style={{ fontFamily: 'var(--font-mono)' }}
+              />
+            </div>
           </details>
         </section>
 

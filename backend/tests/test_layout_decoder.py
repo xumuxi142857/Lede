@@ -45,8 +45,25 @@ def test_order_page_blocks_enforces_top_to_bottom_in_same_lane():
     ]
     ordered = order_page_blocks(items, lambda x: x[1])
     names = [name for name, _ in ordered]
-    assert names.index("left_top") < names.index("left_bottom")
-    assert set(names) == {"left_top", "left_bottom", "right_top"}
+    assert names == ["left_top", "left_bottom", "right_top"]
+
+
+def test_order_page_blocks_xy_cut_prevents_right_before_left_and_accidental_y_interleave():
+    # Models a two-column page where neural order jumps to R1 before L3 AND L1/R1 share a y2 boundary,
+    # beneath a full-width top figure band.
+    items = [
+        ("fig_wide", NormBox(0.08, 0.06, 0.92, 0.36)),
+        ("fig_cap", NormBox(0.08, 0.37, 0.42, 0.39)),
+        ("L1", NormBox(0.07, 0.42, 0.49, 0.62)),
+        ("L2", NormBox(0.07, 0.62, 0.49, 0.84)),
+        ("R1", NormBox(0.505, 0.42, 0.92, 0.62)),
+        ("R2", NormBox(0.505, 0.62, 0.92, 0.835)),
+        ("L3", NormBox(0.07, 0.84, 0.49, 0.95)),
+        ("R3", NormBox(0.505, 0.84, 0.92, 0.95)),
+    ]
+    ordered = order_page_blocks(items, lambda x: x[1])
+    names = [name for name, _ in ordered]
+    assert names == ["fig_wide", "fig_cap", "L1", "L2", "L3", "R1", "R2", "R3"]
 
 
 def test_is_page_decoration():

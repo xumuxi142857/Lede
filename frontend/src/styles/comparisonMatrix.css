@@ -49,8 +49,8 @@
   position: sticky;
   inset-inline-start: 0;
   z-index: 4;
-  min-inline-size: 250px;
-  max-inline-size: 290px;
+  min-inline-size: 215px;
+  max-inline-size: 250px;
   border-inline-end: 1px solid var(--border-strong);
 }
 
@@ -58,24 +58,24 @@
   position: sticky;
   inset-inline-start: 0;
   z-index: 2;
-  min-inline-size: 250px;
-  max-inline-size: 290px;
+  min-inline-size: 215px;
+  max-inline-size: 250px;
   vertical-align: top;
   background: var(--elevated);
   border-block-end: 1px solid var(--border);
   border-inline-end: 1px solid var(--border-strong);
-  padding: 12px;
+  padding: 10px 12px;
   font-weight: 400;
   transition: background-color 120ms ease;
 }
 
 .lede-matrix-table tbody td {
-  min-inline-size: 205px;
-  max-inline-size: 300px;
+  min-inline-size: 158px;
+  max-inline-size: 245px;
   vertical-align: top;
   border-block-end: 1px solid var(--border);
   border-inline-end: 1px solid var(--border);
-  padding: 10px 12px;
+  padding: 10px 10px;
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--ink);
@@ -83,8 +83,8 @@
 }
 
 .lede-matrix-table tbody td.lede-matrix-col-compact {
-  min-inline-size: 118px;
-  max-inline-size: 150px;
+  min-inline-size: 96px;
+  max-inline-size: 124px;
 }
 
 .lede-matrix-table tbody tr:hover th,

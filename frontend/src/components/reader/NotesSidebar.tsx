@@ -119,7 +119,7 @@ export function NotesSidebar({
   };
 
   return (
-    <aside style={{ width }} className="lede-reader-notes flex h-full shrink-0 flex-col bg-[var(--shell)]">
+    <aside style={{ width }} className="lede-reader-notes flex h-full min-w-0 shrink-0 flex-col overflow-hidden bg-[var(--shell)]">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
         <div
           role="tablist"

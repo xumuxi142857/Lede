@@ -189,20 +189,58 @@ def decode_detections(
     return kept
 
 
-def order_page_blocks(items: Sequence, get_box) -> list:
+def _partition_axis(
+    indices: list[int],
+    boxes: list[NormBox],
+    *,
+    axis: str,
+    pad_frac: float,
+    pad_max: float,
+) -> list[list[int]]:
+    """Split indices into contiguous non-overlapping groups along x or y."""
+    if len(indices) <= 1:
+        return [indices]
+
+    intervals: list[tuple[float, float, int, int]] = []
+    for pos, idx in enumerate(indices):
+        b = boxes[idx]
+        lo, hi = (b.y1, b.y2) if axis == "y" else (b.x1, b.x2)
+        shrink = min(pad_max, max(0.0, hi - lo) * pad_frac)
+        eff_lo = lo + shrink
+        eff_hi = max(eff_lo, hi - shrink)
+        intervals.append((eff_lo, eff_hi, pos, idx))
+
+    intervals.sort(key=lambda t: (t[0], t[1], t[2]))
+    groups: list[list[tuple[int, int]]] = [[(intervals[0][2], intervals[0][3])]]
+    cur_end = intervals[0][1]
+    for eff_lo, eff_hi, pos, idx in intervals[1:]:
+        if eff_lo >= cur_end:
+            groups.append([(pos, idx)])
+            cur_end = eff_hi
+        else:
+            groups[-1].append((pos, idx))
+            if eff_hi > cur_end:
+                cur_end = eff_hi
+
+    if len(groups) <= 1:
+        return [indices]
+    # Keep original model order inside each split group as tiebreaker.
+    return [[idx for _, idx in sorted(g, key=lambda pair: pair[0])] for g in groups]
+
+
+def _topo_lane_order(indices: list[int], boxes: list[NormBox]) -> list[int]:
     """Keep predicted cross-column order while enforcing top-to-bottom flow inside shared horizontal lanes."""
-    n = len(items)
+    n = len(indices)
     if n <= 1:
-        return list(items)
-    boxes = [get_box(it) for it in items]
+        return list(indices)
     outgoing: list[list[int]] = [[] for _ in range(n)]
     indegree = [0] * n
     for i in range(n):
-        a = boxes[i]
+        a = boxes[indices[i]]
         for j in range(n):
             if i == j:
                 continue
-            b = boxes[j]
+            b = boxes[indices[j]]
             min_w = min(a.width, b.width)
             if min_w <= 0:
                 continue
@@ -211,7 +249,7 @@ def order_page_blocks(items: Sequence, get_box) -> list:
                 outgoing[i].append(j)
                 indegree[j] += 1
 
-    ordered: list = []
+    ordered: list[int] = []
     used = [False] * n
     while len(ordered) < n:
         pick = -1
@@ -221,12 +259,105 @@ def order_page_blocks(items: Sequence, get_box) -> list:
                 break
         if pick < 0:
             # Guard against geometric cycles on overlapping detections.
-            return list(items)
+            return list(indices)
         used[pick] = True
-        ordered.append(items[pick])
+        ordered.append(indices[pick])
         for nxt in outgoing[pick]:
             indegree[nxt] -= 1
     return ordered
+
+
+def _groups_overlap_vertically(groups: list[list[int]], boxes: list[NormBox]) -> bool:
+    """Return True when at least two side-by-side X-cut columns share meaningful vertical range."""
+    ranges = [
+        (min(boxes[i].y1 for i in g), max(boxes[i].y2 for i in g))
+        for g in groups
+        if g
+    ]
+    for a in range(len(ranges)):
+        for b in range(a + 1, len(ranges)):
+            ov = min(ranges[a][1], ranges[b][1]) - max(ranges[a][0], ranges[b][0])
+            min_span = min(ranges[a][1] - ranges[a][0], ranges[b][1] - ranges[b][0])
+            if ov > max(0.015, min_span * 0.15):
+                return True
+    return False
+
+
+def _xy_cut_order(indices: list[int], boxes: list[NormBox], depth: int = 0) -> list[int]:
+    if len(indices) <= 1 or depth > 16:
+        return list(indices)
+
+    # 1. Check for a clean side-by-side multi-column gutter (X-cut) FIRST when no spanning element
+    # crosses it and columns share vertical extent. This prevents accidental horizontal whitespace
+    # alignment across two independent columns from interleaving Left and Right columns.
+    x_groups = _partition_axis(indices, boxes, axis="x", pad_frac=0.04, pad_max=0.005)
+    if len(x_groups) >= 2 and _groups_overlap_vertically(x_groups, boxes):
+        return [idx for g in x_groups for idx in _xy_cut_order(g, boxes, depth + 1)]
+
+    # 2. Horizontal Y-cut separates spanning header/figure/table bands from multi-column bands.
+    # Re-join consecutive multi-column Y-slices that share the same clean vertical gutter so an
+    # accidental horizontal alignment between paragraphs in two columns never interleaves L and R.
+    y_groups = _partition_axis(indices, boxes, axis="y", pad_frac=0.06, pad_max=0.003)
+    if len(y_groups) >= 2:
+        coalesced: list[list[int]] = [y_groups[0]]
+        for nxt in y_groups[1:]:
+            prev = coalesced[-1]
+            prev_cols = _partition_axis(prev, boxes, axis="x", pad_frac=0.04, pad_max=0.005)
+            nxt_cols = _partition_axis(nxt, boxes, axis="x", pad_frac=0.04, pad_max=0.005)
+            if len(prev_cols) >= 2 and len(nxt_cols) >= 2:
+                combined = prev + nxt
+                comb_cols = _partition_axis(combined, boxes, axis="x", pad_frac=0.04, pad_max=0.005)
+                if len(comb_cols) >= 2 and _groups_overlap_vertically(comb_cols, boxes):
+                    coalesced[-1] = combined
+                    continue
+            coalesced.append(nxt)
+        if len(coalesced) >= 2:
+            return [idx for g in coalesced for idx in _xy_cut_order(g, boxes, depth + 1)]
+        # All Y-slices belonged to one multi-column band; fall through to X-cut below.
+
+    # 3. Fallback vertical X-cut when blocks didn't split by Y-cut.
+    if len(x_groups) >= 2:
+        return [idx for g in x_groups for idx in _xy_cut_order(g, boxes, depth + 1)]
+
+    # 4. If a wide spanning element slightly overlaps a column vertically, pivot around it.
+    if len(indices) >= 3:
+        wide_candidates = [idx for idx in indices if boxes[idx].width >= 0.56]
+        narrow_count = sum(1 for idx in indices if boxes[idx].width < 0.52)
+        if wide_candidates and narrow_count >= 2:
+            pivot = max(wide_candidates, key=lambda idx: (boxes[idx].width, -boxes[idx].y1))
+            pb = boxes[pivot]
+            above: list[int] = []
+            middle: list[int] = [pivot]
+            below: list[int] = []
+            for idx in indices:
+                if idx == pivot:
+                    continue
+                b = boxes[idx]
+                cy = (b.y1 + b.y2) * 0.5
+                if cy < pb.y1 + 0.012 and b.y1 < pb.y1:
+                    above.append(idx)
+                elif cy > pb.y2 - 0.012 and b.y2 > pb.y2:
+                    below.append(idx)
+                else:
+                    middle.append(idx)
+            if above or below:
+                return (
+                    _xy_cut_order(above, boxes, depth + 1)
+                    + _topo_lane_order(middle, boxes)
+                    + _xy_cut_order(below, boxes, depth + 1)
+                )
+
+    return _topo_lane_order(indices, boxes)
+
+
+def order_page_blocks(items: Sequence, get_box) -> list:
+    """Order page blocks via recursive XY-cut (spanning bands -> columns -> top-to-bottom)."""
+    n = len(items)
+    if n <= 1:
+        return list(items)
+    boxes = [get_box(it) for it in items]
+    ordered_idx = _xy_cut_order(list(range(n)), boxes)
+    return [items[i] for i in ordered_idx]
 
 
 def preprocess_page_image(image: Image.Image) -> np.ndarray:

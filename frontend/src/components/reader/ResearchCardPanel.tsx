@@ -151,7 +151,7 @@ export function ResearchCardPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="lede-scroll flex-1 space-y-3.5 overflow-y-auto px-3.5 py-3">
+      <div className="lede-scroll flex-1 space-y-3.5 overflow-y-auto px-3.5 pt-3 pb-7">
         {/* Role & One-liner header card */}
         <section className="rounded-xl border border-[var(--border)] bg-[var(--elevated)] p-3 shadow-[var(--shadow-sm)]">
           <div className="mb-2 flex items-center justify-between gap-2">

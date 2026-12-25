@@ -398,13 +398,18 @@ export function ComparisonMatrix({
                               const nextRole = e.target.value as PaperRole;
                               void onSaveCell(paper.id, { card: { role: nextRole } });
                             }}
-                            className="w-full rounded-full border px-2 py-1 text-[11.5px] font-medium text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
-                            style={{
-                              backgroundColor: roleSpec ? roleSpec.bgVar : 'var(--surface)',
-                              borderColor: roleSpec ? roleSpec.borderVar : 'var(--border)',
-                            }}
+                            className={`w-full cursor-pointer rounded-full border px-2 py-0.5 text-[11.5px] transition-colors focus:border-[var(--accent)] focus:outline-none ${
+                              roleSpec
+                                ? 'font-medium text-[var(--ink)]'
+                                : 'border-transparent bg-transparent text-[var(--ink-faint)] hover:border-[var(--border)] hover:bg-[var(--surface)] hover:text-[var(--ink-secondary)]'
+                            }`}
+                            style={
+                              roleSpec
+                                ? { backgroundColor: roleSpec.bgVar, borderColor: roleSpec.borderVar }
+                                : undefined
+                            }
                           >
-                            <option value="">{zh ? '未设角色' : 'Unset'}</option>
+                            <option value="">{zh ? '—' : '—'}</option>
                             {PAPER_ROLE_ORDER.map((r) => (
                               <option key={r} value={r}>{paperRoleLabel(r, lang)}</option>
                             ))}
@@ -495,7 +500,7 @@ export function ComparisonMatrix({
                                       : '';
                                 setEditing({ paperId: paper.id, col, value: initialText });
                               }}
-                              className={`block w-full rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--shell-hover)] ${
+                              className={`group/cell block min-h-[28px] w-full rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-[var(--shell-hover)] ${
                                 isSaving ? 'opacity-60' : ''
                               }`}
                             >
@@ -511,7 +516,10 @@ export function ComparisonMatrix({
                                 </span>
                               ) : (
                                 <span className="text-[11.5px] text-[var(--ink-faint)]">
-                                  {zh ? '+ 点击填写' : '+ Add note'}
+                                  <span className="opacity-50 group-hover/cell:hidden group-focus-visible/cell:hidden">—</span>
+                                  <span className="hidden text-[var(--accent)] group-hover/cell:inline group-focus-visible/cell:inline">
+                                    {zh ? '+ 填写' : '+ Add'}
+                                  </span>
                                 </span>
                               )}
                             </button>

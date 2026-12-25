@@ -47,26 +47,29 @@ const human = (size: number) => size < 1048576 ? Math.ceil(size / 1024) + ' KB'
 export function CloudBadge() {
   const status = useCloud();
   const zh = useI18n().lang === 'zh';
-  const alert = !!(status?.error || status?.conflicts.length);
-  const Icon = status?.busy ? Loader2 : alert ? CloudAlert : status?.signed && status.auto ? CloudCog : Cloud;
+  const expired = status?.error === 'expired';
+  const alert = !!(status?.error && !expired) || !!(status?.conflicts.length);
+  const Icon = status?.busy ? Loader2 : alert ? CloudAlert : expired ? CloudOff : status?.signed && status.auto ? CloudCog : Cloud;
   return (
     <button
       type="button"
       className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)]"
       onClick={() => window.dispatchEvent(new Event('lede-cloud-open'))}
     >
-      <Icon size={16} className={status?.busy ? 'animate-spin' : alert ? 'text-[var(--danger)]' : 'text-[var(--accent)]'} />
+      <Icon size={16} className={status?.busy ? 'animate-spin' : alert ? 'text-[var(--danger)]' : expired ? 'text-[var(--warn)]' : 'text-[var(--accent)]'} />
       <span>{zh ? '云书库' : 'Cloud library'}</span>
       <span className="ml-auto text-[11px] text-[var(--ink-muted)]">
         {status?.busy
           ? (zh ? '同步中' : 'Syncing')
-          : alert
-            ? (zh ? '查看详情' : 'Review')
-            : !status?.signed
-              ? (zh ? '登录同步' : 'Sign in')
-              : !status.enabled
-                ? (zh ? '待开启' : 'Set up')
-                : human(status.bytes ?? 0)}
+          : expired
+            ? (zh ? '重新登录' : 'Sign in again')
+            : alert
+              ? (zh ? '查看详情' : 'Review')
+              : !status?.signed
+                ? (zh ? '登录同步' : 'Sign in')
+                : !status.enabled
+                  ? (zh ? '待开启' : 'Set up')
+                  : human(status.bytes ?? 0)}
       </span>
     </button>
   );
@@ -288,7 +291,7 @@ export function CloudSettings({ initiallyOpen }: { initiallyOpen: boolean }) {
                   {isManaged
                     ? (zh ? '高级：使用自建云服务' : 'Advanced: custom cloud server')
                     : (zh ? '自定义云服务配置（自建腾讯云 CloudBase）' : 'Custom cloud server setup (CloudBase)')}
-                  {status?.env && !usingPreset ? ` · ${status.env}` : ''}
+                  {!isManaged && status?.env && !usingPreset ? ` · ${status.env}` : ''}
                 </summary>
                 <div className="mt-2 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">

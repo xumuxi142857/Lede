@@ -11,14 +11,14 @@ export type PresetTone = Exclude<ThemeId, 'custom'>;
 // The original four retain their hand-tuned UI colors in tokens.css. The
 // swatches and the custom editor use these three primary colors for each.
 export const PAPER_COLORS = {
-  editorial: { paper: '#fffefa', ink: '#252826', accent: '#355881' },
-  sepia: { paper: '#faf4e7', ink: '#302b23', accent: '#275d52' },
-  mist: { paper: '#edf4ee', ink: '#22322d', accent: '#165e50' },
-  graphite: { paper: '#242925', ink: '#e6e3d9', accent: '#96d3be' },
-  frost: { paper: '#edf4fb', ink: '#25374b', accent: '#285985' },
-  blush: { paper: '#fcf1ef', ink: '#403033', accent: '#8e3853' },
-  midnight: { paper: '#172334', ink: '#d7e2f2', accent: '#91c8ff' },
-  umber: { paper: '#302822', ink: '#f0dfc6', accent: '#efb777' },
+  editorial: { paper: '#fffefa', ink: '#222426', accent: '#2c5278' },
+  sepia: { paper: '#fbf5e8', ink: '#2d261e', accent: '#255a4f' },
+  mist: { paper: '#f3f8f4', ink: '#21302b', accent: '#1b5b4d' },
+  graphite: { paper: '#232528', ink: '#e5e1d8', accent: '#8bcab5' },
+  frost: { paper: '#f3f7fb', ink: '#223347', accent: '#275782' },
+  blush: { paper: '#faf3f2', ink: '#3c2c30', accent: '#853650' },
+  midnight: { paper: '#16202f', ink: '#dce4f0', accent: '#88bfef' },
+  umber: { paper: '#28211c', ink: '#ece0ce', accent: '#e4ae6d' },
 } satisfies Record<PresetTone, PaperColors>;
 
 export const PRESET_TONES = Object.keys(PAPER_COLORS) as PresetTone[];

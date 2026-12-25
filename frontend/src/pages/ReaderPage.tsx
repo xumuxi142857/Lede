@@ -6,6 +6,8 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
+  Copy,
   CornerUpLeft,
   Languages,
   Loader2,
@@ -34,6 +36,7 @@ import type {
   PaperBlock,
   PaperCard,
   PaperContent,
+  PaperTocEntry,
   PinnedTranslation,
   ReadingStatus,
   ReferenceItem,
@@ -68,11 +71,20 @@ import {
 import { NotesSidebar, type NotesSidebarTab } from '../components/reader/NotesSidebar';
 import { PdfComparePane } from '../components/reader/PdfComparePane';
 import { PaperPreview } from '../components/reader/PaperPreview';
+import { PaperTocCard } from '../components/reader/PaperTocCard';
 import { ReadingAside, recallSentence } from '../components/reader/ReadingAside';
 import { MarkStyles } from '../components/reader/MarkStyles';
 import { VocabNote } from '../components/notes/VocabNote';
 import { contextParts } from './vocabContext';
-import { affiliationStart, bylineIds, pageFootnotes, pageStarts, pageSuperscripts } from '../components/reader/paperLayout';
+import {
+  affiliationStart,
+  bylineIds,
+  groupSpreadFlow,
+  pageFootnotes,
+  pageStarts,
+  pageSuperscripts,
+  resolvePaperTocTarget,
+} from '../components/reader/paperLayout';
 import { FigureActions } from '../components/reader/ReaderFigure';
 import { ReaderOutline } from '../components/reader/ReaderOutline';
 import { readerLayout, type Panel } from '../components/reader/readerLayout';
@@ -778,12 +790,14 @@ export function ReaderPage({
     const ratio = pending?.scroll_ratio ?? paper?.scroll_ratio ?? 0;
     const targetId = initialBlockId || (page !== null && page > 0
       ? content.blocks.find((b) => b.page_idx >= page)?.id
-      : pending?.last_block_id || paper?.last_block_id);
+      : ratio > 0.02 ? (pending?.last_block_id || paper?.last_block_id) : undefined);
     if (targetId && content.blocks.some((b) => b.id === targetId)) {
       jumpToBlock(targetId, undefined, true, initialBlockId || page !== null ? undefined : ratio, initialVocabId);
-    } else if (ratio > 0 && scrollRef.current) {
+    } else if (ratio > 0.02 && scrollRef.current) {
       const el = scrollRef.current;
       el.scrollTop = (el.scrollHeight - el.clientHeight) * ratio;
+    } else if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
     }
   }, [isActive, preview, loading, content, initialBlockId, initialVocabId, navSeq, paper?.last_block_id, paper?.scroll_ratio, jumpToBlock, position]);
 
@@ -854,12 +868,23 @@ export function ReaderPage({
       } else if (keyLow === 'f' && !e.repeat) {
         e.preventDefault();
         toggleFocusMode();
+      } else if (keyLow === 't' && !e.repeat) {
+        e.preventDefault();
+        changePanel('toc', !tocOpen, true);
       } else if (keyLow === 'p' && !e.repeat) {
         e.preventDefault();
         changePanel('pdf', !pdfOpen);
       } else if (keyLow === 'n' && !e.repeat) {
         e.preventDefault();
         changePanel('notes', !notesOpen, true);
+      } else if (keyLow === 'c' && !e.repeat) {
+        e.preventDefault();
+        if (notesOpen && notesTab === 'card') {
+          changePanel('notes', false, true);
+        } else {
+          setNotesTab('card');
+          changePanel('notes', true, true);
+        }
       } else if (e.code === 'Space' && !e.repeat && !(e.target instanceof Element && e.target.closest('button, a'))) {
         e.preventDefault();
         setPeeking(true);
@@ -878,7 +903,7 @@ export function ReaderPage({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releasePeek);
     };
-  }, [backToSentence, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, pdfOpen, notesOpen, layout.overlay, lastPanel, focusMode, figureVisible, floatingOpen]);
+  }, [backToSentence, findOpen, isActive, preview, resizeText, updatePrefs, toggleFocusMode, changePanel, tocOpen, pdfOpen, notesOpen, notesTab, layout.overlay, lastPanel, focusMode, figureVisible, floatingOpen]);
 
   // Listen on the active reader, including its toolbar and margins. The PDF
   // and the enlarged figure each own a separate, non-passive wheel listener.
@@ -1088,6 +1113,30 @@ export function ReaderPage({
     link.click();
     link.remove();
   };
+
+  const handleCopyBibtex = async () => {
+    try {
+      const res = await api.exportBibtex([paperId]);
+      if (res.bibtex.trim()) {
+        await navigator.clipboard.writeText(res.bibtex);
+        showToast(lang === 'zh' ? '已复制 BibTeX 引用' : 'BibTeX citation copied');
+      }
+    } catch {
+      showToast(lang === 'zh' ? '复制 BibTeX 失败' : 'Failed to copy BibTeX');
+    }
+  };
+
+  const estimatedMinutes = useMemo(() => {
+    const blocks = content?.blocks;
+    if (!blocks || blocks.length === 0) return 0;
+    let words = 0;
+    for (const blk of blocks) {
+      if (blk.section === 'references') continue;
+      const text = blk.type === 'asset' ? blk.caption : blk.text;
+      if (text) words += text.trim().split(/\s+/).filter(Boolean).length;
+    }
+    return words > 0 ? Math.max(1, Math.round(words / 220)) : 0;
+  }, [content?.blocks]);
 
   const refMap = useMemo(() => {
     const m = new Map<string, ReferenceItem>();
@@ -1477,12 +1526,17 @@ export function ReaderPage({
   const authorBlocks = useMemo(() => bylineIds(bodyBlocks), [bodyBlocks]);
   const bodyPages = useMemo(() => {
     const groups: Array<{ pageIdx: number; blocks: typeof bodyBlocks }> = [];
+    const normTitle = (s: string) => s.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ').trim();
+    const mastheadTitle = paper ? normTitle(paper.title) : '';
     for (const blk of bodyBlocks) {
       if (
         paper &&
         blk.type === 'title' &&
         blk.page_idx === 0 &&
-        blk.text.trim().toLowerCase() === paper.title.trim().toLowerCase()
+        (() => {
+          const bt = normTitle(blk.text);
+          return bt === mastheadTitle || (bt.length >= 20 && (mastheadTitle.includes(bt) || bt.includes(mastheadTitle)));
+        })()
       ) {
         continue;
       }
@@ -1797,6 +1851,7 @@ export function ReaderPage({
         onOpenVocab={onOpenVocab}
         onOpenSettings={() => onOpenSettings(false)}
         onEditMeta={() => setMetaDrawerOpen(true)}
+        onCopyBibtex={() => void handleCopyBibtex()}
         onReparse={handleReparse}
         onExportMd={exportMarkdown}
         onViewExtractedText={() => openExtractedText().catch(() => {})}
@@ -1848,6 +1903,7 @@ export function ReaderPage({
         )}
 
         {/* Center interactive bionic reading surface */}
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <main
           ref={scrollRef}
           tabIndex={-1}
@@ -1944,12 +2000,26 @@ export function ReaderPage({
                       </span>
                     )}
                     {paper.doi && <span className="truncate text-[var(--ink-faint)]">DOI {paper.doi}</span>}
+                    {estimatedMinutes > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[var(--ink-faint)] tabular-nums">
+                        <Clock className="h-3 w-3 opacity-75" aria-hidden="true" />
+                        {lang === 'zh' ? `约 ${estimatedMinutes} 分钟` : `~${estimatedMinutes} min`}
+                      </span>
+                    )}
+                    {!paper.is_sample && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyBibtex()}
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--accent)]"
+                        title={lang === 'zh' ? '复制本文 BibTeX 引用' : 'Copy BibTeX citation'}
+                      >
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        BibTeX
+                      </button>
+                    )}
                     {bodyPages[0]?.pageIdx === 0 && pageDivider(bodyPages[0].blocks[0])}
                   </div>
-                  <h1
-                    className="font-semibold tracking-[-0.018em] text-[var(--ink)]"
-                    style={{ fontFamily: 'var(--font-reading-serif)' }}
-                  >
+                  <h1 className="font-semibold text-[var(--ink-anchor)]">
                     {paper.title}
                   </h1>
                   {paper.authors.length > 0 && !authorBlocks.size && (
@@ -2021,67 +2091,200 @@ export function ReaderPage({
                 )}
 
                 {/* Body blocks grouped by source page so two-column mode reads cleanly spread by spread */}
-                <div className="lede-pages">
-                  {bodyPages.map((group) => (
-                    <section key={group.pageIdx} className="lede-spread">
-                      {group.pageIdx > 0 && pageDivider(group.blocks[0])}
-                      <div className="lede-spread-body">
-                        {group.blocks.map((blk) => {
-                          const isWideAsset =
-                            blk.type === 'asset' &&
-                            (blk.bbox[2] - blk.bbox[0] >= 620 ||
-                              (blk.width != null && blk.height != null && blk.height > 0 && blk.width / blk.height >= 1.85));
+                <div className="lede-pages" data-long-paper={bodyPages.length > 12 && !findOpen ? 'true' : undefined}>
+                  {bodyPages.map((group) => {
+                    const flowUnits = groupSpreadFlow(group.blocks);
+                    const handlePaperTocJump = (entry: PaperTocEntry) => {
+                      const target = resolvePaperTocTarget(entry, content?.toc ?? [], starts, content?.blocks ?? []);
+                      if (target.blockId) {
+                        jumpToBlock(target.blockId, activeBlockId || undefined);
+                      } else if (target.pageIdx !== undefined) {
+                        pushPdfSync(target.pageIdx, null);
+                        changePanel('pdf', true);
+                      }
+                    };
+                    const renderFlowBlock = (blk: PaperBlock, inCallout = false) => {
+                      const isWideAsset =
+                        blk.type === 'asset' &&
+                        (blk.bbox[2] - blk.bbox[0] >= 620 ||
+                          (blk.width != null && blk.height != null && blk.height > 0 && blk.width / blk.height >= 1.85));
 
-                    const blkHighlights = highlightsByBlock.get(blk.id) ?? NO_HIGHLIGHTS;
-                    const blkVocab = vocabByBlock.get(blk.id) ?? NO_VOCAB;
-                    const blkPinned = pinnedByBlock.get(blk.id) ?? [];
-                    const activeWordRange =
-                      wordState?.info.blockId === blk.id
-                        ? { start: wordState.info.startOffset, end: wordState.info.endOffset }
-                        : null;
-                    const flashed = flashedBlockId === blk.id;
+                      const blkHighlights = highlightsByBlock.get(blk.id) ?? NO_HIGHLIGHTS;
+                      const blkVocab = vocabByBlock.get(blk.id) ?? NO_VOCAB;
+                      const blkPinned = pinnedByBlock.get(blk.id) ?? [];
+                      const activeWordRange =
+                        wordState?.info.blockId === blk.id
+                          ? { start: wordState.info.startOffset, end: wordState.info.endOffset }
+                          : null;
+                      const flashed = flashedBlockId === blk.id;
+                      const setEl = blockSetters.get(blk.id);
 
-                    const setEl = blockSetters.get(blk.id);
+                      if (blk.type === 'toc' && blk.toc_entries && blk.toc_entries.length > 0) {
+                        return (
+                          <PaperTocCard
+                            key={blk.id}
+                            block={blk}
+                            lang={lang}
+                            flashed={flashed}
+                            blockRef={setEl}
+                            onSelectEntry={handlePaperTocJump}
+                          />
+                        );
+                      }
 
-                    if (blk.type === 'asset' && blk.asset_url) {
-                      const isInk = blk.asset_kind === 'ink';
-                      const isFigure = blk.asset_label !== 'display_formula' && blk.asset_label !== 'inline_formula';
+                      if (blk.type === 'asset' && blk.asset_url) {
+                        const isInk = blk.asset_kind === 'ink';
+                        const isFigure = blk.asset_label !== 'display_formula' && blk.asset_label !== 'inline_formula';
+                        return (
+                          <figure
+                            key={blk.id}
+                            ref={setEl}
+                            className={`lede-spread-asset relative my-5 scroll-mt-20 ${isWideAsset ? 'lede-spread-span-all' : ''} ${flashed ? 'lede-flash' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              title={t.reader.zoomFigure}
+                              aria-label={blk.caption ? t.reader.zoomFigure + ' · ' + blk.caption : t.reader.zoomFigure}
+                              className={`lede-figure-media ${isInk ? 'py-2' : 'asset-figure-frame'}`}
+                              onClick={() => openLightbox(blk.asset_url!, blk.caption || '')}
+                            >
+                              <img
+                                src={blk.asset_url}
+                                width={blk.width}
+                                height={blk.height}
+                                alt={blk.caption || blk.asset_label || 'paper figure'}
+                                loading="lazy"
+                                decoding="async"
+                                className={
+                                  isInk
+                                    ? 'asset-ink mx-auto cursor-zoom-in'
+                                    : 'mx-auto block max-w-full cursor-zoom-in rounded-md'
+                                }
+                              />
+                            </button>
+                            {(isFigure || blk.caption) && (
+                              <figcaption className="mt-2.5 flow-root text-left text-[0.83em] leading-[1.6] text-[var(--ink-muted)]">
+                                <FigureActions block={blk} onSource={showFigureSource} />
+                                {blk.caption && <BionicText
+                                  paperId={paperId}
+                                  blockId={blk.id}
+                                  text={blk.caption}
+                                  isSample={paper.is_sample}
+                                  bionicEnabled
+                                  fixation={fixationOpts}
+                                  knownRefs={knownRefs}
+                                  knownFigures={knownFigures}
+                                  highlights={blkHighlights}
+                                  vocabs={blkVocab}
+                                  findMatches={findSpansByBlock.get(blk.id)}
+                                  activeWordRange={activeWordRange}
+                                  onWordClick={handleWordClick}
+                                  onHighlightClick={handleHighlightClick}
+                                  onSentenceShiftClick={handleSentenceShiftClick}
+                                  onCitationInteract={handleCitationInteract}
+                                  onFigureInteract={handleFigureInteract}
+                                  wasDragged={wasDragged}
+                                />}
+                              </figcaption>
+                            )}
+                          </figure>
+                        );
+                      }
+
+                      if (inCallout && blk.callout_role === 'title') {
+                        return (
+                          <div
+                            key={blk.id}
+                            ref={setEl}
+                            className={`lede-callout-title scroll-mt-20 ${flashed ? 'lede-flash' : ''}`}
+                          >
+                            {blk.text}
+                          </div>
+                        );
+                      }
+
+                      if (blk.type === 'heading' || blk.type === 'title') {
+                        const lvl = blk.level ?? 1;
+                        const headingCls =
+                          lvl === 1
+                            ? 'mt-10 mb-2 text-[1.3em] leading-[1.35] font-semibold tracking-[-0.015em]'
+                            : lvl === 2
+                              ? 'mt-7 mb-1.5 text-[1.12em] leading-[1.4] font-semibold tracking-[-0.01em]'
+                              : 'mt-5 mb-1 text-[1.02em] leading-[1.45] font-semibold';
+                        return (
+                          <h2
+                            key={blk.id}
+                            ref={setEl}
+                            className={`lede-spread-heading relative scroll-mt-20 text-[var(--ink)] ${blk.type === 'title' ? 'lede-spread-span-all' : ''} ${headingCls} ${flashed ? 'lede-flash' : ''}`}
+                          >
+                            {blk.text}
+                          </h2>
+                        );
+                      }
+
+                      const byline = authorBlocks.has(blk.id);
+                      const isListItem = blk.type === 'list_item';
+                      const foldAt = byline && !blkVocab.length && !blkHighlights.length && !blkPinned.length &&
+                        !findSpansByBlock.has(blk.id) ? affiliationStart(blk.text) : undefined;
+                      const wrapCls = byline
+                        ? 'lede-byline lede-spread-span-all'
+                        : blk.type === 'abstract'
+                          ? 'lede-abstract lede-spread-span-all'
+                          : blk.type === 'footnote'
+                            ? `lede-footnote border-t border-[var(--border)] pt-2 text-[0.82em] leading-[1.6] text-[var(--ink-muted)] ${blk.page_idx === 0 ? 'lede-spread-span-all' : ''}`
+                            : isListItem
+                              ? 'lede-list-item'
+                              : '';
+
                       return (
-                        <figure
+                        <div
                           key={blk.id}
                           ref={setEl}
-                          className={`lede-spread-asset relative my-5 scroll-mt-20 ${isWideAsset ? 'lede-spread-span-all' : ''} ${flashed ? 'lede-flash' : ''}`}
+                          className={`lede-spread-item relative scroll-mt-20 ${wrapCls} ${flashed ? 'lede-flash' : ''}`}
                         >
-                          <button
-                            type="button"
-                            title={t.reader.zoomFigure}
-                            aria-label={blk.caption ? t.reader.zoomFigure + ' · ' + blk.caption : t.reader.zoomFigure}
-                            className={`lede-figure-media ${isInk ? 'py-2' : 'asset-figure-frame'}`}
-                            onClick={() => openLightbox(blk.asset_url!, blk.caption || '')}
-                          >
-                            <img
-                              src={blk.asset_url}
-                              width={blk.width}
-                              height={blk.height}
-                              alt={blk.caption || blk.asset_label || 'paper figure'}
-                              loading="lazy"
-                              decoding="async"
-                              className={
-                                isInk
-                                  ? 'asset-ink mx-auto cursor-zoom-in'
-                                  : 'mx-auto block max-w-full cursor-zoom-in rounded-md'
-                              }
-                            />
-                          </button>
-                          {(isFigure || blk.caption) && (
-                            <figcaption className="mt-2.5 flow-root text-left text-[0.83em] leading-[1.6] text-[var(--ink-muted)]">
-                              <FigureActions block={blk} onSource={showFigureSource} />
-                              {blk.caption && <BionicText
+                          {captionIds.has(blk.id) && <FigureActions block={blk} onSource={showFigureSource} />}
+                          {isListItem ? (
+                            <div className="lede-list-row">
+                              <span className="lede-list-marker" aria-hidden="true">
+                                {blk.list_marker || '•'}
+                              </span>
+                              <p className="m-0 min-w-0">
+                                <BionicText
+                                  paperId={paperId}
+                                  blockId={blk.id}
+                                  text={blk.text}
+                                  isSample={paper.is_sample}
+                                  bionicEnabled
+                                  raisedOffsets={group.superscripts.get(blk.id)}
+                                  footnotes={group.footnotes}
+                                  onFootnote={handleFootnote}
+                                  fixation={fixationOpts}
+                                  knownRefs={knownRefs}
+                                  knownFigures={knownFigures}
+                                  highlights={blkHighlights}
+                                  vocabs={blkVocab}
+                                  findMatches={findSpansByBlock.get(blk.id)}
+                                  activeWordRange={activeWordRange}
+                                  onWordClick={handleWordClick}
+                                  onHighlightClick={handleHighlightClick}
+                                  onSentenceShiftClick={handleSentenceShiftClick}
+                                  onCitationInteract={handleCitationInteract}
+                                  onFigureInteract={handleFigureInteract}
+                                  wasDragged={wasDragged}
+                                />
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="m-0">
+                              <BionicText
                                 paperId={paperId}
                                 blockId={blk.id}
-                                text={blk.caption}
+                                text={foldAt !== undefined && !affiliations ? blk.text.slice(0, foldAt) : blk.text}
                                 isSample={paper.is_sample}
-                                bionicEnabled
+                                bionicEnabled={!byline && blk.type !== 'reference'}
+                                raisedOffsets={group.superscripts.get(blk.id)}
+                                footnotes={byline || blk.type === 'footnote' ? undefined : group.footnotes}
+                                onFootnote={handleFootnote}
                                 fixation={fixationOpts}
                                 knownRefs={knownRefs}
                                 knownFigures={knownFigures}
@@ -2095,145 +2298,95 @@ export function ReaderPage({
                                 onCitationInteract={handleCitationInteract}
                                 onFigureInteract={handleFigureInteract}
                                 wasDragged={wasDragged}
-                              />}
-                            </figcaption>
+                              />
+                            </p>
                           )}
-                        </figure>
-                      );
-                    }
 
-                    if (blk.type === 'heading' || blk.type === 'title') {
-                      const lvl = blk.level ?? 1;
-                      const headingCls =
-                        lvl === 1
-                          ? 'mt-10 mb-2 text-[1.3em] leading-[1.35] font-semibold tracking-[-0.015em]'
-                          : lvl === 2
-                            ? 'mt-7 mb-1.5 text-[1.12em] leading-[1.4] font-semibold tracking-[-0.01em]'
-                            : 'mt-5 mb-1 text-[1.02em] leading-[1.45] font-semibold';
-                      return (
-                        <h2
-                          key={blk.id}
-                          ref={setEl}
-                          className={`lede-spread-heading relative scroll-mt-20 text-[var(--ink)] ${headingCls} ${flashed ? 'lede-flash' : ''}`}
-                        >
-                          {blk.text}
-                        </h2>
+                          {foldAt !== undefined && (
+                            <button type="button" aria-expanded={affiliations} className="lede-affiliations"
+                              onClick={() => setAffiliations(open => !open)}>
+                              {t.vocab.affiliations}{affiliations ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                            </button>
+                          )}
+                          {/* Pinned per-sentence contextual translations folded subtly below block */}
+                          {blkPinned.length > 0 && (
+                            <div className="lede-ui-reset mt-2.5 space-y-1.5">
+                              {blkPinned.map((pin) => (
+                                <div
+                                  key={pin.id}
+                                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-muted)]">
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const upd = await api.updatePinnedTranslation(pin.id, {
+                                          collapsed: !pin.collapsed,
+                                        });
+                                        setPinned((prev) => prev.map((x) => (x.id === upd.id ? upd : x)));
+                                      }}
+                                      className="inline-flex min-w-0 items-center gap-1.5 text-left font-medium text-[var(--accent)]"
+                                    >
+                                      {pin.collapsed ? (
+                                        <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                                      ) : (
+                                        <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                                      )}
+                                      <span>{t.reader.pinnedLabel}</span>
+                                      {pin.collapsed && (
+                                        <span className="truncate font-normal text-[var(--ink-faint)]">
+                                          · {pin.translation}
+                                        </span>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title={t.reader.unpin}
+                                      onClick={async () => {
+                                        await api.deletePinnedTranslation(pin.id);
+                                        setPinned((prev) => prev.filter((x) => x.id !== pin.id));
+                                      }}
+                                      className="rounded p-0.5 text-[var(--ink-faint)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                  {!pin.collapsed && (
+                                    <div className="mt-1.5 space-y-1 pl-5">
+                                      <p className="m-0 text-[13.5px] leading-relaxed text-[var(--ink)]">
+                                        {pin.translation}
+                                      </p>
+                                      {pin.note && (
+                                        <p className="m-0 text-[12px] text-[var(--ink-muted)]">{pin.note}</p>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       );
-                    }
-
-                    const byline = authorBlocks.has(blk.id);
-                    const foldAt = byline && !blkVocab.length && !blkHighlights.length && !blkPinned.length &&
-                      !findSpansByBlock.has(blk.id) ? affiliationStart(blk.text) : undefined;
-                    const wrapCls = byline
-                      ? 'lede-byline'
-                      : blk.type === 'abstract'
-                        ? 'lede-abstract'
-                        : blk.type === 'footnote'
-                          ? 'border-t border-[var(--border)] pt-2 text-[0.82em] leading-[1.6] text-[var(--ink-muted)]'
-                          : '';
+                    };
 
                     return (
-                      <div
-                        key={blk.id}
-                        ref={setEl}
-                        className={`lede-spread-item relative scroll-mt-20 ${wrapCls} ${flashed ? 'lede-flash' : ''}`}
-                      >
-                        {captionIds.has(blk.id) && <FigureActions block={blk} onSource={showFigureSource} />}
-                        <p className="m-0">
-                          <BionicText
-                            paperId={paperId}
-                            blockId={blk.id}
-                            text={foldAt !== undefined && !affiliations ? blk.text.slice(0, foldAt) : blk.text}
-                            isSample={paper.is_sample}
-                            bionicEnabled={!byline && blk.type !== 'reference'}
-                            raisedOffsets={group.superscripts.get(blk.id)}
-                            footnotes={byline || blk.type === 'footnote' ? undefined : group.footnotes}
-                            onFootnote={handleFootnote}
-                            fixation={fixationOpts}
-                            knownRefs={knownRefs}
-                            knownFigures={knownFigures}
-                            highlights={blkHighlights}
-                            vocabs={blkVocab}
-                            findMatches={findSpansByBlock.get(blk.id)}
-                            activeWordRange={activeWordRange}
-                            onWordClick={handleWordClick}
-                            onHighlightClick={handleHighlightClick}
-                            onSentenceShiftClick={handleSentenceShiftClick}
-                            onCitationInteract={handleCitationInteract}
-                            onFigureInteract={handleFigureInteract}
-                            wasDragged={wasDragged}
-                          />
-                        </p>
-
-                        {foldAt !== undefined && (
-                          <button type="button" aria-expanded={affiliations} className="lede-affiliations"
-                            onClick={() => setAffiliations(open => !open)}>
-                            {t.vocab.affiliations}{affiliations ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                          </button>
-                        )}
-                        {/* Pinned per-sentence contextual translations folded subtly below block */}
-                        {blkPinned.length > 0 && (
-                          <div className="lede-ui-reset mt-2.5 space-y-1.5">
-                            {blkPinned.map((pin) => (
-                              <div
-                                key={pin.id}
-                                className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2"
-                              >
-                                <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-muted)]">
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      const upd = await api.updatePinnedTranslation(pin.id, {
-                                        collapsed: !pin.collapsed,
-                                      });
-                                      setPinned((prev) => prev.map((x) => (x.id === upd.id ? upd : x)));
-                                    }}
-                                    className="inline-flex min-w-0 items-center gap-1.5 text-left font-medium text-[var(--accent)]"
-                                  >
-                                    {pin.collapsed ? (
-                                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-                                    ) : (
-                                      <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                                    )}
-                                    <span>{t.reader.pinnedLabel}</span>
-                                    {pin.collapsed && (
-                                      <span className="truncate font-normal text-[var(--ink-faint)]">
-                                        · {pin.translation}
-                                      </span>
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title={t.reader.unpin}
-                                    onClick={async () => {
-                                      await api.deletePinnedTranslation(pin.id);
-                                      setPinned((prev) => prev.filter((x) => x.id !== pin.id));
-                                    }}
-                                    className="rounded p-0.5 text-[var(--ink-faint)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                  </button>
-                                </div>
-                                {!pin.collapsed && (
-                                  <div className="mt-1.5 space-y-1 pl-5">
-                                    <p className="m-0 text-[13.5px] leading-relaxed text-[var(--ink)]">
-                                      {pin.translation}
-                                    </p>
-                                    {pin.note && (
-                                      <p className="m-0 text-[12px] text-[var(--ink-muted)]">{pin.note}</p>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                    <section key={group.pageIdx} className="lede-spread">
+                      {group.pageIdx > 0 && pageDivider(group.blocks[0])}
+                      <div className="lede-spread-body">
+                        {flowUnits.map((unit) => {
+                          if (unit.kind === 'callout') {
+                            return (
+                              <aside key={unit.groupId} className="lede-callout-card">
+                                {unit.blocks.map((cb) => renderFlowBlock(cb, true))}
+                              </aside>
+                            );
+                          }
+                          return renderFlowBlock(unit.block, false);
+                        })}
                       </div>
                     </section>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Quiet end-of-body wrap-up strip */}
@@ -2353,6 +2506,86 @@ export function ReaderPage({
             </div>
           )}
         </main>
+
+        {/* Anchored inside the center reading canvas so Ctrl+F never overlaps right sidebars */}
+        {findOpen && (
+          <div
+            data-floating-overlay="true"
+            className="absolute top-3 right-5 z-30 flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)]/96 px-2.5 py-1.5 text-[12.5px] shadow-[var(--shadow-popover)] backdrop-blur-sm"
+          >
+            <Search className="h-3.5 w-3.5 shrink-0 text-[var(--ink-faint)]" />
+            <input
+              ref={findInputRef}
+              autoFocus
+              type="text"
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && findHits.length > 0) {
+                  e.preventDefault();
+                  setFindIndex((i) => i + (e.shiftKey ? -1 : 1));
+                } else if (e.key === 'Escape') {
+                  setFindOpen(false);
+                  setFindQuery('');
+                }
+              }}
+              placeholder={t.reader.findPlaceholder}
+              className="w-44 border-0 bg-transparent text-[12.5px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+            />
+            <span className="min-w-[44px] text-right text-[11.5px] tabular-nums text-[var(--ink-faint)]">
+              {findQuery.trim()
+                ? findHits.length > 0
+                  ? `${safeFindIdx + 1}/${findHits.length}`
+                  : t.reader.findNoMatch
+                : ''}
+            </span>
+            <button
+              type="button"
+              disabled={findHits.length === 0}
+              onClick={() => setFindIndex((i) => i - 1)}
+              aria-label="Previous match"
+              className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:opacity-35"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={findHits.length === 0}
+              onClick={() => setFindIndex((i) => i + 1)}
+              aria-label="Next match"
+              className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:opacity-35"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFindOpen(false);
+                setFindQuery('');
+              }}
+              aria-label="Close find"
+              className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Whisper-quiet focus-mode orientation & exit pill */}
+        {focusMode && !loading && content && (
+          <button
+            type="button"
+            onClick={toggleFocusMode}
+            title={t.reader.exitFocusMode}
+            className="absolute right-5 bottom-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--elevated)]/85 px-3 py-1 text-[11.5px] tabular-nums text-[var(--ink-muted)] opacity-45 shadow-[var(--shadow-sm)] backdrop-blur-xs transition-opacity hover:border-[var(--border-strong)] hover:text-[var(--ink)] hover:opacity-100 focus-visible:opacity-100"
+          >
+            <span>p.{activePageIdx + 1}/{content.page_count}</span>
+            <span className="text-[var(--border-strong)]">·</span>
+            <span>{lang === 'zh' ? '退出专注' : 'Exit focus'}</span>
+            <kbd className="rounded border border-[var(--border)] px-1 text-[10px]">F</kbd>
+          </button>
+        )}
+        </div>
 
         {/* Optional lazy-loaded Original PDF side comparison pane */}
         {pdfOpen && paper && (
@@ -2701,7 +2934,7 @@ export function ReaderPage({
           style={clampFloatingPosition(selAnchor.rect, 356, 126, true)}
           className="fixed z-40 w-[356px] rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-2.5 py-1.5 shadow-[var(--shadow-popover)]"
         >
-          <div className="flex items-center justify-between text-xs text-[var(--ink-secondary)]">
+          <div className="flex items-center justify-between gap-1 text-xs text-[var(--ink-secondary)]">
             <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 hover:bg-[var(--shell-hover)]"
               onClick={() => runSelectionTranslate(selAnchor.blockId, selAnchor.startOffset, selAnchor.endOffset,
                 selAnchor.quote, selAnchor.sentence, selAnchor.rect)}>
@@ -2718,6 +2951,23 @@ export function ReaderPage({
                 setSelAnchor(null);
               }}>
               <MessageSquarePlus size={15} />{t.reader.annotate}
+            </button>
+            <button
+              type="button"
+              title={lang === 'zh' ? '复制选中原文' : 'Copy selected text'}
+              aria-label={lang === 'zh' ? '复制选中原文' : 'Copy selected text'}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(selAnchor.quote);
+                  showToast(lang === 'zh' ? '已复制原文' : 'Copied text');
+                } catch {
+                  // ignore clipboard fallback
+                }
+                setSelAnchor(null);
+              }}
+              className="inline-flex items-center justify-center rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+            >
+              <Copy size={14} />
             </button>
           </div>
           <div className="mt-1 flex items-center justify-between gap-2 border-t border-[var(--border)] px-1 pt-1">
@@ -2772,6 +3022,12 @@ export function ReaderPage({
             rows={3}
             value={commentComposer.text}
             onChange={(e) => setCommentComposer({ ...commentComposer, text: e.target.value })}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void handleQuickHighlight(commentComposer.anchor, commentComposer.color, commentComposer.text, commentComposer.style);
+              }
+            }}
             placeholder={t.reader.commentPlaceholder}
             className="w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-[12.5px] focus:border-[var(--accent)] focus:outline-none"
           />
@@ -2893,70 +3149,6 @@ export function ReaderPage({
         </ReadingAside>
       )}
 
-      {/* In-app Ctrl+F Find Bar */}
-      {findOpen && (
-        <div
-          data-floating-overlay="true"
-          className="fixed top-22 right-6 z-40 flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-2.5 py-1.5 text-[12.5px] shadow-[var(--shadow-popover)]"
-        >
-          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--ink-faint)]" />
-          <input
-            ref={findInputRef}
-            autoFocus
-            type="text"
-            value={findQuery}
-            onChange={(e) => setFindQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && findHits.length > 0) {
-                e.preventDefault();
-                setFindIndex((i) => i + (e.shiftKey ? -1 : 1));
-              } else if (e.key === 'Escape') {
-                setFindOpen(false);
-                setFindQuery('');
-              }
-            }}
-            placeholder={t.reader.findPlaceholder}
-            className="w-44 border-0 bg-transparent text-[12.5px] text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:outline-none"
-          />
-          <span className="min-w-[44px] text-right text-[11.5px] tabular-nums text-[var(--ink-faint)]">
-            {findQuery.trim()
-              ? findHits.length > 0
-                ? `${safeFindIdx + 1}/${findHits.length}`
-                : t.reader.findNoMatch
-              : ''}
-          </span>
-          <button
-            type="button"
-            disabled={findHits.length === 0}
-            onClick={() => setFindIndex((i) => i - 1)}
-            aria-label="Previous match"
-            className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:opacity-35"
-          >
-            <ChevronUp className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={findHits.length === 0}
-            onClick={() => setFindIndex((i) => i + 1)}
-            aria-label="Next match"
-            className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)] disabled:opacity-35"
-          >
-            <ChevronDown className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFindOpen(false);
-              setFindQuery('');
-            }}
-            aria-label="Close find"
-            className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Inline Figure / Table / Algorithm Hover & Click Preview */}
       {figureState && figureState.block.asset_url && (
         <ReadingAside anchor={figureState.info.rect} width={400} kind="figure" onReturn={backToSentence}
@@ -3038,6 +3230,9 @@ export function ReaderPage({
       {/* Interactive zoomable & pannable figure lightbox */}
       {lightbox && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightbox.caption || t.reader.zoomFigure}
           onClick={() => setLightbox(null)}
           ref={figureRef}
           className="lede-lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--backdrop)] p-6 backdrop-blur-xs"
@@ -3052,18 +3247,18 @@ export function ReaderPage({
                   type="button"
                   onClick={() => setLightboxZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
                   aria-label="Zoom out"
-                  className="rounded-md p-1 hover:bg-black/5"
+                  className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
                 >
                   <ZoomOut className="h-3.5 w-3.5" />
                 </button>
-                <span className="min-w-[44px] text-center tabular-nums font-medium">
+                <span className="min-w-[44px] text-center tabular-nums font-medium text-[var(--ink)]">
                   {Math.round(lightboxZoom * 100)}%
                 </span>
                 <button
                   type="button"
                   onClick={() => setLightboxZoom((z) => Math.min(3.5, Number((z + 0.25).toFixed(2))))}
                   aria-label="Zoom in"
-                  className="rounded-md p-1 hover:bg-black/5"
+                  className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
                 >
                   <ZoomIn className="h-3.5 w-3.5" />
                 </button>
@@ -3075,7 +3270,7 @@ export function ReaderPage({
                       setLightboxPan({ x: 0, y: 0 });
                     }}
                     title="Reset zoom"
-                    className="ml-1 rounded-md p-1 hover:bg-black/5"
+                    className="ml-1 rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                   </button>
@@ -3085,7 +3280,7 @@ export function ReaderPage({
                 type="button"
                 onClick={() => setLightbox(null)}
                 aria-label="Close zoom"
-                className="rounded-lg p-1 text-[#1c1b19] hover:bg-black/8"
+                className="rounded-lg p-1 text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3131,11 +3326,11 @@ export function ReaderPage({
                   transform: `translate3d(${lightboxPan.x}px, ${lightboxPan.y}px, 0) scale(${lightboxZoom})`,
                   transition: lightboxDragRef.current ? 'none' : 'transform 120ms ease-out',
                 }}
-                className="mx-auto block max-h-[70vh] max-w-full"
+                className="mx-auto block max-h-[68vh] max-w-full rounded-xl bg-white p-2.5 shadow-[var(--shadow-sm)]"
               />
             </div>
             {lightbox.caption && (
-              <p className="mx-auto max-w-3xl border-t border-[#eceae4] px-5 py-3 text-center text-[12.5px] leading-relaxed text-[#464945]">
+              <p className="mx-auto max-w-3xl border-t border-[var(--border)] px-5 py-3 text-center text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
                 {lightbox.caption}
               </p>
             )}

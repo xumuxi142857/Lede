@@ -49,6 +49,7 @@ export function ModalDialog({ open, locked = false, onClose, title, size = 'defa
     <dialog
       ref={ref}
       {...({ closedby: locked ? 'none' : 'any' } as Record<string, string>)}
+      aria-modal="true"
       aria-labelledby={titleId}
       data-size={size}
       onCancel={e => { if (locked) e.preventDefault(); }}

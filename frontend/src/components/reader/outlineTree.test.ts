@@ -25,4 +25,17 @@ describe('reader outline', () => {
     expect(outlineRows(headings(2, 2, 2)).every(row => !row.hasChildren && !row.parents.length)).toBe(true);
     expect(outlineRows([])).toEqual([]);
   });
+
+  it('filters template placeholders and repeated appendix prompt headers without touching real sections', () => {
+    const items = [
+      { block_id: '1', level: 1, text: '1 Introduction', page_idx: 0 },
+      { block_id: '2', level: 1, text: 'Appendix A', page_idx: 9 },
+      { block_id: '3', level: 2, text: 'A.1 Prompt Templates', page_idx: 9 },
+      { block_id: '4', level: 2, text: '{story}', page_idx: 10 },
+      { block_id: '5', level: 2, text: 'Llama-2-chat', page_idx: 10 },
+      { block_id: '6', level: 2, text: 'Llama-2-chat', page_idx: 11 },
+      { block_id: '7', level: 2, text: 'Llama-2-chat', page_idx: 12 },
+    ];
+    expect(outlineRows(items).map(r => r.text)).toEqual(['1 Introduction', 'Appendix A', 'A.1 Prompt Templates']);
+  });
 });

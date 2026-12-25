@@ -28,29 +28,35 @@
 .lede-page-turn button { width: 30px; height: 30px; }
 .lede-page-turn button:disabled { opacity: .32; cursor: default; background: none; }
 .lede-page-turn button:not(:disabled):hover { background: var(--accent-soft); color: var(--accent); }
-.lede-pages > .lede-spread + .lede-spread { margin-top: 2.2em; }
+.lede-pages > .lede-spread + .lede-spread { margin-top: 2.4em; }
 .lede-ui-reset.lede-page-divider {
   display: flex;
   gap: 12px;
   align-items: center;
-  margin-block: 12px 20px;
-  color: var(--ink-muted);
+  margin-block: 14px 22px;
+  color: var(--ink-faint);
   user-select: none;
 }
+.lede-page-divider::before,
 .lede-page-divider::after {
   content: '';
   flex: 1;
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in oklab, var(--ink-muted) 34%, var(--border));
+  height: 1px;
+  background: color-mix(in oklab, var(--border-strong) 58%, transparent);
 }
 .lede-page-divider button {
-  font: 650 12px/24px var(--font-ui);
-  letter-spacing: .065em;
+  font: 550 11px/22px var(--font-ui);
+  letter-spacing: .09em;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
+  padding-inline: 8px;
+  border-radius: 999px;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.lede-page-divider button:hover { color: var(--accent); }
+.lede-page-divider button:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .lede-prose .lede-spread-item.lede-byline {
   column-span: all;
   color: var(--ink-secondary);
@@ -118,13 +124,20 @@
   position: absolute;
   inset: 0 0 auto;
   opacity: 0;
-  clip-path: inset(0 0 calc(100% - 14px) 0);
+  transform: translateY(-4px);
+  clip-path: inset(0 0 calc(100% - 16px) 0);
   box-shadow: var(--shadow-sm);
-  transition: opacity 125ms ease;
+  transition: opacity 160ms ease, transform 160ms ease;
 }
 .lede-reader-shell[data-focus="true"] .lede-reader-tools:is(:hover, :has(:focus-visible, :popover-open, .\:popover-open)) {
   opacity: 1;
+  transform: none;
   clip-path: none;
+}
+/* Skip off-screen page layout/paint on long papers (12+ pages) for instant scroll & interaction */
+.lede-pages[data-long-paper="true"] > .lede-spread {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 920px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .lede-reader-stage, .lede-paper-sheet, .lede-reader-toc { transition: background-color 150ms ease; }
@@ -192,8 +205,9 @@
   }
 }
 
-.lede-journal .lede-page-divider { flex: 1; min-width: 120px; margin: 0; }
-.lede-journal .lede-page-divider::after { order: -1; height: 2px; }
+.lede-journal .lede-page-divider { flex: 1; min-width: 96px; margin: 0; }
+.lede-journal .lede-page-divider::before { display: none; }
+.lede-journal .lede-page-divider::after { order: -1; height: 1px; }
 .lede-affiliations {
   display: inline-flex; align-items: center; gap: 3px; padding-block: 4px;
   font: 12px/1.5 var(--font-ui); color: var(--accent);

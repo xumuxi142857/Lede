@@ -71,6 +71,7 @@ export async function cloudAction(
 
 function automatic() {
   if (working || !status?.signed || !status.enabled || !status.auto) return;
+  if (status.error === 'expired' || status.error === 'account') return;
   if (document.querySelector('[data-cloud-editing]') || document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return;
   void cloudAction('run', { automatic: true }).catch(() => {});
 }

@@ -378,9 +378,9 @@ export function PdfComparePane({
   const pageNumbers = Array.from({ length: numPages }, (_, i) => i + 1);
 
   return (
-    <aside style={{ width: preview ? '100%' : width }} className={`lede-reader-pdf ${preview ? 'lede-reader-pdf-preview min-h-0 flex-1' : 'h-full shrink-0'} flex flex-col bg-[var(--shell)]`}>
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--border)] px-3 text-[12px]">
-        <div className="flex items-center gap-1">
+    <aside style={{ width: preview ? '100%' : width }} className={`lede-reader-pdf ${preview ? 'lede-reader-pdf-preview min-h-0 flex-1' : 'h-full shrink-0'} flex min-w-0 flex-col overflow-hidden bg-[var(--shell)]`}>
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-3 text-[12px]">
+        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
           <button
             type="button"
             disabled={visiblePage <= 1}

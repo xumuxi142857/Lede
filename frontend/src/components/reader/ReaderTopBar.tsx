@@ -6,6 +6,7 @@ import {
   ChevronRight,
   BookMarked,
   BookOpenText,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -27,6 +28,8 @@ import { DEFAULT_BIONIC_PREFS, PRESET_RATIOS } from '../../bionic/fixation';
 import { readerSize } from './readerZoom';
 import { MAX_WIDTH, setWidthPreference, widthPreference } from './readerWidth';
 import { PaperTones } from '../ui/PaperTones';
+import { PAPER_COLORS } from '../ui/paperPalette';
+import { useCustomPaper } from '../ui/usePaperTheme';
 import { ReadingFonts } from '../ui/ReadingFonts';
 import { ReaderUpdateBadge } from '../updates/UpdateNotices';
 import { BionicPreview, type PreviewSource } from './BionicPreview';
@@ -65,6 +68,7 @@ interface ReaderTopBarProps {
   onOpenVocab: () => void;
   onOpenSettings: () => void;
   onEditMeta: () => void;
+  onCopyBibtex?: () => void;
   onReparse: () => void;
   onExportMd: () => void;
   onViewExtractedText: () => void;
@@ -130,12 +134,15 @@ export function ReaderTopBar({
   onOpenVocab,
   onOpenSettings,
   onEditMeta,
+  onCopyBibtex,
   onReparse,
   onExportMd,
   onViewExtractedText,
   onOpenShortcuts,
 }: ReaderTopBarProps) {
   const { t, lang } = useI18n();
+  const customPaper = useCustomPaper();
+  const activeSwatch = theme === 'custom' ? (customPaper ?? PAPER_COLORS.editorial) : PAPER_COLORS[theme];
   const typoId = useId();
   const moreId = useId();
   const typoBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -264,7 +271,7 @@ export function ReaderTopBar({
   );
 
   return (
-    <header className="lede-reader-tools z-20 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--shell)]/95 px-3 py-1.5 backdrop-blur-sm select-none">
+    <header className="lede-reader-tools z-20 flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--shell)]/95 px-3 py-1 backdrop-blur-sm select-none">
       {/* Left: home, TOC, section, status pill, page badge */}
       <div className="lede-document-label flex min-w-0 flex-1 items-center gap-1.5">
         <button
@@ -321,17 +328,28 @@ export function ReaderTopBar({
 
       {/* Right: grouped reading toolbar */}
       <div role="toolbar" aria-label={zh ? '阅读工具栏' : 'Reader controls'} className="flex shrink-0 items-center gap-1">
-        <div className="lede-top-tones flex items-center" role="group" aria-label={t.reader.theme}>
-          <PaperTones compact theme={theme} onChange={onThemeChange} />
-          <button type="button" className="lede-tb-btn min-h-8 gap-1 px-1" aria-controls={typoId}
-            popoverTarget={typoId} aria-expanded={typoOpen && fontPane === 'paper'} onClick={event => openPane(event, 'paper')}
-            title={zh ? '更多纸色与自定义配色' : 'More and custom colors'} aria-label={zh ? '更多纸色与自定义配色' : 'More and custom colors'}>
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Group 2: Layout (1-col / 2-col), Typography popover (Aa), Find */}
+        {/* Group 1: Active paper tone swatch, Typography popover (Aa), Find */}
         <div role="group" aria-label={zh ? '排版和搜索' : 'Reading layout and search'} className="flex items-center gap-0.5">
+          <button
+            type="button"
+            className="lede-tb-btn min-h-8 gap-1 px-1.5"
+            aria-controls={typoId}
+            popoverTarget={typoId}
+            aria-expanded={typoOpen && fontPane === 'paper'}
+            onClick={event => openPane(event, 'paper')}
+            title={zh ? '切换纸色与自定义配色' : 'Paper tone & custom colors'}
+            aria-label={zh ? '切换纸色与自定义配色' : 'Paper tone & custom colors'}
+          >
+            <span
+              className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--border-strong)] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]"
+              style={{ backgroundColor: activeSwatch.paper }}
+              aria-hidden="true"
+            >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: activeSwatch.accent }} />
+            </span>
+            <ChevronDown className="h-3 w-3 text-[var(--ink-muted)]" aria-hidden="true" />
+          </button>
+
           <button
             ref={typoBtnRef}
             type="button"
@@ -408,6 +426,83 @@ export function ReaderTopBar({
             </div>
           ) : fontPane === 'page' || fontPane === 'font' ? (
             <div key={fontPane} className="lede-type-body lede-scroll space-y-3.5 overflow-y-auto p-4 text-[12.5px]">
+              {fontPane === 'page' && (
+                <div>
+                  <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--ink-muted)]">
+                    {zh ? '一键阅读风格' : 'Reading atmospheres'}
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'academic',
+                          label: zh ? '学术原版' : 'Academic',
+                          desc: zh ? 'STIX · 白瓷' : 'STIX · Ivory',
+                          swatch: PAPER_COLORS.editorial,
+                          themeId: 'editorial' as ThemeId,
+                          patch: { fontFamily: 'stix' as const, fontSize: 18, lineHeight: 1.7, preset: 'medium' as const, ...PRESET_RATIOS.medium },
+                        },
+                        {
+                          id: 'book',
+                          label: zh ? '长文护眼' : 'Book Warm',
+                          desc: zh ? 'Literata · 暖纸' : 'Literata · Warm',
+                          swatch: PAPER_COLORS.sepia,
+                          themeId: 'sepia' as ThemeId,
+                          patch: { fontFamily: 'literata' as const, fontSize: 18, lineHeight: 1.8, preset: 'light' as const, ...PRESET_RATIOS.light },
+                        },
+                        {
+                          id: 'night',
+                          label: zh ? '夜间深读' : 'Studio Night',
+                          desc: zh ? 'Source · 墨夜' : 'Source · Dark',
+                          swatch: PAPER_COLORS.graphite,
+                          themeId: 'graphite' as ThemeId,
+                          patch: { fontFamily: 'source' as const, fontSize: 18, lineHeight: 1.75, preset: 'light' as const, ...PRESET_RATIOS.light },
+                        },
+                      ]
+                    ).map((scene) => {
+                      const matched =
+                        theme === scene.themeId &&
+                        prefs.fontFamily === scene.patch.fontFamily &&
+                        prefs.preset === scene.patch.preset;
+                      return (
+                        <button
+                          key={scene.id}
+                          type="button"
+                          aria-pressed={matched}
+                          onClick={() => {
+                            onThemeChange(scene.themeId);
+                            onPrefsChange({
+                              ...prefs,
+                              fontFamily: scene.patch.fontFamily,
+                              fontSize: scene.patch.fontSize,
+                              lineHeight: scene.patch.lineHeight,
+                              preset: scene.patch.preset,
+                              lastActivePreset: scene.patch.preset,
+                              ratio: scene.patch.ratio,
+                              tailOpacity: scene.patch.tailOpacity,
+                            });
+                          }}
+                          className={`flex flex-col items-start gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                            matched
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-ring)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <span className="flex w-full items-center justify-between gap-1">
+                            <span className="text-[12px] font-medium text-[var(--ink)]">{scene.label}</span>
+                            <span
+                              className="h-3 w-3 shrink-0 rounded-full border border-black/15"
+                              style={{ backgroundColor: scene.swatch.paper, boxShadow: `inset 0 0 0 2px ${scene.swatch.paper}, inset 0 0 0 4px ${scene.swatch.accent}` }}
+                              aria-hidden="true"
+                            />
+                          </span>
+                          <span className="text-[10.5px] leading-none text-[var(--ink-muted)]">{scene.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Quick Font Size stepper + Columns */}
               <div className="grid grid-cols-2 gap-2.5">
@@ -708,18 +803,8 @@ export function ReaderTopBar({
         <span role="separator" aria-orientation="vertical" className="mx-0.5 h-4 w-px bg-[var(--border-strong)]" />
 
         <ReaderUpdateBadge />
-        {/* Group 4: Help/Guide, Settings, Overflow */}
+        {/* Group 4: Settings, Overflow */}
         <div role="group" aria-label={zh ? '更多工具' : 'Utilities'} className="lede-tools-extra flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={onOpenShortcuts}
-            title={t.reader.helpGuide}
-            aria-label={t.reader.helpGuide}
-            className="lede-tb-btn min-h-8 min-w-8"
-          >
-            <HelpCircle className="h-4 w-4" aria-hidden="true" />
-          </button>
-
           <button
             type="button"
             onClick={onOpenSettings}
@@ -760,9 +845,6 @@ export function ReaderTopBar({
               <button type="button" onClick={() => { closeMore(); onOpenSettings(); }}>
                 <Settings className="size-3.5" />{t.nav.settings}
               </button>
-              <button type="button" onClick={() => { closeMore(); onOpenShortcuts(); }}>
-                <HelpCircle className="size-3.5" />{t.reader.helpGuide}
-              </button>
               <hr className="my-1 border-[var(--border)]" />
             </div>
             <button
@@ -775,6 +857,31 @@ export function ReaderTopBar({
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               {t.library.editMeta}
+            </button>
+            {onCopyBibtex && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeMore();
+                  onCopyBibtex();
+                }}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                {zh ? '复制 BibTeX 引用' : 'Copy BibTeX citation'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                closeMore();
+                onOpenShortcuts();
+              }}
+              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[var(--ink-secondary)] hover:bg-[var(--shell-hover)] hover:text-[var(--ink)]"
+            >
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.reader.helpGuide}
+              <kbd className="ml-auto rounded border border-[var(--border)] px-1 text-[10.5px] text-[var(--ink-faint)]">?</kbd>
             </button>
             {!isSample && (
               <button

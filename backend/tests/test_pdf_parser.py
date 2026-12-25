@@ -12,7 +12,9 @@ from lede.services.pdf_parser import (
     TextSpan,
     build_page_blocks,
     compose_region_text,
+    consolidate_toc_blocks,
     index_references,
+    infer_heading_level,
     join_lines_with_dehyphenation,
     merge_split_paragraphs,
     normalize_typography_spaces,
@@ -263,4 +265,159 @@ def test_index_references_exits_cleanly_at_appendix_headings():
     assert blocks[4]["section"] == "body"
     assert blocks[5]["type"] == "paragraph"
     assert blocks[5]["section"] == "body"
+
+
+def test_drop_cap_and_ieee_heading_levels():
+    spans = [
+        TextSpan("E", NormBox(0.08, 0.660, 0.11, 0.686)),
+        TextSpan("Vent", NormBox(0.114, 0.660, 0.150, 0.672)),
+        TextSpan("extraction", NormBox(0.156, 0.660, 0.240, 0.672)),
+        TextSpan("is", NormBox(0.246, 0.660, 0.265, 0.672)),
+        TextSpan("foundational.", NormBox(0.080, 0.676, 0.190, 0.688)),
+    ]
+    assert compose_region_text(spans) == "Event extraction is foundational."
+    assert infer_heading_level("I. INTRODUCTION", "paragraph_title") == 1
+    assert infer_heading_level("IX. OPEN CHALLENGES", "paragraph_title") == 1
+    assert infer_heading_level("A. Text-based EE", "paragraph_title") == 2
+    assert infer_heading_level("2.1.3 Architecture", "paragraph_title") == 3
+
+
+def test_false_inline_formula_inside_clean_span_and_inner_abstract_title_suppressed(tmp_path: Path):
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    img = Image.new("RGB", (600, 800), (255, 255, 255))
+
+    regions = [
+        DetectedRegion("paragraph_title", 0.56, 1, NormBox(0.09, 0.252, 0.15, 0.264)),
+        DetectedRegion("abstract", 0.99, 2, NormBox(0.07, 0.252, 0.49, 0.580)),
+        # False-positive inline_formula sitting strictly inside a wide clean text span
+        DetectedRegion("inline_formula", 0.44, 3, NormBox(0.19, 0.417, 0.23, 0.429)),
+    ]
+    spans = [
+        TextSpan("Abstract", NormBox(0.092, 0.253, 0.148, 0.263)),
+        TextSpan("—Large language models", NormBox(0.149, 0.253, 0.480, 0.263)),
+        TextSpan("with graph based RAG; and event stores offer memory.", NormBox(0.080, 0.418, 0.485, 0.428)),
+    ]
+    blocks = build_page_blocks(
+        paper_id="p_abs",
+        page_idx=0,
+        regions=regions,
+        spans=spans,
+        high_img=img,
+        assets_dir=assets_dir,
+    )
+    assert len(blocks) == 1
+    assert blocks[0]["type"] == "abstract"
+    assert blocks[0]["text"].startswith("Abstract—Large language models")
+    assert "[[INLINE_IMG:" not in blocks[0]["text"]
+    assert "graph based RAG; and event stores" in blocks[0]["text"]
+
+
+def test_structured_toc_and_page1_affiliation_footnote_consolidation(tmp_path: Path):
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    regions = [
+        DetectedRegion("paragraph_title", 0.70, 1, NormBox(0.24, 0.60, 0.34, 0.62)),
+        DetectedRegion("content", 0.92, 2, NormBox(0.07, 0.63, 0.49, 0.84)),
+        DetectedRegion("text", 0.94, 3, NormBox(0.07, 0.85, 0.49, 0.95)),
+        DetectedRegion("content", 0.96, 4, NormBox(0.51, 0.25, 0.93, 0.94)),
+    ]
+    spans = [
+        TextSpan("CONTENTS", NormBox(0.245, 0.602, 0.335, 0.618)),
+        TextSpan("I", NormBox(0.080, 0.635, 0.090, 0.644)),
+        TextSpan("Introduction", NormBox(0.100, 0.635, 0.205, 0.644)),
+        TextSpan(". . . . . . .", NormBox(0.220, 0.640, 0.450, 0.643)),
+        TextSpan("2", NormBox(0.480, 0.635, 0.488, 0.644)),
+        TextSpan("II-A", NormBox(0.104, 0.655, 0.138, 0.664)),
+        TextSpan("Text-based EE", NormBox(0.145, 0.655, 0.240, 0.664)),
+        TextSpan(". . . . . .", NormBox(0.250, 0.660, 0.450, 0.663)),
+        TextSpan("3", NormBox(0.480, 0.655, 0.488, 0.664)),
+        TextSpan("II-A1", NormBox(0.129, 0.675, 0.168, 0.684)),
+        TextSpan("Trigger Detection", NormBox(0.175, 0.675, 0.310, 0.684)),
+        TextSpan(". . . .", NormBox(0.320, 0.680, 0.450, 0.683)),
+        TextSpan("3", NormBox(0.480, 0.675, 0.488, 0.684)),
+        TextSpan(
+            "Alice Lin and Bob Wu are with the National University of Singapore.",
+            NormBox(0.075, 0.860, 0.485, 0.900),
+        ),
+        TextSpan("X", NormBox(0.515, 0.880, 0.528, 0.889)),
+        TextSpan("Conclusion", NormBox(0.540, 0.880, 0.635, 0.889)),
+        TextSpan(". . . . . .", NormBox(0.650, 0.885, 0.890, 0.888)),
+        TextSpan("26", NormBox(0.910, 0.880, 0.925, 0.889)),
+        TextSpan("References", NormBox(0.515, 0.900, 0.620, 0.909)),
+        TextSpan(". . . . . .", NormBox(0.640, 0.905, 0.890, 0.908)),
+        TextSpan("26", NormBox(0.910, 0.900, 0.925, 0.909)),
+    ]
+    blocks = build_page_blocks(
+        paper_id="p_toc",
+        page_idx=0,
+        regions=regions,
+        spans=spans,
+        high_img=None,
+        assets_dir=assets_dir,
+    )
+    consolidated = consolidate_toc_blocks(blocks)
+    assert [b["type"] for b in consolidated] == ["toc", "footnote"]
+    toc_blk = consolidated[0]
+    assert toc_blk["toc_title"] == "CONTENTS"
+    assert [(e["label"], e["title"], e["page"], e["level"]) for e in toc_blk["toc_entries"]] == [
+        ("I", "Introduction", "2", 0),
+        ("II-A", "Text-based EE", "3", 1),
+        ("II-A1", "Trigger Detection", "3", 2),
+        ("X", "Conclusion", "26", 0),
+        ("", "References", "26", 0),
+    ]
+
+
+def test_multipanel_figure_merge_bullets_and_callout_header_recovery(tmp_path: Path):
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    img = Image.new("RGB", (600, 800), (255, 255, 255))
+
+    regions = [
+        DetectedRegion("image", 0.88, 1, NormBox(0.10, 0.08, 0.46, 0.22)),
+        DetectedRegion("image", 0.89, 2, NormBox(0.54, 0.08, 0.90, 0.22)),
+        DetectedRegion("figure_title", 0.72, 3, NormBox(0.18, 0.225, 0.38, 0.240)),
+        DetectedRegion("figure_title", 0.74, 4, NormBox(0.62, 0.225, 0.82, 0.240)),
+        DetectedRegion("figure_title", 0.90, 5, NormBox(0.08, 0.250, 0.44, 0.268)),
+        # Callout bullets (header intentionally missed by detector and recovered via callout_boxes)
+        DetectedRegion("text", 0.91, 6, NormBox(0.52, 0.79, 0.90, 0.87)),
+    ]
+    spans = [
+        TextSpan("(a) Left Panel", NormBox(0.185, 0.226, 0.375, 0.239)),
+        TextSpan("(b) Right Panel", NormBox(0.625, 0.226, 0.815, 0.239)),
+        TextSpan("Fig. 3. Unified task overview.", NormBox(0.082, 0.251, 0.435, 0.266)),
+        # Unclaimed colored-bar callout title
+        TextSpan("Key Difference: Static vs. Dynamic", NormBox(0.54, 0.765, 0.88, 0.780)),
+        # Two bullet items inside one text region
+        TextSpan("•", NormBox(0.525, 0.795, 0.531, 0.805)),
+        TextSpan("First takeaway bullet item here.", NormBox(0.540, 0.795, 0.890, 0.808)),
+        TextSpan("•", NormBox(0.525, 0.830, 0.531, 0.840)),
+        TextSpan("Second takeaway bullet item here.", NormBox(0.540, 0.830, 0.895, 0.843)),
+    ]
+    callout_boxes = [NormBox(0.51, 0.755, 0.92, 0.88)]
+    blocks = build_page_blocks(
+        paper_id="p_multi",
+        page_idx=4,
+        regions=regions,
+        spans=spans,
+        high_img=img,
+        assets_dir=assets_dir,
+        callout_boxes=callout_boxes,
+    )
+    assets = [b for b in blocks if b["type"] == "asset"]
+    assert len(assets) == 1
+    assert assets[0]["caption"] == "Fig. 3. Unified task overview."
+    assert assets[0]["bbox"][0] <= 105 and assets[0]["bbox"][2] >= 895
+
+    callout_blocks = [b for b in blocks if b.get("callout_group")]
+    assert len(callout_blocks) == 3
+    assert callout_blocks[0]["callout_role"] == "title"
+    assert callout_blocks[0]["text"] == "Key Difference: Static vs. Dynamic"
+    assert [b["type"] for b in callout_blocks[1:]] == ["list_item", "list_item"]
+    assert [b["text"] for b in callout_blocks[1:]] == [
+        "First takeaway bullet item here.",
+        "Second takeaway bullet item here.",
+    ]
+
 

@@ -165,12 +165,24 @@ export interface TagItem {
   paper_count: number;
 }
 
+export interface PaperTocEntry {
+  label: string;
+  title: string;
+  page: string;
+  level: number;
+}
+
 export interface PaperBlock {
   id: string;
   raised_offsets?: number[];
-  type: 'title' | 'abstract' | 'heading' | 'paragraph' | 'asset' | 'footnote' | 'reference';
+  type: 'title' | 'abstract' | 'heading' | 'paragraph' | 'list_item' | 'toc' | 'asset' | 'footnote' | 'reference';
   level?: number;
   text: string;
+  toc_title?: string;
+  toc_entries?: PaperTocEntry[];
+  list_marker?: string;
+  callout_group?: string;
+  callout_role?: 'title' | 'body';
   caption?: string;
   asset_label?: string;
   asset_kind?: 'ink' | 'figure';

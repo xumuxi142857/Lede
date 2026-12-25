@@ -190,7 +190,8 @@
     min-width: min(96%, 560px);
     max-width: 96%;
     background: var(--paper);
-    border-radius: 8px;
+    border: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+    border-radius: 10px;
     box-shadow: var(--shadow-paper);
   }
 
@@ -244,8 +245,18 @@
 
     .lede-prose[data-columns="two"] .lede-spread-span-all {
       column-span: all;
-      margin-top: 1.4rem;
-      margin-bottom: 1.4rem;
+      margin-top: 1.15rem;
+      margin-bottom: 1.15rem;
+    }
+
+    .lede-prose[data-columns="two"] .lede-callout-card {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      margin-bottom: 1.05rem;
+    }
+
+    .lede-prose[data-columns="two"] .lede-list-item {
+      margin-bottom: 0.5rem;
     }
   }
 }
@@ -260,6 +271,8 @@
   font-kerning: normal;
   font-optical-sizing: auto;
   font-variant-ligatures: common-ligatures;
+  font-variant-numeric: lining-nums proportional-nums;
+  font-feature-settings: "kern" 1, "liga" 1;
   font-synthesis-weight: none;
   hyphens: none;
   text-align: start;
@@ -301,6 +314,12 @@
   text-shadow: calc(var(--bionic-stroke) * .52) 0 0 var(--lead-ink),
                calc(var(--bionic-stroke) * -.52) 0 0 var(--lead-ink);
   color: var(--ink-anchor);
+}
+
+/* Reduce dark-mode optical halation so bionic leads stay razor-crisp on charcoal paper */
+:root[data-tone-mode="dark"] .lede-prose .b-lead {
+  text-shadow: calc(var(--bionic-stroke) * .42) 0 0 var(--lead-ink),
+               calc(var(--bionic-stroke) * -.42) 0 0 var(--lead-ink);
 }
 
 .lede-prose .b-tail {
@@ -453,9 +472,15 @@
 
 .asset-figure-frame {
   background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
+  border-radius: 12px;
+  padding: 14px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.asset-figure-frame:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 :root[data-tone-mode="dark"] .asset-figure-frame {
@@ -481,14 +506,17 @@
 
 /* Keep typesetting proportional to the reading size. Tool controls stay at UI scale. */
 .lede-masthead {
-  margin-block-end: 1.1em;
+  margin-block-end: 1.2em;
   padding-block-end: calc(var(--reader-size) * 1.15);
   border-bottom: 1px solid var(--border);
 }
-.lede-journal:not(:empty) { margin-bottom: .8rem; }
+.lede-journal:not(:empty) { margin-bottom: .9rem; }
 .lede-masthead h1 {
-  font-size: calc(var(--reader-size) * 1.74);
+  font-family: var(--reader-font);
+  font-size: calc(var(--reader-size) * 1.72);
   line-height: 1.22;
+  letter-spacing: -0.022em;
+  font-optical-sizing: auto;
   color: var(--ink-anchor);
 }
 .lede-authors {
@@ -502,8 +530,10 @@
   margin-top: 1em;
 }
 .lede-abstract {
-  padding-inline-start: 1em;
-  border-inline-start: 2px solid color-mix(in oklab, var(--accent) 58%, var(--paper));
+  padding: 0.9em 1.15em;
+  border-inline-start: 2.5px solid color-mix(in oklab, var(--accent) 56%, var(--paper));
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in oklab, var(--accent) 3.6%, var(--paper));
   color: var(--ink);
   line-height: var(--reader-leading);
 }
@@ -511,9 +541,208 @@
   margin-top: 1.32em;
   font-size: var(--reader-size);
 }
-.lede-spread-body > .lede-spread-heading { margin-block: .85em 0; }
-.lede-spread-body > .lede-spread-heading:first-child { margin-top: .35em; }
-.lede-spread-body > .lede-spread-heading + .lede-spread-item { margin-top: -.28em; }
+
+/* Structured in-paper Table of Contents (IEEE / arXiv / tech reports) */
+.lede-paper-toc {
+  container-type: inline-size;
+  border: 1px solid color-mix(in oklab, var(--border) 92%, transparent);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--surface-subtle) 70%, var(--paper));
+  padding: 0.95rem 1.2rem 1.05rem;
+}
+
+.lede-paper-toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.6rem;
+  margin-bottom: 0.55rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
+}
+
+.lede-paper-toc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+
+.lede-paper-toc-count {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: var(--ink-faint);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--border) 55%, transparent);
+}
+
+.lede-paper-toc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.lede-paper-toc-toggle:hover {
+  background: var(--shell-hover);
+  color: var(--ink);
+}
+
+.lede-paper-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+@container (min-width: 620px) {
+  .lede-paper-toc[data-multi-col="true"] .lede-paper-toc-list {
+    columns: 2;
+    column-gap: 2rem;
+    column-rule: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+  }
+}
+
+.lede-paper-toc-item {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  margin: 0;
+}
+
+.lede-paper-toc-btn {
+  display: flex;
+  align-items: baseline;
+  gap: 0.42rem;
+  width: 100%;
+  text-align: left;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-family: var(--reader-font);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.lede-paper-toc-item[data-level="0"] .lede-paper-toc-btn {
+  font-weight: 600;
+  color: var(--ink-anchor);
+  margin-top: 2px;
+}
+
+.lede-paper-toc-item[data-level="1"] .lede-paper-toc-btn {
+  padding-inline-start: 1.25rem;
+  font-size: 13px;
+}
+
+.lede-paper-toc-item[data-level="2"] .lede-paper-toc-btn {
+  padding-inline-start: 2.3rem;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.lede-paper-toc-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lede-paper-toc-num {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  font-size: 0.92em;
+}
+
+.lede-paper-toc-item[data-level="0"] .lede-paper-toc-num {
+  color: var(--accent);
+}
+
+.lede-paper-toc-label {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.lede-paper-toc-leader {
+  flex: 1 1 16px;
+  min-width: 14px;
+  border-bottom: 1px dotted color-mix(in oklab, var(--border-strong) 82%, transparent);
+  transform: translateY(-0.22em);
+}
+
+.lede-paper-toc-page {
+  flex: 0 0 auto;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.lede-paper-toc-btn:hover .lede-paper-toc-page {
+  color: var(--accent);
+}
+
+/* Hanging-indent bulleted list items with cohesive vertical rhythm */
+.lede-list-item + .lede-list-item {
+  margin-top: -0.45rem;
+}
+
+.lede-list-row {
+  display: grid;
+  grid-template-columns: 1.15em minmax(0, 1fr);
+  column-gap: 0.25em;
+  align-items: baseline;
+  padding-inline-start: 0.25em;
+}
+
+.lede-list-marker {
+  color: color-mix(in oklab, var(--accent) 76%, var(--ink-muted));
+  font-size: 0.92em;
+  line-height: inherit;
+  user-select: none;
+  text-align: center;
+}
+
+/* Framed archival callout card (tcolorbox takeaways / key differences / prompt boxes) */
+.lede-callout-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.92em 1.12em;
+  border: 1px solid color-mix(in oklab, var(--accent) 22%, var(--border));
+  border-inline-start: 3px solid color-mix(in oklab, var(--accent) 68%, var(--paper));
+  border-radius: 4px 10px 10px 4px;
+  background: color-mix(in oklab, var(--accent) 3.8%, var(--paper));
+}
+
+.lede-callout-title {
+  font-family: var(--reader-font);
+  font-size: 0.96em;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink-anchor);
+  padding-bottom: 0.45em;
+  border-bottom: 1px solid color-mix(in oklab, var(--accent) 16%, var(--border));
+}
+
+.lede-callout-card .lede-spread-item {
+  margin-bottom: 0 !important;
+}
+
+.lede-callout-card .lede-list-item + .lede-list-item {
+  margin-top: 0;
+}
+.lede-spread-body > .lede-spread-heading { margin-block: 1.35em 0.15em; color: var(--ink-anchor); }
+.lede-spread-body > .lede-spread-heading:first-child { margin-top: .45em; }
+.lede-spread-body > .lede-spread-heading + .lede-spread-item { margin-top: -.18em; }
 .lede-reader-pdf > .lede-scroll { overflow-anchor: none; }
 .lede-reader-stage { overscroll-behavior: contain; }
 .lede-reader-toc nav button[aria-current] {

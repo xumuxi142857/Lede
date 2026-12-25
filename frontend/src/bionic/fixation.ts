@@ -10,12 +10,12 @@ export interface ReadingFontPreset {
 }
 
 export const READING_FONT_PRESETS: readonly ReadingFontPreset[] = [
-  { id: 'stix', name: 'STIX Two', subZh: '紧凑衬线', subEn: 'Compact serif', cssVar: 'var(--font-reading-stix)' },
-  { id: 'literata', name: 'Literata', subZh: '书籍衬线', subEn: 'Book serif', cssVar: 'var(--font-reading-literata)' },
-  { id: 'newsreader', name: 'Newsreader', subZh: '报刊衬线', subEn: 'Editorial serif', cssVar: 'var(--font-reading-newsreader)' },
-  { id: 'source', name: 'Source Serif', subZh: '现代衬线', subEn: 'Modern serif', cssVar: 'var(--font-reading-source)' },
-  { id: 'palatino', name: 'Palatino', subZh: '宽体衬线', subEn: 'Wide serif', cssVar: 'var(--font-reading-palatino)' },
-  { id: 'inter', name: 'Inter', subZh: '无衬线', subEn: 'Sans serif', cssVar: 'var(--font-reading-sans)' },
+  { id: 'stix', name: 'STIX Two', subZh: 'LaTeX 学术衬线', subEn: 'Academic LaTeX', cssVar: 'var(--font-reading-stix)' },
+  { id: 'literata', name: 'Literata', subZh: '书籍护眼衬线', subEn: 'Long-form book', cssVar: 'var(--font-reading-literata)' },
+  { id: 'newsreader', name: 'Newsreader', subZh: '期刊杂志衬线', subEn: 'Editorial press', cssVar: 'var(--font-reading-newsreader)' },
+  { id: 'source', name: 'Source Serif', subZh: '现代清晰衬线', subEn: 'Crisp modern', cssVar: 'var(--font-reading-source)' },
+  { id: 'palatino', name: 'Palatino', subZh: '古典宽体衬线', subEn: 'Classic wide', cssVar: 'var(--font-reading-palatino)' },
+  { id: 'inter', name: 'Inter', subZh: '极简无衬线', subEn: 'Clean sans', cssVar: 'var(--font-reading-sans)' },
 ];
 
 const LEGACY_FONT_MAP: Record<string, ReadingFontId> = {

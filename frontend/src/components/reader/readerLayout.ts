@@ -14,12 +14,14 @@ export function readerLayout(
   const layout = { toc: 0, pdf: 0, notes: 0, overlay: false };
   const { pdf, notes, toc } = requested;
   const preferred = last && requested[last] ? last : pdf ? 'pdf' : notes ? 'notes' : 'toc';
-  if (pdf && notes && width >= 568 + 12 + 320 + 280) {
-    const budget = width - 568 - 12;
-    const preferredBudget = Math.min(budget, Math.max(730, width - 656));
-    const ratio = Math.min(1, (preferredBudget - 600) / Math.max(1, pdf + notes - 600));
-    layout.pdf = 320 + Math.floor((pdf - 320) * ratio);
-    layout.notes = 280 + Math.floor((notes - 280) * ratio);
+  if (pdf && notes && width >= 580 + 12 + 380 + 320) {
+    const budget = width - 580 - 12;
+    const preferredBudget = Math.min(budget, Math.max(760, width - 656));
+    const minPair = 380 + 320;
+    const reqPair = Math.max(minPair, pdf + notes);
+    const ratio = reqPair > minPair ? Math.min(1, Math.max(0, (preferredBudget - minPair) / (reqPair - minPair))) : 0;
+    layout.pdf = Math.min(pdf, 380 + Math.floor(Math.max(0, pdf - 380) * ratio));
+    layout.notes = Math.min(notes, 320 + Math.floor(Math.max(0, notes - 320) * ratio));
     if (toc && budget - layout.pdf - layout.notes >= 186) {
       layout.toc = Math.min(toc, budget - layout.pdf - layout.notes - 6);
     }
